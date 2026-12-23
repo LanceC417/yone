@@ -26,7 +26,7 @@ Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认
 
 - **yone-dns 仍独立。** 该 crate 提供有界 DNS 线格式编解码、缓存/桩解析、fake-IP 分配，以及内置 UDP/TCP/DoT/DoH 客户端传输，DoT/DoH 使用严格 TLS；它未接入 `RuntimeEngine`。`dns.enable: true` 的 full-v2 配置会被拒绝；没有运行时 DNS 策略执行、系统解析器拦截、防泄漏保证、DNSSEC 或 DoQ。
 - **yone-import 仅离线。** 它把已取得的 Clash 代理 YAML、单条分享链接或 URI 列表、Base64/Base64url 包装和 SIP008 JSON 解析为类型化模型，拒绝不安全 TLS 选项并可在收集模式报告逐条错误。能解析某 scheme 不等于能执行该协议。它绝不抓取、保存、安装、应用或公开渲染凭据；没有订阅自动更新或二维码摄像头/生成路径。
-- **受保护上游证据有限。** full-v2 运行时已集成 `yone-transport` 上游路径。本地合成回环运行时检查正向转发明文 HTTP/SOCKS5，并针对测试内合成对端正向转发命名 Shadowsocks（AES-128-GCM 或 AES-256-GCM）与原始明文 TCP 上的 VLESS v0（`tls: false`，无 flow/加密）。带 TLS 的 HTTPS CONNECT 与 Trojan 只有负向运行时覆盖：不受信任的本地 TLS 端点严格校验失败且不回退。这些合成对端不是独立生产实现。不声明公共 WebPKI 下的正向 TLS、VLESS over TLS/WebSocket、运行时 ChaCha 中继或真实远端互操作证据，也不声称完成移动端/OHOS 真机验证。
+- **受保护上游证据有限。** full-v2 运行时已集成 `yone-transport` 上游路径。本地合成回环运行时检查正向转发明文 HTTP/SOCKS5，并针对测试内合成对端正向转发命名 Shadowsocks（AES-128-GCM 或 AES-256-GCM）与原始明文 TCP 上的 VLESS v0（`tls: false`，无 flow/加密）。加性嵌入 API `FullEngine::with_trust_anchors(config, trust)` 可传入显式 `TrustAnchors` 信任源（由 `yone-runtime` 从 `yone-transport` 重导出），用于 HTTP、SOCKS5、Trojan 与 VLESS TLS 上游的严格证书及主机名校验；`FullEngine::new` 保持内置 WebPKI 默认根。信任锚不能经 YAML、CLI 或 FFI 配置，校验不可关闭。`crates/yone-runtime/tests/full_tls_trust.rs` 的四个通过测试中，三个将仓库测试 CA 显式设为受信源，针对 `127.0.0.1` 上测试内合成 TLS 对端正向覆盖：带 ALPN `http/1.1` 的 HTTP CONNECT、SOCKS5 与 Trojan 认证及载荷中继通过；第四个验证默认 WebPKI 与错误的自定义 CA 拒绝该 TLS HTTP CONNECT 对端且无直连回退。这些测试未正向实测 VLESS over TLS。合成对端不是独立生产实现。不声明公共 WebPKI 下的正向 TLS、VLESS over TLS/WebSocket、运行时 ChaCha 中继或真实远端互操作证据，也不声称完成移动端/OHOS 真机验证。
 - **已知接口缺口。** 本构建中 `RuntimeEngine::explain` 对 full-v2 句柄仍返回 `UNSUPPORTED_PROFILE_FEATURE`。因此 CLI 离线 `explain`、控制路由 `GET /v1/explain` 与 FFI `runtime.explain` 仍只暴露旧版解释；内部 plan-aware full-v2 解释器尚未通过公开入口接线。这不影响已接受的重载、状态或手动选择操作。
 - **其他非目标。** 不提供 GUI、系统代理接管、TUN/VPN 服务、UDP/QUIC 中继、TLS 服务器入站、VMess 执行、REALITY、VLESS 加密/flow、gRPC/H2、复用、自动健康探测/故障转移/负载均衡、provider 下载、运行时 rule/proxy provider、SIGHUP/文件监视、认证控制面、远程管理或多跳路由。运行时绝不暗示生产加固、审计或认证。
 
@@ -48,7 +48,7 @@ Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认
 
 ## 构建与验证
 
-在仓库根目录运行命令。构建与测试需要 Cargo 和 Rust 1.88 或更高版本（edition 2021），见 `Cargo.toml`。声明的 MSRV 是 Rust 1.88；但是最低版本精确执行尚未验证：当前可用宿主工具链较新（本次交付记录为 rustc/cargo 1.95.0），未随附经验证的最低版本精确执行记录。历史报告不等于当前汇总覆盖率。标准库发布检查器要求 Python 3.9 或更高版本。只使用实际安装的工具，不假定未安装的可选 linter 可用。
+在仓库根目录运行命令。构建与测试需要 Cargo 和 Rust 1.88 或更高版本（edition 2021），见 `Cargo.toml`。声明的 MSRV 是 Rust 1.88。一份有界本地执行记录针对 `main@2c014e808c65b6aa55a137d78e7795929d542719`（2026-12-23）上的精确 Rust/Cargo 1.88.0（`aarch64-apple-darwin`）报告：`cargo check --workspace --locked --offline`、`cargo fmt --all -- --check` 与 `cargo test --workspace --locked --offline` 通过，84 个非文档测试 harness（含三个零测试库 harness）与八个无测试的 doctest harness 合计 520 通过、0 失败、0 忽略。这只是该提交在 minimal profile 加 rustfmt 下 check/test/fmt 的有界记录，不是对 1.88 全工具链、Clippy、C FFI 或发布脚本的穷尽验证；正式 Rust 门禁仍为 Rust 1.95，记录的普通宿主使用 rustc/cargo 1.95.0。历史报告不等于当前汇总覆盖率。标准库发布检查器要求 Python 3.9 或更高版本。只使用实际安装的工具，不假定未安装的可选 linter 可用。
 
 ```bash
 cargo fmt --all -- --check

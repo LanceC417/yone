@@ -2,14 +2,16 @@
 
 本文件按 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 记录 Yone 的重要变更，发布版本遵循[语义化版本 2.0.0](https://semver.org/)。
 
-带日期的发布表示在私有仓库中已验证并批准打标签的版本，它本身不是开源公告。标签使用无前导零、无后缀的 `vMAJOR.MINOR.PATCH`；标题与 `Cargo.toml` 使用 `MAJOR.MINOR.PATCH`。空的 `[Unreleased]` 用于尚未归入带日期发布的未来工作；带 `- Unreleased` 的标题只是规划草稿。版本递增规则与所有者人工发布清单见 [.github/RELEASING.md](.github/RELEASING.md)。
+带日期的发布表示在私有仓库中已验证并批准打标签的版本，它本身不是开源公告。标签使用无前导零、无后缀的 `vMAJOR.MINOR.PATCH`；标题与 `Cargo.toml` 使用 `MAJOR.MINOR.PATCH`。`[Unreleased]` 记录尚未归入带日期发布的待发工作；带 `- Unreleased` 的标题只是规划草稿。版本递增规则与所有者人工发布清单见 [.github/RELEASING.md](.github/RELEASING.md)。
 
 Yone 仍是早期软件。条目只描述有界实现与证据，不是安全认证、生产就绪保证或真实远端互通声明。
 
 ## [Unreleased]
 
 ### Added
-<!-- 在此记录 backward-compatible additions here; leave empty until a dated release is ready. -->
+- `yone-runtime`：加性、仅嵌入使用的 `FullEngine::with_trust_anchors(config, trust)` 接受显式 `TrustAnchors` 信任源（由 `yone-runtime` 从 `yone-transport` 重导出），用于 HTTP、SOCKS5、Trojan 与 VLESS TLS 上游的严格证书及主机名校验。`FullEngine::new` 保持内置 WebPKI 根；YAML、CLI 与 FFI 不能选择信任锚，校验不可关闭。
+- 测试：`crates/yone-runtime/tests/full_tls_trust.rs` 的四个通过回环测试中，三个在显式信任仓库测试 CA 时，针对测试内合成对端正向覆盖 `127.0.0.1` 本地 TLS 上游：带 ALPN `http/1.1` 的 HTTP CONNECT、SOCKS5，以及带载荷中继的 Trojan 认证。第四个验证默认 WebPKI 与错误的自定义 CA 拒绝该 TLS HTTP CONNECT 对端且无直连回退。VLESS over TLS 未获正向实测。
+- MSRV 实测：2026-12-23 在 `main@2c014e808c65b6aa55a137d78e7795929d542719` 上以精确 Rust/Cargo 1.88.0（`aarch64-apple-darwin`）完成一次有界本地执行，通过 `cargo check --workspace --locked --offline`、`cargo test --workspace --locked --offline` 及 `cargo fmt --all -- --check` 格式检查（520 通过、0 失败、0 忽略；84 个非文档测试 harness 与八个空 doctest harness）。这不是对 1.88 全工具链、Clippy、C FFI 或发布脚本的穷尽验证，也不改变正式 Rust 1.95 门禁。
 
 ### Changed
 <!-- 在此记录 backward-compatible changes here. -->

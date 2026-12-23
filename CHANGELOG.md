@@ -2,14 +2,16 @@
 
 All notable changes to Yone are recorded here, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/).
 
-A dated release records a version validated and approved for tagging in this private repository; it is not by itself an open-source announcement. Tags use `vMAJOR.MINOR.PATCH` without leading zeroes or suffixes; headings and `Cargo.toml` use `MAJOR.MINOR.PATCH`. The empty `[Unreleased]` section is for future work not yet assigned to a dated release; an `- Unreleased` heading is only a planning draft. See [.github/RELEASING.md](.github/RELEASING.md) for bump rules and the manual owner-controlled checklist.
+A dated release records a version validated and approved for tagging in this private repository; it is not by itself an open-source announcement. Tags use `vMAJOR.MINOR.PATCH` without leading zeroes or suffixes; headings and `Cargo.toml` use `MAJOR.MINOR.PATCH`. The `[Unreleased]` section records pending work not yet assigned to a dated release; an `- Unreleased` heading is only a planning draft. See [.github/RELEASING.md](.github/RELEASING.md) for bump rules and the manual owner-controlled checklist.
 
 Yone is early-stage software. Entries describe bounded implementation and evidence; they are not security certifications, production-readiness guarantees, or real-remote interoperability claims.
 
 ## [Unreleased]
 
 ### Added
-<!-- Record backward-compatible additions here; leave empty until a dated release is ready. -->
+- `yone-runtime`: additive embedder-only `FullEngine::with_trust_anchors(config, trust)` accepts an explicit `TrustAnchors` source (re-exported by `yone-runtime` from `yone-transport`) for strict certificate and hostname verification of HTTP, SOCKS5, Trojan and VLESS TLS upstreams. `FullEngine::new` keeps the bundled WebPKI roots; YAML, CLI and FFI cannot select trust anchors, and verification cannot be disabled.
+- Tests: three of the four passing loopback tests in `crates/yone-runtime/tests/full_tls_trust.rs` positively exercise local TLS upstreams on `127.0.0.1` against in-test synthetic peers when the repository test CA is explicitly trusted: HTTP CONNECT with ALPN `http/1.1`, SOCKS5, and Trojan authentication with payload relay. The fourth verifies that the default WebPKI and a wrong custom CA refuse the TLS HTTP CONNECT peer without direct fallback. VLESS over TLS is not positively exercised.
+- MSRV evidence: a bounded 2026-12-23 local run of exact Rust/Cargo 1.88.0 on `aarch64-apple-darwin` at `main@2c014e808c65b6aa55a137d78e7795929d542719` passed `cargo check --workspace --locked --offline`, `cargo test --workspace --locked --offline` and the `cargo fmt --all -- --check` format check (520 passed, 0 failed, 0 ignored; 84 non-doctest harnesses and eight empty doctest harnesses). This is not exhaustive 1.88 toolchain, Clippy, C FFI or release-script validation and does not change the formal Rust 1.95 gate.
 
 ### Changed
 <!-- Record backward-compatible changes here. -->
