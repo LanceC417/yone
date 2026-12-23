@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0026-non-blocking-observation-teardown-
 
 # ADR-0026: Non-blocking observation teardown and retired-worker accounting
 
-- Status: Proposed — project-owner review required; ADR-0003 remains the accepted baseline and the A runtime is unchanged by this record.
+- Status: Accepted — limited amendment to ADR-0003 for non-blocking observation teardown, retired-worker accounting and the additive NamedProxy outcome (decided 2026-12-23).
 - Date: 2026-12-22
 - Affected baseline clauses or requirement IDs: ADR-0003 observation-worker teardown only; ARC-INV-06 and ARC-INV-11; QF-01, QF-05 and QF-08; `RuntimeEnv` observation targets, `TokioEnv::with_observer`, `Engine` drop/stop/status, `ObservationHub`, and the proposed `ObservedOutcome::NamedProxy` variant. Session admission and forwarding behavior are unchanged.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Accept this amendment to ADR-0003's observation teardown only. Engine stop waits for the data plane, not observer completion; the final non-cloneable inner owner/hub closes and retires the hub without blocking destruction. Normal workers self-drain and remove their registry record; the additive `observation_workers() -> ObservationWorkers` exposes active/retired counts and `wait_for_retired_observation_workers()` provides an explicit synchronous wait. A cooperative observer callback cannot be forcefully killed, so a stuck retired worker remains counted.
+- **Evidence:** Runtime observer/engine code and local tests `s5_observer_exit.rs` and `s5_observer_exit_registry.rs` cover teardown, registry accounting and blocking boundaries. `ObservedOutcome::NamedProxy` is separately additive for explicitly selected named routes and does not make observer callbacks cancellation points.
+- **Consequences:** The historical ADR-0003 remains accepted; this record changes only its observer teardown amendment. Admission and forwarding behavior are unchanged, no unsafe observer-cancellation capability or FFI observer control is added. Callers needing a quiescent observer must use the explicit wait and must not treat stop/status as observer completion proof. The original sections below remain historical proposal text.
 
 ## Context and constraints
 

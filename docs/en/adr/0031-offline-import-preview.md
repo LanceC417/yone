@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0031-offline-import-preview.md)
 
 # ADR-0031: Offline import preview
 
-- Status: Proposed — unchanged. A limited, Rust-only, pure experimental preview API and draft report shape are implemented for review as recorded in "Implementation status" below; they are not accepted. No preview CLI, FFI operation, filesystem reader, import-apply workflow or production enablement is added.
+- Status: Accepted — narrowed to implemented offline preview and redacted import-inspection surfaces (decided 2026-12-23); no network fetch, subscription activation or runtime import-apply.
 - Date: 2026-12-23
 - Affected contracts: candidate read-only inspection of caller-supplied bounded configuration bytes and optional explicit baseline bytes; experimental report shape and redaction. Only additive pure Rust API is implemented; no accepted parser behavior, C ABI, network surface, filesystem reader/output, dependency or lockfile is changed.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Accept the offline bounded inspection capability on its implemented surfaces: the pure core preview of caller-supplied candidate configuration bytes with optional explicit baseline bytes, the standalone `yone-import` parser for already-fetched payloads, and the local CLI diagnostic commands. `yone preview --config <file|->` reports the core preview; `yone import [--collect] --input <file|->` emits a redacted import summary only. FFI and remote APIs gain no import or preview method.
+- **Behavior and evidence:** The importer accepts bounded Clash-style YAML proxies input, plain/URI lists, base64 wrapping layers and SIP008 JSON into typed inspection models; strict mode rejects the input on bad items, while collect mode reports item-level rejections. It always rejects insecure TLS-skipping options. The CLI output redacts credentials/options/raw payloads and renders no executable configuration. Core preview tests, importer tests and CLI redaction tests cover these limits with local synthetic inputs; the report schema retains its literal draft/version identifiers and acceptance here does not turn them into a stable external ABI.
+- **Consequences and limits:** Imported nodes are data models, not executable runtime routes or proof that a protocol is supported at runtime. No network fetch, logging of payloads, filesystem writing other than normal stdout/stderr, automatic apply, FFI exposure, provider integration or production enablement is accepted. DNS/DoH/DoT and transport library implementations remain separate, untested-as-integrated surfaces; no production readiness, external interoperability or security certification is claimed. Original proposal and earlier Rust-only candidate status below are retained as history.
 
 ## Context and current facts
 

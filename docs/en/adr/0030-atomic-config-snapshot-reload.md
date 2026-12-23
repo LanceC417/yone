@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0030-atomic-config-snapshot-reload.md)
 
 # ADR-0030: Atomic configuration snapshot reload
 
-- Status: Proposed — unchanged. A limited, default-off, Rust-only experimental candidate is implemented for review as recorded in "Implementation status" below; it is not accepted, is not production-enabled and adds no file watcher, signal handler, FFI method or automatic hot reload.
+- Status: Accepted — bounded in-process atomic configuration snapshot reload across the Rust Engine, local CLI control plane and additive FFI reload (decided 2026-12-23); no watcher, signal-triggered reload, listener rebind or persistence.
 - Date: 2026-12-23
 - Affected contracts: candidate configuration lifecycle of Rust `Engine`; generation identity; active-session ownership and retirement. Only additive Rust APIs are implemented in the candidate; no existing accepted Rust behavior, C ABI, protocol profile, dependency, Cargo manifest or lockfile is changed, and nothing here is approved or accepted.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Accept atomic in-process snapshot replacement for its implemented bounded surfaces. `Engine::reload_config` and generation access expose a receipt with previous and new generations; an initial running engine starts at generation 1. The CLI `serve` mode exposes an explicitly enabled loopback HTTP/1.1 operator control plane with status, explain and reload routes. The additive `runtime.reload` JSON method extends the existing FFI lifecycle and returns the generation transition. The detailed historical “Implementation status” below described an earlier Rust-only candidate and is superseded as current scope by this disposition.
+- **Behavior:** A candidate is parsed and validated before commit; only a running engine may reload. Failures or immutable changes (including listener address, port or log level) leave the prior good snapshot and generation active. Commit increments the generation atomically and once; exhausted generations do not wrap. Existing accepted sessions keep the snapshot they selected; later accepted connections use the new snapshot where applicable. Errors are sanitized. The CLI control interface requires both control options, a loopback bind and a nonempty bearer token from the named environment variable; the FFI method is serialized with handle lifecycle and is not available on every terminal state.
+- **Consequences and limits:** This is explicit operator/API-driven replacement, not file watching, SIGHUP handling, watcher polling, listener rebind, automatic retry, session migration, group switching or configuration persistence. CLI control is a local operator interface, not a hostile-local-process security boundary or remote management service. The underlying plaintext named profile remains plaintext; acceptance of reload adds no TLS or production SLO. Original proposal and earlier candidate sections below are retained as history.
 
 ## Context and current facts
 

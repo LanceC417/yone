@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0028-dns-responsibility-and-target-pres
 
 # ADR-0028: DNS responsibility and target preservation for named outbounds
 
-- Status: Proposed — boundary clarification and verification record for the `named-tcp-v1` candidate; it adds no accepted runtime capability, resolver security guarantee or TLS claim.
+- Status: Accepted — DNS responsibility and target-preservation boundary for the limited named-tcp-v1 profile (decided 2026-12-23). No resolver security or TLS claim is added.
 - Date: 2026-12-23
 - Affected contracts: the pure meaning of `Decision::host`, `Decision::port`, `OutboundEndpoint::host` and `OutboundEndpoint::port`; DNS resolution responsibility; generic target errors and redaction. No public API, runtime code or Cargo manifest/lockfile change.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Accept this boundary clarification as part of the explicit named-tcp-v1 profile. Policy evaluation stays DNS-free: `Decision::host`/`port` and `OutboundEndpoint::host`/`port` preserve the policy's target authority; only the selected proxy node's own endpoint is resolved for the control connection. The target hostname is carried to the proxy as authority, not replaced with a locally chosen address. The pure core does not perform system or network name resolution.
+- **Evidence and limits:** Core plan/decision tests and runtime loopback tests for HTTP CONNECT and SOCKS5 named routes support the separation. The standalone `yone-dns` crate is a separate library, not wired into this runtime path. This record does not approve a resolver policy in production, guarantee privacy from the upstream proxy, change FakeIP semantics, or add DNS leak prevention beyond that demonstrated separation.
+- **Consequences:** No target local-resolution fallback is authorized. Plain TCP to the proxy still exposes the target authority to that proxy and is subject to ADR-0027's unaccepted protected-profile boundary. The original proposal sections below are historical.
 
 ## Context
 

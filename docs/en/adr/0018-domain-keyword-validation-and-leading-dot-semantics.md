@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0018-domain-keyword-validation-and-lead
 
 # ADR-0018: Strict DOMAIN-KEYWORD validation and explicit leading-dot semantics
 
-- Status: Proposed
+- Status: Proposed — deferred after implementation review on 2026-12-23; strict keyword validation is not implemented.
 - Date: 2026-12-22
 - Affected baseline clauses or requirement IDs: configuration compatibility (§2 rule support and §5 migration), `DOMAIN-KEYWORD` parsing/normalization, matching on canonical IP literals, and the policy oracle. This proposal is not accepted and changes no implementation.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Keep this record Proposed and defer adoption. No acceptance is recorded and no strict `DOMAIN-KEYWORD` grammar is authorized as baseline behavior.
+- **Implementation check:** Legacy routing still trims surrounding input, removes leading ASCII dots, lowercases ASCII and accepts a wider language before substring matching. The opt-in full-v2 core uses a narrower ASCII keyword validator, but it also trims leading dots and is not this ADR's proposed rejection semantics. Existing characterization therefore does not justify an Accepted status.
+- **Consequences:** No migration or oracle change is required now. Existing permissive inputs continue to behave as before; a future acceptance must first add the specified rejection tests and migration notes rather than treating the opt-in full-v2 syntax as adoption of this record.
 
 ## Context and constraints
 

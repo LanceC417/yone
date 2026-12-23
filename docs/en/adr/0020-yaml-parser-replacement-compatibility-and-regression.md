@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0020-yaml-parser-replacement-compatibil
 
 # ADR-0020: Compatibility and regression requirements for any YAML parser replacement
 
-- Status: Proposed
+- Status: Proposed — requirements-only gate reaffirmed on 2026-12-23; no YAML parser replacement is selected or implemented.
 - Date: 2026-12-22
 - Affected baseline clauses or requirement IDs: configuration serialization boundary, dependency direction and supply-chain review, `parse_config` diagnostics, compatibility fixtures and policy tests. This is a requirements proposal only: no replacement crate or version is selected and no dependency changes.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Keep this record Proposed as a requirements-only gate for any future replacement. It records no acceptance of a candidate parser and authorizes no dependency change.
+- **Implementation check:** `serde_yaml` remains the pinned YAML parser used by `yone-core` and `yone-import`; the reviewed workspace has no replacement candidate, differential parser suite or migration proposal satisfying these gates.
+- **Consequences:** Parser behavior and Cargo dependencies are unchanged. A future proposal must satisfy the specified frozen behavior matrix, non-reflecting diagnostics, bounded resources, independent oracle and differential evidence before it can change this status.
 
 ## Context and constraints
 

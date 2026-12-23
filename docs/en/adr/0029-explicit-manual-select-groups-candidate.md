@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0029-explicit-manual-select-groups-cand
 
 # ADR-0029: explicit manual selection groups for the named outbound candidate
 
-- Status: Proposed; a candidate policy extension, not acceptance or deployment of the runtime or a security review.
+- Status: Accepted — limited, explicit, deterministic manual-select-v1 groups for the named-tcp-v1 profile (decided 2026-12-23); not a health-check or automatic selection feature.
 - Date: 2026-12-23
 - Affected contracts: selective parsing of top-level `s5-select`; `Decision.action` and `Decision.target` when a rule targets a group; existing `Config::resolve_plan` return shape. No runtime, FFI, dependency or manifest change.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Accept the explicit `s5-select: manual-select-v1` extension only together with the named-tcp-v1 opt-in. It admits bounded, named, explicitly ordered manual groups whose members are validated eligible named outbound nodes; a group route selects its configured manual member rather than DIRECT, an automatic policy or an implicit fallback. Groups outside that contract, cycles, missing or invalid members and unsupported profiles are rejected rather than guessed.
+- **Evidence:** Core profile/decision tests in `crates/yone-core/tests/s5_slices.rs` and runtime loopback selection/failure tests in `crates/yone-runtime/tests/s5_manual_select_runtime.rs` cover the implemented plan and routing behavior with synthetic peers. The stricter full-v2 configuration models are a separate opt-in core surface; their presence does not expand this accepted runtime contract.
+- **Consequences:** Manual choice is deterministic and observable through selected named routes; no load balancing, latency/health-check selection, automatic failover, group control API or hot group switch is accepted. If a selected node fails, the existing named failure rules apply. Manual selection is not a security boundary or recommendation to use plaintext credentials. Original proposal sections below are historical.
 
 ## Context
 

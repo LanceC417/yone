@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0019-explicit-unicode-idna-and-a-label-
 
 # ADR-0019: Make the Unicode, IDNA and A-label boundary explicit
 
-- Status: Proposed
+- Status: Proposed — deferred after implementation review on 2026-12-23; the proposed ASCII-only boundary is not implemented as a new contract.
 - Date: 2026-12-22
 - Affected baseline clauses or requirement IDs: configuration compatibility (§2 host normalization, domain rules and internationalized names), routing input validation, and interoperability claims. This proposal is not accepted and adds no IDNA capability.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Keep this record Proposed and defer the stricter boundary; do not claim IDNA support or adoption of the proposed raw-keyword rejection rules.
+- **Implementation check:** The reviewed routing paths still use the existing host and keyword handling characterized in this proposal. No IDNA mapping, punycode decoding or new A-label validation dependency was added. The opt-in full-v2 core is a separate grammar and does not establish this ADR's boundary for legacy routing.
+- **Consequences:** There is still no IDNA capability or dependency, and ASCII A-label-shaped configuration text remains opaque. Any future acceptance requires explicit Unicode/IDNA differential tests and a migration note; no implicit transliteration or case folding is authorized by this disposition.
 
 ## Context and constraints
 

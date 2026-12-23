@@ -2,9 +2,15 @@
 
 # ADR-0026：非阻塞的观测销毁与退役工作线程记账
 
-- 状态：提议——需项目所有者评审；ADR-0003 仍是已接受基线，本记录不改变 A 运行时。
+- 状态：接受——针对非阻塞观测销毁、退役工作线程记账与加性 NamedProxy 结果的 ADR-0003 有限修正案（2026-12-23 决定）。
 - 日期：2026-12-22
 - 影响的基线条款或需求编号：仅 ADR-0003 的观测工作线程销毁安排；ARC-INV-06 与 ARC-INV-11；QF-01、QF-05 与 QF-08；`RuntimeEnv` 观测目标、`TokioEnv::with_observer`、`Engine` 的 drop/stop/status、`ObservationHub`，以及拟议的 `ObservedOutcome::NamedProxy` 变体。会话准入与转发行为不变。
+
+## 当前处置（2026-12-23）
+
+- **决定：** 仅就 ADR-0003 的观测销毁接受本修正案。Engine 停止等待数据面，不等待观测完成；最终不可克隆的内部所有者/中心关闭并使观测中心退役，不阻塞销毁。正常观测线程自行排空并移除登记；加性 `observation_workers() -> ObservationWorkers` 暴露 active/retired 计数，`wait_for_retired_observation_workers()` 提供显式同步等待。协作式观测回调无法被强制终止，卡住的退役线程仍被计数。
+- **证据：** 运行时观测/引擎代码及本地 `s5_observer_exit.rs`、`s5_observer_exit_registry.rs` 测试覆盖销毁、登记记账与阻塞边界。`ObservedOutcome::NamedProxy` 针对显式选定命名路由单独加性加入，不使观测回调成为取消点。
+- **后果：** 历史 ADR-0003 仍为已接受；本记录仅改变其观测销毁修正案。准入与转发行为不变，未增加 unsafe 观测取消能力或 FFI 观测控制。需要观测静止的调用方必须显式等待，不得把 stop/status 当作观测完成证明。下方原章节为历史提议文本。
 
 ## 背景与约束
 

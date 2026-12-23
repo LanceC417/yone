@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0027-tls-upstream-auth-trust-boundary.m
 
 # ADR-0027: TLS and upstream-authentication boundary for named outbounds
 
-- Status: Proposed — strengthened decision package for project-owner and security review; no library is approved, no TLS implementation is accepted and the plaintext candidate is not a complete Y-P01 feature.
+- Status: Proposed — protected runtime profile not accepted or integrated (reviewed 2026-12-23). Standalone `yone-transport` client primitives exist, but this ADR remains the gate for a protected runtime profile and Y-P01 claims.
 - Date: 2026-12-22; strengthened 2026-12-23
 - Affected contracts: prospective upstream proxy TLS for named outbounds; authentication handling for HTTP CONNECT and SOCKS5; Y-P01/Y-P02 compatibility claims; future dependency, OpenHarmony (OHOS) and MSRV acceptance. No C ABI, Cargo manifest or lockfile change is proposed here.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Keep this record Proposed for a protected runtime profile and Y-P01/Y-P02 acceptance. The plaintext profile accepted by ADR-0023/0025 does not satisfy it. This is not acceptance of upstream TLS authentication, a security audit or production interoperability.
+- **Current implementation boundary:** The standalone `yone-transport` library implements client primitives over strict rustls/webpki-roots TLS, RFC 6455 WebSocket/WSS, Shadowsocks SIP004 AEAD, Trojan over caller TLS and VLESS v0 TCP request/response, with local synthetic peer tests. It does not make the runtime select or negotiate encrypted upstream transports, does not add REALITY, Vision/VLESS encryption or flow, UDP/QUIC, SOCKS5 UDP, server/listener roles, or an automatic proxy chain. Standalone `yone-dns` DoT/DoH is likewise not wired into runtime named routes.
+- **Consequences:** Runtime named outbound traffic remains plaintext TCP under ADR-0023/0025; do not send credentials assuming transport confidentiality. Library availability is not integration, third-party interoperability certification or acceptance of the outer-proxy trust boundary. Any future runtime integration must satisfy this record's identity-verification, fail-closed, resource-limit and review gates before claiming Y-P01. The original proposal below is retained as history.
 
 ## Context and constraints
 

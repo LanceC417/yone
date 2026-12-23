@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0022-plain-http-response-only-relay-ame
 
 # ADR-0022: Plain-HTTP response-only relay amendment to ADR-0015
 
-- Status: Proposed — project-owner review required; ADR-0015 remains the recorded accepted baseline until this amendment is decided.
+- Status: Accepted — limited amendment to ADR-0015 for plain-HTTP GET/HEAD response-only relay (decided 2026-12-23).
 - Date: 2026-12-22
 - Affected contracts: ADR-0015 items 1–2 for plain HTTP only; ARC-INV-06 and ARC-INV-13; QF-02, QF-05 and QF-08 plain-HTTP forwarding; established CONNECT and SOCKS5 tunnel behavior is unchanged.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Accept this amendment, narrowly, as the governing rule for validated plain HTTP. It amends ADR-0015 only for plain-HTTP GET/HEAD: the validated rewritten request head is forwarded once, response bytes flow upstream to client under the established response-only relay outside the handshake timer, and later client bytes are not treated as another request or forwarded as tunnel traffic. Established CONNECT and SOCKS5 remain bidirectional tunnels with their existing timeout behavior.
+- **Evidence and limits:** Local runtime/testkit tests recorded with this amendment, including `crates/yone-runtime/tests/qf09_tokio_http_relay.rs` and `crates/yone-testkit/tests/qf09_plain_http_isolation.rs`, exercise the distinction and timer/isolation boundaries. They are local synthetic evidence, not a new ABI, protocol or security certification.
+- **Consequences:** ADR-0015 remains the historical accepted record and is read together with this amendment; no configuration, wire format or dependency changes. The exception is limited to validated plain HTTP and does not make CONNECT or SOCKS5 response-only, nor does it weaken ADR-0014/0016/0017 request checks.
 
 ## Context and constraints
 

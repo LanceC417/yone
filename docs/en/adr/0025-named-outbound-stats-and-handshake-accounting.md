@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0025-named-outbound-stats-and-handshake
 
 # ADR-0025: Named outbound transports, handshake accounting and additive stats
 
-- Status: Proposed — runtime-s5 delivery candidate in isolated staging; project-owner review and integration are required.
+- Status: Accepted — bounded plaintext named outbound transports, handshake accounting and additive statistics for explicit named-tcp-v1 (decided 2026-12-23).
 - Date: 2026-12-22
 - Scope: `crates/yone-runtime` named-route session handling (`outbound.rs` and the narrow integration in `lib.rs`), with the `named-tcp-v1` configuration contract owned by `yone-core`. This record is additive and does not amend an accepted baseline.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Accept the runtime behavior for explicitly opted-in named routes using HTTP CONNECT or SOCKS5 TCP CONNECT as specified: no fallback to DIRECT or another node, strict bounded negotiation, success or provisional SOCKS success only after the required upstream outcome, validated plain HTTP GET/HEAD following ADR-0022 response-only rules, established tunnels surviving handshake deadlines, and additive counters `proxied`, `named_failed`, `handshake_bytes_up` and `handshake_bytes_down`.
+- **Evidence and limits:** Recorded local loopback tests in `crates/yone-runtime/tests/s5_named_timers.rs`, `crates/yone-runtime/tests/s5_manual_select_runtime.rs` and the named-route runtime tests accompanying this record cover selection, failure, accounting and timer boundaries with synthetic peers. Earlier appended delivery counts are historical draft evidence, not a fresh audit.
+- **Consequences:** This accepts only plaintext TCP to the upstream proxy; it provides no outer TLS confidentiality, UDP/QUIC, authenticated proxy discovery, health checking or automatic fallback. Business counters exclude handshake bytes, failures are generic and secret-free, and asynchronous accounting is not authentication or billing proof. ADR-0027 still governs any protected runtime proposal. The original sections below remain historical proposal text.
 
 ## Context
 

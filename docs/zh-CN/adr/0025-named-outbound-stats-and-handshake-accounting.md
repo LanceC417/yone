@@ -2,9 +2,15 @@
 
 # ADR-0025：命名上游出站传输、握手记账与增量统计
 
-- 状态：提议——runtime-s5 在隔离暂存区的交付候选，仍需项目所有者评审与合入。
+- 状态：接受——显式 named-tcp-v1 的有界明文命名出站传输、握手记账与加性统计（2026-12-23 决定）。
 - 日期：2026-12-22
 - 范围：`crates/yone-runtime` 的命名路由会话处理（`outbound.rs` 及 `lib.rs` 的窄集成）；`named-tcp-v1` 配置契约由 `yone-core` 负责。本记录为增量候选，不修改已接受的基线。
+
+## 当前处置（2026-12-23）
+
+- **决定：** 按规定接受显式启用的命名路由运行时行为，使用 HTTP CONNECT 或 SOCKS5 TCP CONNECT：不回退 DIRECT 或其他节点，严格有界协商，只有取得所需上游结果后才向客户端返回成功或 SOCKS 暂定成功，已校验普通 HTTP GET/HEAD 遵循 ADR-0022 仅回传规则，已建立隧道不受握手期限取消，并增加 `proxied`、`named_failed`、`handshake_bytes_up` 与 `handshake_bytes_down` 计数。
+- **证据与限制：** `crates/yone-runtime/tests/s5_named_timers.rs`、`crates/yone-runtime/tests/s5_manual_select_runtime.rs` 及随本记录的有名路由运行时测试以合成对端覆盖选择、失败、记账与计时器边界。更早追加的交付计数是历史草稿证据，不是新审计。
+- **后果：** 仅接受到上游代理的明文 TCP；不提供外层 TLS 机密性、UDP/QUIC、认证式代理发现、健康检查或自动回退。业务计数不含握手指节，失败为通用且不含秘密，异步记账不是认证或计费证明。任何受保护运行时提案仍由 ADR-0027 约束。下方原章节为历史提议文本。
 
 ## 背景
 

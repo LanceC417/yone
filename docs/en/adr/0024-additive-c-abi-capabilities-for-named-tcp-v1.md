@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0024-additive-c-abi-capabilities-for-na
 
 # ADR-0024: Additive C ABI capability discovery for the named-tcp-v1 candidate
 
-- Status: Proposed — project-owner review required; this is not an accepted baseline. The candidate build can execute explicitly opted-in named TCP outbound routes, but this record does not accept that feature or authorize its use with real credentials.
+- Status: Accepted — additive capability-discovery and statistics contract for the limited named-tcp-v1 profile (decided 2026-12-23); compiled discovery values still report conservative candidate metadata.
 - Date: 2026-12-22
 - Affected contracts: the additive read-only JSON method `core.capabilities`; the frozen `core.info` reply, ABI v1, envelope and exported C symbols; additive extended `runtime.status` statistics in the candidate runtime. ADR-0023 remains the separate proposed routing and credential contract.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Accept the additive JSON discovery and accounting contract: ABI v1, its three exported C symbols, the envelope and frozen `core.info` remain byte-compatible; `core.capabilities` is read-only; the four `proxied`, `named_failed`, `handshake_bytes_up` and `handshake_bytes_down` statistics are additive and zero-omitted, while legacy fields, conservation and redaction remain unchanged.
+- **Current implementation caveat:** This acceptance is a project decision in documentation, not a claim that compiled binaries were changed. The checked-in FFI implementation still returns `candidate: true` and `accepted: false` in `core.capabilities`, and the recorded tests assert those conservative values. The literal schema/version markers likewise remain as implemented. Hosts must read those wire fields literally and must not infer project acceptance from this ADR alone; aligning or versioning those metadata values is follow-up implementation work outside this documentation-only change.
+- **Evidence and consequences:** `crates/yone-ffi/tests/s5_named_ffi.rs`, the C host contract and FFI unit tests exercise additive discovery, frozen baseline output, stats projection, malformed-input redaction and lifecycle behavior. Acceptance covers only the explicit named-tcp-v1 limits in ADR-0023/0025, not TLS to upstream, UDP, real-credential safety or general production readiness. The original sections below are historical proposal text.
 
 ## Context and constraints
 

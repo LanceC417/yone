@@ -2,9 +2,15 @@ English | [简体中文](../../zh-CN/adr/0021-socks5-reply-address-and-failure-m
 
 # ADR-0021: SOCKS5 reply bound address and failure mapping
 
-- Status: Proposed
+- Status: Proposed — deferred after implementation review on 2026-12-23; SOCKS5 success replies and failure-code mapping are unchanged.
 - Date: 2026-12-22
 - Affected contracts: RFC 1928 §4–§6 SOCKS5 CONNECT wire replies; host interoperability; possible future extension of explicit environment observations; QF-04, QF-08, QF-09.
+
+## Current disposition (2026-12-23)
+
+- **Decision:** Do not accept the proposed reply change now; keep it Proposed pending an explicit environment-observation capability and its tests. RFC 1928 RSV validation already covered by regression tests is not acceptance of this proposal.
+- **Implementation check:** The runtime still uses the fixed reply prefix `socks_reply(code) = [5, code, 0, 1, 0, 0, 0, 0, 0, 0]`; successful replies do not report a real local bound endpoint, and the proposed fine-grained refusal, reachability and timeout mapping is not implemented. Read-side reply validation in outbound protocol code is not a change to these server replies.
+- **Consequences:** Existing SOCKS5 peers observe the same bytes and callers must not depend on a populated BND.ADDR/BND.PORT. Adding observations or remapping failures later requires dedicated raw-client tests and must not expand into UDP ASSOCIATE, BIND or authentication.
 
 ## Context and constraints
 
