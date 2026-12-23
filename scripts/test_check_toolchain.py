@@ -391,10 +391,20 @@ class CurrentRepositoryTests(unittest.TestCase):
         self.assertGreaterEqual(active_rustc, (1, 88, 0))
         self.assertEqual(active_rustc, active_cargo)
         self.assertEqual(active_rustc == (1, 88, 0), result["minimum_exercised_by_active_toolchain"])
-        self.assertFalse(result["minimum_exercised_by_recorded_evidence"])
-        self.assertIsNone(result["minimum_execution_evidence"])
+        self.assertTrue(result["minimum_exercised_by_recorded_evidence"])
+        self.assertEqual({
+            "path": "reports/msrv-1.88-execution.json",
+            "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
+            "cargo": "cargo 1.88.0 (873a06493 2025-05-10)",
+            "passed": 520,
+        }, result["minimum_execution_evidence"])
         report = checker.report_text(result)
-        self.assertIn("exact-minimum execution remains unverified here", report)
+        if active_rustc == (1, 88, 0):
+            self.assertIn("exact-minimum behavior is exercised by the same verification run", report)
+            self.assertNotIn("exact-minimum execution remains unverified here", report)
+        else:
+            self.assertIn("recorded isolated-toolchain evidence", report)
+            self.assertIn("this check did not rerun them", report)
         self.assertIn(f"active rustc/cargo {result['active_rustc']}", report)
         self.assertIn("8 toolchain-policy documents declare the same MSRV", report)
         self.assertEqual(8, len(checker.MSRV_DOCUMENTS))
