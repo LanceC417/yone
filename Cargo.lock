@@ -1206,6 +1206,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "yone-core",
+ "yone-transport",
 ]
 
 [[package]]

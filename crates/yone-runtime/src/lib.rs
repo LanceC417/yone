@@ -7,11 +7,16 @@
 
 mod budget;
 mod env;
+mod full;
 mod observer;
 mod outbound;
 
 pub use budget::{ResourceSnapshot, DEFAULT_SESSION_LIMIT};
 pub use env::{Elapsed, RuntimeEnv, TokioEnv};
+pub use full::{
+    FullEngine, FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot, FullStatus,
+    GroupSelectionReceipt,
+};
 pub use observer::{
     observation_workers, wait_for_retired_observation_workers, ObservationSink,
     ObservationSnapshot, ObservationTarget, ObservationWorkers, ObservedOutcome,
@@ -1030,7 +1035,9 @@ async fn relay_http_response<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-async fn discard_ready_client_bytes<S: AsyncRead + Unpin>(client: &mut S) -> std::io::Result<()> {
+pub(crate) async fn discard_ready_client_bytes<S: AsyncRead + Unpin>(
+    client: &mut S,
+) -> std::io::Result<()> {
     let mut buffer = [0u8; 8192];
     let mut discarded = 0usize;
     std::future::poll_fn(|cx| loop {
@@ -1070,7 +1077,7 @@ async fn io_timed<E: RuntimeEnv, T>(
     }
 }
 
-fn socks_reply(code: u8) -> [u8; 10] {
+pub(crate) fn socks_reply(code: u8) -> [u8; 10] {
     [5, code, 0, 1, 0, 0, 0, 0, 0, 0]
 }
 
@@ -1253,7 +1260,7 @@ async fn dial_direct<E: RuntimeEnv>(env: &E, decision: &Decision) -> Option<E::S
     }
 }
 
-async fn read_http_head<S: AsyncRead + Unpin + ?Sized>(
+pub(crate) async fn read_http_head<S: AsyncRead + Unpin + ?Sized>(
     stream: &mut S,
     prefix: &[u8],
 ) -> Result<(Vec<u8>, Vec<u8>), ()> {
@@ -1279,25 +1286,25 @@ async fn read_http_head<S: AsyncRead + Unpin + ?Sized>(
     }
 }
 
-struct HttpRequest {
-    method: String,
-    target: String,
-    version: String,
-    headers: Vec<(String, String)>,
+pub(crate) struct HttpRequest {
+    pub(crate) method: String,
+    pub(crate) target: String,
+    pub(crate) version: String,
+    pub(crate) headers: Vec<(String, String)>,
     /// Lowercase field names nominated as connection-specific by Connection.
     /// These must not be forwarded to the next hop even when they are not one
     /// of the proxy's fixed hop-by-hop removals.
-    connection_options: Vec<String>,
+    pub(crate) connection_options: Vec<String>,
 }
 impl HttpRequest {
-    fn find(&self, lower_name: &str) -> Option<&str> {
+    pub(crate) fn find(&self, lower_name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(k, _)| k == lower_name)
             .map(|(_, v)| v.as_str())
     }
 
-    fn is_hop_by_hop(&self, lower_name: &str) -> bool {
+    pub(crate) fn is_hop_by_hop(&self, lower_name: &str) -> bool {
         matches!(
             lower_name,
             "connection"
@@ -1350,7 +1357,7 @@ fn parse_connection_options(value: &str, options: &mut Vec<String>) -> Result<()
     Ok(())
 }
 
-fn parse_http_request(head: &[u8]) -> Result<HttpRequest, ()> {
+pub(crate) fn parse_http_request(head: &[u8]) -> Result<HttpRequest, ()> {
     let text = std::str::from_utf8(head).map_err(|_| ())?;
     let mut lines = text.split("\r\n");
     let request_line = lines.next().ok_or(())?;
@@ -1465,7 +1472,7 @@ fn parse_authority_with_default(raw: &str, default_port: Option<u16>) -> Option<
 }
 
 /// CONNECT targets require an explicit port.
-fn parse_authority(raw: &str) -> Option<(String, u16)> {
+pub(crate) fn parse_authority(raw: &str) -> Option<(String, u16)> {
     parse_authority_with_default(raw, None)
 }
 
@@ -1482,7 +1489,7 @@ fn forwarded_host_value(host: &str, port: u16) -> String {
     }
 }
 
-fn target_from_http(
+pub(crate) fn target_from_http(
     request: &HttpRequest,
 ) -> Result<(String, u16, Option<String>, Option<String>), ()> {
     let lower = request.target.to_ascii_lowercase();
@@ -1513,7 +1520,7 @@ fn target_from_http(
     }
 }
 
-async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
+pub(crate) async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
     stream: &mut S,
     status: u16,
     reason: &str,

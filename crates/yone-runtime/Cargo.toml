@@ -8,6 +8,7 @@ description = "Async TCP data plane and lifecycle for Yone."
 
 [dependencies]
 yone-core = { path = "../yone-core" }
+yone-transport = { path = "../yone-transport" }
 serde.workspace = true
 tokio.workspace = true
 
