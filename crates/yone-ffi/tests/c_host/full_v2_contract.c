@@ -74,7 +74,7 @@ static const char CAPABILITIES_RAW[] =
     "proxy-groups:\n" \
     "  - {name: Manual, type: select, proxies: [node-http, node-socks, node-colon, node-vmess, node-wg]}\n" \
     "  - {name: Outer, type: select, proxies: [Manual, node-http]}\n" \
-    "  - {name: Auto, type: url-test, url: http://probe.invalid/, proxies: [node-http, node-socks]}\n"
+    "  - {name: Auto, type: url-test, url: http://probe.invalid/, interval: 300, timeout: 5, tolerance: 0, lazy: false, proxies: [node-http, node-socks]}\n"
 #define FULL_CONFIG_RULES \
     "rules:\n" \
     "  - MATCH,DIRECT\n"
@@ -83,7 +83,7 @@ static const char CAPABILITIES_RAW[] =
     "proxy-groups:\n" \
     "  - {name: Manual, type: select, proxies: [node-http, node-colon, node-vmess, node-wg]}\n" \
     "  - {name: Outer, type: select, proxies: [Manual, node-http]}\n" \
-    "  - {name: Auto, type: url-test, url: http://probe.invalid/, proxies: [node-http, node-socks]}\n"
+    "  - {name: Auto, type: url-test, url: http://probe.invalid/, interval: 300, timeout: 5, tolerance: 0, lazy: false, proxies: [node-http, node-socks]}\n"
 #define FULL_CONFIG_WITHOUT_SOCKS FULL_CONFIG_HEAD FULL_CONFIG_PROXIES FULL_GROUPS_WITHOUT_SOCKS FULL_CONFIG_RULES
 #define ZERO_FULL_STATS "\"stats\":{\"accepted\":0,\"active\":0,\"by_group\":{},\"by_node\":{},\"by_protocol\":{},\"bytes_down\":0,\"bytes_up\":0,\"cancelled\":0,\"direct\":0,\"failed\":0,\"reject_drop\":0,\"rejected\":0,\"unsupported\":0}"
 

@@ -329,6 +329,7 @@ fn select_automatic(
     Ok(ResolvedRoute::Named(Box::new(node.clone())))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn resolve_http_route(
     config: &Config,
     selections: &BTreeMap<String, String>,
@@ -804,14 +805,7 @@ async fn handle_http(
             return SessionEnd::Failed;
         };
         let route = match resolve_http_route(
-            config,
-            selections,
-            peer,
-            &host,
-            port,
-            resolver,
-            runtime,
-            guard,
+            config, selections, peer, &host, port, resolver, runtime, guard,
         )
         .await
         {
@@ -971,14 +965,7 @@ async fn handle_http(
             }
         }
         let route = match resolve_http_route(
-            config,
-            selections,
-            peer,
-            &host,
-            port,
-            resolver,
-            runtime,
-            guard,
+            config, selections, peer, &host, port, resolver, runtime, guard,
         )
         .await
         {

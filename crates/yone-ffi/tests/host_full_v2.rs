@@ -98,7 +98,7 @@ fn full_config(manual_members: &str) -> String {
             "proxy-groups:\n",
             "  - {{name: Manual, type: select, proxies: [{manual}]}}\n",
             "  - {{name: Outer, type: select, proxies: [Manual, node-http]}}\n",
-            "  - {{name: Auto, type: url-test, url: http://probe.invalid/, proxies: [node-http, node-socks]}}\n",
+            "  - {{name: Auto, type: url-test, url: http://probe.invalid/, interval: 300, timeout: 5, tolerance: 0, lazy: false, proxies: [node-http, node-socks]}}\n",
             "rules:\n",
             "  - MATCH,DIRECT\n",
         ),

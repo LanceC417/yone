@@ -923,7 +923,7 @@ mod tests {
         "proxy-groups:\n",
         "  - {name: nested, type: select, proxies: [alpha, beta]}\n",
         "  - {name: manual, type: select, proxies: [alpha, beta, gamma, nested]}\n",
-        "  - {name: auto, type: url-test, url: http://probe.invalid/, proxies: [alpha, beta]}\n",
+        "  - {name: auto, type: url-test, url: http://probe.invalid/, interval: 300, timeout: 5, tolerance: 0, lazy: false, proxies: [alpha, beta]}\n",
         "rules:\n",
         "  - DOMAIN,example.com,manual\n",
         "  - MATCH,DIRECT\n",
