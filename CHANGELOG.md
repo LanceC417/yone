@@ -9,10 +9,17 @@ Yone is early-stage software. Entries describe what a version implements; they a
 ## [Unreleased]
 
 ### Added
+
+- **Unreleased runtime work:** opt-in plaintext `named-tcp-v1` HTTP CONNECT/SOCKS5 named outbounds, paired deterministic `manual-select-v1` selection of one validated endpoint, additive capability/statistics contracts, and non-blocking observer-worker teardown. Loopback tests use synthetic credentials and locally authored peers; this is not production TLS, automatic failover, real remote interoperability, or a released feature commitment.
+- **Unreleased reload and diagnostics:** explicit in-process atomic `Engine::reload_config`, local CLI control routes and additive `runtime.reload`, plus `yone preview`/`yone import` and additive offline FFI `core.preview_config`/`core.import_preview`. Inputs are bounded and import output is redacted; no fetch, install, apply, watcher, remote control, or session migration is included.
+- **Unreleased library work:** standalone `yone-dns`, `yone-import`, and `yone-transport` crates with local synthetic tests. They are not evidence of production runtime integration, general encrypted upstream support, or independent interoperability.
 <!-- Record backward-compatible additions here when they are ready to mention. -->
+- **Release governance:** complete [MIT](LICENSE-MIT) and [Apache-2.0](LICENSE-APACHE) texts, [SECURITY.md](SECURITY.md), bilingual contribution/release policy, pinned read-only CI and artifact-only manual release workflow, and an offline release consistency checker with tests. These files do not change tag `v0.1.0` and do not announce a public release.
 
 ### Changed
 <!-- Record backward-compatible behavior or documentation changes here. -->
+
+- **Unreleased documentation:** ADR records and the bilingual index now distinguish limited accepted surfaces from proposals; README, CLI, FFI, and import documentation describe implemented limits without treating Planned or Proposed work as delivered production support.
 
 ### Deprecated
 <!-- Record features still available but scheduled for removal here. -->
@@ -25,6 +32,8 @@ Yone is early-stage software. Entries describe what a version implements; they a
 
 ### Security
 <!-- Record fixed vulnerabilities or material security-boundary changes here; do not claim an audit. -->
+
+- Adds truthful reporting and contribution policies and documents input bounds and redaction contracts. It announces no fixed vulnerability, security audit, certification, or production-readiness assurance.
 
 ## [0.2.0] - Unreleased
 
