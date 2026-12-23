@@ -21,6 +21,13 @@ extern "C" {
  * is INVALID_PARAMS). It alone advertises opt-in named outbound execution;
  * core.info stays byte-for-byte unchanged. This does not change ABI v1, the
  * three exported symbols, the envelope, or the default legacy behavior.
+ * Additive runtime.reload takes {"runtime":id,"config":"yaml"} (exact fields)
+ * and requires an active runtime. It validates and atomically publishes only
+ * hot-swappable routing data, returning previous_generation/generation;
+ * invalid, stopped, stopping, immutable-field, or exhausted-generation reloads
+ * leave the previous snapshot active. Failures are sanitized stable codes and
+ * never echo configuration values. Reload shares the per-handle lifecycle
+ * gate with start, stop, and destroy.
  * The request must be a readable NUL-terminated C string kept alive through the
  * call; NULL returns INVALID_REQUEST. The 2 MiB limit is checked only after
  * the whole C string is read and validated as UTF-8, so it does not bound the
