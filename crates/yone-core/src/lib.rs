@@ -6,6 +6,8 @@
 
 mod preview;
 pub use preview::*;
+mod full;
+pub use full::*;
 
 use serde::Serialize;
 use serde_yaml::{Mapping, Value};
@@ -420,6 +422,7 @@ pub struct Config {
     named_outbounds: Vec<OutboundEndpoint>,
     select_groups: Vec<ManualSelectGroup>,
     ignored_sections: Vec<String>,
+    profile: Option<full::FullProfile>,
 }
 
 // Manual so legacy configs keep the exact derived representation they had
@@ -441,6 +444,9 @@ impl fmt::Debug for Config {
         }
         if !self.select_groups.is_empty() {
             debug.field("select_groups", &self.select_groups);
+        }
+        if let Some(profile) = &self.profile {
+            debug.field("profile", profile);
         }
         debug.finish()
     }
@@ -488,6 +494,9 @@ impl Config {
         &self.rules
     }
     pub fn summary(&self) -> ConfigSummary {
+        if let Some(profile) = &self.profile {
+            return profile.legacy_summary(self);
+        }
         let mut warnings = Vec::new();
         for section in &self.ignored_sections {
             warnings.push(format!("section '{section}' is not consumed by Yone v0.1"));
@@ -536,6 +545,9 @@ impl Config {
     /// decision. `Mode::Direct` still short-circuits to `Action::Direct`
     /// without consulting named outbounds or groups.
     pub fn decide(&self, host: &str, port: u16) -> Result<Decision, RouteError> {
+        if self.profile.is_some() {
+            return self.legacy_decide(host, port);
+        }
         let host = normalize_host(host)?;
         if port == 0 {
             return Err(RouteError::new(
@@ -610,6 +622,12 @@ impl Config {
     /// a valid fresh decision for another host or port follows the receiver's
     /// matching rule and its configured selections.
     pub fn resolve_plan(&self, decision: &Decision) -> Result<RoutePlan, RouteError> {
+        if self.profile.is_some() {
+            return Err(RouteError::new(
+                "FULL_PROFILE_API_REQUIRED",
+                "full-v2 configurations must be resolved with resolve_context_plan or route_context_plan using their RouteContext and GroupInput",
+            ));
+        }
         let current = self.decide(&decision.host, decision.port)?;
         if current != *decision {
             return Err(RouteError::new(
@@ -656,6 +674,12 @@ impl Config {
     /// is equivalent to [`Config::decide`] followed by
     /// [`Config::resolve_plan`] and never performs I/O or DNS resolution.
     pub fn route_plan(&self, host: &str, port: u16) -> Result<RoutePlan, RouteError> {
+        if self.profile.is_some() {
+            return Err(RouteError::new(
+                "FULL_PROFILE_API_REQUIRED",
+                "full-v2 configurations must be resolved with resolve_context_plan or route_context_plan using their RouteContext and GroupInput",
+            ));
+        }
         let decision = self.decide(host, port)?;
         self.resolve_plan(&decision)
     }
@@ -752,6 +776,9 @@ pub fn parse_config(source: &str) -> Result<Config, ConfigError> {
             "top-level YAML value must be a mapping",
         )
     })?;
+    if get(map, "yone-profile").is_some() {
+        return full::parse_config_full(map);
+    }
     let strict_named = parse_s5_outbound_profile(map)?;
     if strict_named {
         reject_unknown_top_level(map)?;
@@ -935,6 +962,7 @@ pub fn parse_config(source: &str) -> Result<Config, ConfigError> {
         named_outbounds,
         select_groups,
         ignored_sections: ignored.into_iter().collect(),
+        profile: None,
     })
 }
 
