@@ -210,18 +210,33 @@ fn error_response(error: HttpError) -> HttpResponse {
     (
         error.status,
         error.allow,
-        json!({"ok": false, "error": {"code": error.code, "message": error.message}})
-            .to_string(),
+        json!({"ok": false, "error": {"code": error.code, "message": error.message}}).to_string(),
     )
 }
 
 fn runtime_error_response(error: RuntimeError) -> HttpError {
     match error.code.as_str() {
-        "RELOAD_INVALID_CONFIG" => HttpError::new(422, "RELOAD_INVALID_CONFIG", "candidate configuration rejected"),
+        "RELOAD_INVALID_CONFIG" => HttpError::new(
+            422,
+            "RELOAD_INVALID_CONFIG",
+            "candidate configuration rejected",
+        ),
         "RELOAD_NOT_RUNNING" => HttpError::new(409, "RELOAD_NOT_RUNNING", "engine is not running"),
-        "RELOAD_STOPPING" => HttpError::new(409, "RELOAD_STOPPING", "engine is stopping; reload was not published"),
-        "RELOAD_IMMUTABLE_FIELD" => HttpError::new(409, "RELOAD_IMMUTABLE_FIELD", "a field that cannot change while running was modified"),
-        "RELOAD_GENERATION_EXHAUSTED" => HttpError::new(409, "RELOAD_GENERATION_EXHAUSTED", "configuration generation cannot advance"),
+        "RELOAD_STOPPING" => HttpError::new(
+            409,
+            "RELOAD_STOPPING",
+            "engine is stopping; reload was not published",
+        ),
+        "RELOAD_IMMUTABLE_FIELD" => HttpError::new(
+            409,
+            "RELOAD_IMMUTABLE_FIELD",
+            "a field that cannot change while running was modified",
+        ),
+        "RELOAD_GENERATION_EXHAUSTED" => HttpError::new(
+            409,
+            "RELOAD_GENERATION_EXHAUSTED",
+            "configuration generation cannot advance",
+        ),
         _ => HttpError::new(500, "INTERNAL_ERROR", "runtime operation failed"),
     }
 }
@@ -236,7 +251,11 @@ async fn route(state: &ServerState, request: &Request) -> Result<HttpResponse, H
         "/v1/status" => {
             require_method(request, "GET")?;
             if query.is_some() || !request.body.is_empty() {
-                return Err(HttpError::new(400, "INVALID_REQUEST", "status takes no query or body"));
+                return Err(HttpError::new(
+                    400,
+                    "INVALID_REQUEST",
+                    "status takes no query or body",
+                ));
             }
             Ok(ok_response(json!({
                 "status": state.engine.status(),
@@ -246,44 +265,82 @@ async fn route(state: &ServerState, request: &Request) -> Result<HttpResponse, H
         "/v1/reload" => {
             require_method(request, "POST")?;
             if query.is_some() {
-                return Err(HttpError::new(400, "INVALID_REQUEST", "reload takes no query"));
+                return Err(HttpError::new(
+                    400,
+                    "INVALID_REQUEST",
+                    "reload takes no query",
+                ));
             }
-            let content_type = request
-                .header("content-type")
-                .ok_or_else(|| HttpError::new(415, "UNSUPPORTED_MEDIA_TYPE", "a content type is required"))?;
+            let content_type = request.header("content-type").ok_or_else(|| {
+                HttpError::new(415, "UNSUPPORTED_MEDIA_TYPE", "a content type is required")
+            })?;
             let (media, _parameters) = content_type.split_once(';').unwrap_or((content_type, ""));
             let media = media.trim().to_ascii_lowercase();
-            let configuration = match media.as_str() {
-                "application/json" => {
-                    let parsed: ReloadJson = serde_json::from_slice(&request.body)
-                        .map_err(|_| HttpError::new(400, "INVALID_REQUEST", "reload JSON must contain only a string config field"))?;
-                    parsed.config
-                }
-                "application/yaml" | "text/yaml" | "application/x-yaml" => {
-                    String::from_utf8(request.body.clone())
-                        .map_err(|_| HttpError::new(400, "INVALID_REQUEST", "configuration must be UTF-8"))?
-                }
-                _ => return Err(HttpError::new(415, "UNSUPPORTED_MEDIA_TYPE", "supported reload media types are application/json and application/yaml")),
-            };
+            let configuration =
+                match media.as_str() {
+                    "application/json" => {
+                        let parsed: ReloadJson =
+                            serde_json::from_slice(&request.body).map_err(|_| {
+                                HttpError::new(
+                                    400,
+                                    "INVALID_REQUEST",
+                                    "reload JSON must contain only a string config field",
+                                )
+                            })?;
+                        parsed.config
+                    }
+                    "application/yaml" | "text/yaml" | "application/x-yaml" => {
+                        String::from_utf8(request.body.clone()).map_err(|_| {
+                            HttpError::new(400, "INVALID_REQUEST", "configuration must be UTF-8")
+                        })?
+                    }
+                    _ => return Err(HttpError::new(
+                        415,
+                        "UNSUPPORTED_MEDIA_TYPE",
+                        "supported reload media types are application/json and application/yaml",
+                    )),
+                };
             if configuration.len() > yone_core::MAX_CONFIG_BYTES {
-                return Err(HttpError::new(413, "CONFIG_TOO_LARGE", "candidate configuration exceeds the byte limit"));
+                return Err(HttpError::new(
+                    413,
+                    "CONFIG_TOO_LARGE",
+                    "candidate configuration exceeds the byte limit",
+                ));
             }
-            let receipt = state.engine.reload_config(&configuration).map_err(runtime_error_response)?;
+            let receipt = state
+                .engine
+                .reload_config(&configuration)
+                .map_err(runtime_error_response)?;
             Ok(ok_response(json!(receipt)))
         }
         "/v1/explain" => {
             require_method(request, "GET")?;
             if !request.body.is_empty() {
-                return Err(HttpError::new(400, "INVALID_REQUEST", "explain takes no body"));
+                return Err(HttpError::new(
+                    400,
+                    "INVALID_REQUEST",
+                    "explain takes no body",
+                ));
             }
-            let query = query.ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "host and port query parameters are required"))?;
-            let (host, port) = parse_explain_query(query)?;
-            let decision = state.engine.explain(&host, port).map_err(|_error| {
-                HttpError::new(422, "ROUTE_ERROR", "route explanation failed")
+            let query = query.ok_or_else(|| {
+                HttpError::new(
+                    400,
+                    "INVALID_REQUEST",
+                    "host and port query parameters are required",
+                )
             })?;
+            let (host, port) = parse_explain_query(query)?;
+            let decision = state
+                .engine
+                .explain(&host, port)
+                .map_err(|_error| HttpError::new(422, "ROUTE_ERROR", "route explanation failed"))?;
             Ok(ok_response(json!(decision)))
         }
-        _ => Err(HttpError::new(404, "NOT_FOUND", "control endpoint was not found")),
+        _ => Err(HttpError::new(
+            404,
+            "NOT_FOUND",
+            "control endpoint was not found",
+        )),
     }
 }
 
@@ -291,7 +348,11 @@ fn require_method(request: &Request, expected: &'static str) -> Result<(), HttpE
     if request.method == expected {
         Ok(())
     } else {
-        let mut error = HttpError::new(405, "METHOD_NOT_ALLOWED", "method is not allowed for this endpoint");
+        let mut error = HttpError::new(
+            405,
+            "METHOD_NOT_ALLOWED",
+            "method is not allowed for this endpoint",
+        );
         error.allow = Some(expected);
         Err(error)
     }
@@ -299,13 +360,27 @@ fn require_method(request: &Request, expected: &'static str) -> Result<(), HttpE
 
 fn authorize(request: &Request, expected: &str) -> Result<(), HttpError> {
     let Some(value) = request.header("authorization") else {
-        return Err(HttpError::new(401, "UNAUTHORIZED", "a bearer token is required"));
+        return Err(HttpError::new(
+            401,
+            "UNAUTHORIZED",
+            "a bearer token is required",
+        ));
     };
     let Some((scheme, token)) = value.split_once(' ') else {
-        return Err(HttpError::new(401, "UNAUTHORIZED", "a valid bearer token is required"));
+        return Err(HttpError::new(
+            401,
+            "UNAUTHORIZED",
+            "a valid bearer token is required",
+        ));
     };
-    if !scheme.eq_ignore_ascii_case("Bearer") || !constant_time_eq(token.as_bytes(), expected.as_bytes()) {
-        return Err(HttpError::new(401, "UNAUTHORIZED", "a valid bearer token is required"));
+    if !scheme.eq_ignore_ascii_case("Bearer")
+        || !constant_time_eq(token.as_bytes(), expected.as_bytes())
+    {
+        return Err(HttpError::new(
+            401,
+            "UNAUTHORIZED",
+            "a valid bearer token is required",
+        ));
     }
     Ok(())
 }
@@ -325,28 +400,55 @@ fn parse_explain_query(query: &str) -> Result<(String, u16), HttpError> {
     let mut host: Option<String> = None;
     let mut port: Option<u16> = None;
     if query.is_empty() {
-        return Err(HttpError::new(400, "INVALID_REQUEST", "host and port query parameters are required"));
+        return Err(HttpError::new(
+            400,
+            "INVALID_REQUEST",
+            "host and port query parameters are required",
+        ));
     }
     for pair in query.split('&') {
-        let (key, raw) = pair.split_once('=').ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "malformed query parameter"))?;
+        let (key, raw) = pair
+            .split_once('=')
+            .ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "malformed query parameter"))?;
         let value = percent_decode(raw)?;
         match key {
             "host" if host.is_none() && !value.is_empty() => host = Some(value),
             "port" if port.is_none() => {
-                if value.is_empty() || value.len() > 5 || !value.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(HttpError::new(400, "INVALID_REQUEST", "port must be a decimal u16"));
+                if value.is_empty() || value.len() > 5 || !value.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return Err(HttpError::new(
+                        400,
+                        "INVALID_REQUEST",
+                        "port must be a decimal u16",
+                    ));
                 }
-                let parsed = value.parse::<u16>().map_err(|_| HttpError::new(400, "INVALID_REQUEST", "port must be a decimal u16"))?;
+                let parsed = value.parse::<u16>().map_err(|_| {
+                    HttpError::new(400, "INVALID_REQUEST", "port must be a decimal u16")
+                })?;
                 if parsed == 0 {
-                    return Err(HttpError::new(400, "INVALID_REQUEST", "port must be nonzero"));
+                    return Err(HttpError::new(
+                        400,
+                        "INVALID_REQUEST",
+                        "port must be nonzero",
+                    ));
                 }
                 port = Some(parsed);
             }
-            _ => return Err(HttpError::new(400, "INVALID_REQUEST", "query accepts only host and port")),
+            _ => {
+                return Err(HttpError::new(
+                    400,
+                    "INVALID_REQUEST",
+                    "query accepts only host and port",
+                ))
+            }
         }
     }
-    let host = host.ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "host query parameter is required"))?;
-    let port = port.ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "port query parameter is required"))?;
+    let host = host.ok_or_else(|| {
+        HttpError::new(400, "INVALID_REQUEST", "host query parameter is required")
+    })?;
+    let port = port.ok_or_else(|| {
+        HttpError::new(400, "INVALID_REQUEST", "port query parameter is required")
+    })?;
     Ok((host, port))
 }
 
@@ -358,7 +460,11 @@ fn percent_decode(raw: &str) -> Result<String, HttpError> {
         match bytes[index] {
             b'%' => {
                 if index + 2 >= bytes.len() {
-                    return Err(HttpError::new(400, "INVALID_REQUEST", "malformed percent encoding"));
+                    return Err(HttpError::new(
+                        400,
+                        "INVALID_REQUEST",
+                        "malformed percent encoding",
+                    ));
                 }
                 let high = hex(bytes[index + 1])?;
                 let low = hex(bytes[index + 2])?;
@@ -375,7 +481,8 @@ fn percent_decode(raw: &str) -> Result<String, HttpError> {
             }
         }
     }
-    String::from_utf8(output).map_err(|_| HttpError::new(400, "INVALID_REQUEST", "query value is not UTF-8"))
+    String::from_utf8(output)
+        .map_err(|_| HttpError::new(400, "INVALID_REQUEST", "query value is not UTF-8"))
 }
 
 fn hex(byte: u8) -> Result<u8, HttpError> {
@@ -383,7 +490,11 @@ fn hex(byte: u8) -> Result<u8, HttpError> {
         b'0'..=b'9' => Ok(byte - b'0'),
         b'a'..=b'f' => Ok(byte - b'a' + 10),
         b'A'..=b'F' => Ok(byte - b'A' + 10),
-        _ => Err(HttpError::new(400, "INVALID_REQUEST", "malformed percent encoding")),
+        _ => Err(HttpError::new(
+            400,
+            "INVALID_REQUEST",
+            "malformed percent encoding",
+        )),
     }
 }
 
@@ -394,84 +505,182 @@ async fn read_request(stream: &mut TcpStream) -> Result<Request, HttpError> {
             break position + 4;
         }
         if buffer.len() >= MAX_HEAD_BYTES {
-            return Err(HttpError::new(431, "HEAD_TOO_LARGE", "request headers exceed the byte limit"));
+            return Err(HttpError::new(
+                431,
+                "HEAD_TOO_LARGE",
+                "request headers exceed the byte limit",
+            ));
         }
         let mut chunk = [0u8; 1024];
         let limit = chunk.len().min(MAX_HEAD_BYTES - buffer.len());
-        let n = stream.read(&mut chunk[..limit]).await.map_err(|_| HttpError::new(400, "INVALID_REQUEST", "request read failed"))?;
+        let n = stream
+            .read(&mut chunk[..limit])
+            .await
+            .map_err(|_| HttpError::new(400, "INVALID_REQUEST", "request read failed"))?;
         if n == 0 {
-            return Err(HttpError::new(400, "INVALID_REQUEST", "request ended before the headers were complete"));
+            return Err(HttpError::new(
+                400,
+                "INVALID_REQUEST",
+                "request ended before the headers were complete",
+            ));
         }
         buffer.extend_from_slice(&chunk[..n]);
     };
-    let head = std::str::from_utf8(&buffer[..head_end]).map_err(|_| HttpError::new(400, "INVALID_REQUEST", "request headers are not valid ASCII/UTF-8"))?;
+    let head = std::str::from_utf8(&buffer[..head_end]).map_err(|_| {
+        HttpError::new(
+            400,
+            "INVALID_REQUEST",
+            "request headers are not valid ASCII/UTF-8",
+        )
+    })?;
     let mut lines = head[..head.len() - 4].split("\r\n");
-    let request_line = lines.next().ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "request line is missing"))?;
+    let request_line = lines
+        .next()
+        .ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "request line is missing"))?;
     let mut parts = request_line.split(' ');
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("");
     let version = parts.next().unwrap_or("");
-    if method.is_empty() || !method.bytes().all(|b| b.is_ascii_uppercase()) || target.is_empty() || target.bytes().any(|b| b <= 0x20 || b == 0x7f) || parts.next().is_some() || version != "HTTP/1.1" {
-        return Err(HttpError::new(400, "INVALID_REQUEST", "request line is malformed"));
+    if method.is_empty()
+        || !method.bytes().all(|b| b.is_ascii_uppercase())
+        || target.is_empty()
+        || target.bytes().any(|b| b <= 0x20 || b == 0x7f)
+        || parts.next().is_some()
+        || version != "HTTP/1.1"
+    {
+        return Err(HttpError::new(
+            400,
+            "INVALID_REQUEST",
+            "request line is malformed",
+        ));
     }
     let mut headers: Vec<(String, String)> = Vec::new();
     for line in lines {
         if headers.len() >= MAX_HEADERS {
-            return Err(HttpError::new(431, "HEAD_TOO_LARGE", "too many request headers"));
+            return Err(HttpError::new(
+                431,
+                "HEAD_TOO_LARGE",
+                "too many request headers",
+            ));
         }
-        let (name, value) = line.split_once(':').ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "request header is malformed"))?;
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)) {
-            return Err(HttpError::new(400, "INVALID_REQUEST", "request header name is malformed"));
+        let (name, value) = line
+            .split_once(':')
+            .ok_or_else(|| HttpError::new(400, "INVALID_REQUEST", "request header is malformed"))?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+        {
+            return Err(HttpError::new(
+                400,
+                "INVALID_REQUEST",
+                "request header name is malformed",
+            ));
         }
         if value.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f) {
-            return Err(HttpError::new(400, "INVALID_REQUEST", "request header value is malformed"));
+            return Err(HttpError::new(
+                400,
+                "INVALID_REQUEST",
+                "request header value is malformed",
+            ));
         }
         let name = name.to_ascii_lowercase();
         let value = value.trim_matches([' ', '\t']).to_owned();
         if headers.iter().any(|(existing, _)| *existing == name) {
-            return Err(HttpError::new(400, "INVALID_REQUEST", "duplicate request header"));
+            return Err(HttpError::new(
+                400,
+                "INVALID_REQUEST",
+                "duplicate request header",
+            ));
         }
         headers.push((name, value));
     }
-    if headers.iter().any(|(name, _)| name == "transfer-encoding" || name == "expect") {
-        return Err(HttpError::new(400, "INVALID_REQUEST", "transfer-encoding and expect are not supported"));
+    if headers
+        .iter()
+        .any(|(name, _)| name == "transfer-encoding" || name == "expect")
+    {
+        return Err(HttpError::new(
+            400,
+            "INVALID_REQUEST",
+            "transfer-encoding and expect are not supported",
+        ));
     }
-    if headers.iter().any(|(name, value)| name == "content-type" && value.is_empty()) {
-        return Err(HttpError::new(415, "UNSUPPORTED_MEDIA_TYPE", "a content type is required"));
+    if headers
+        .iter()
+        .any(|(name, value)| name == "content-type" && value.is_empty())
+    {
+        return Err(HttpError::new(
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "a content type is required",
+        ));
     }
     let content_length = match headers.iter().find(|(name, _)| name == "content-length") {
         Some((_, value)) => {
             if value.is_empty() || value.len() > 9 || !value.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(HttpError::new(400, "INVALID_REQUEST", "invalid content-length"));
+                return Err(HttpError::new(
+                    400,
+                    "INVALID_REQUEST",
+                    "invalid content-length",
+                ));
             }
-            value.parse::<usize>().map_err(|_| HttpError::new(400, "INVALID_REQUEST", "invalid content-length"))?
+            value
+                .parse::<usize>()
+                .map_err(|_| HttpError::new(400, "INVALID_REQUEST", "invalid content-length"))?
         }
         None => 0,
     };
     // Raw YAML can approach MAX_CONFIG_BYTES; JSON wrapping adds escaping up
     // to the JSON string bound. Bound transport bytes independently first.
-    let transport_limit = yone_core::MAX_CONFIG_BYTES.saturating_mul(6).saturating_add(4096);
+    let transport_limit = yone_core::MAX_CONFIG_BYTES
+        .saturating_mul(6)
+        .saturating_add(4096);
     if content_length > transport_limit {
-        return Err(HttpError::new(413, "PAYLOAD_TOO_LARGE", "request body exceeds the byte limit"));
+        return Err(HttpError::new(
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "request body exceeds the byte limit",
+        ));
     }
     let mut body = buffer[head_end..].to_vec();
     if body.len() > content_length {
-        return Err(HttpError::new(400, "INVALID_REQUEST", "request body exceeds content-length"));
+        return Err(HttpError::new(
+            400,
+            "INVALID_REQUEST",
+            "request body exceeds content-length",
+        ));
     }
     while body.len() < content_length {
         let remaining = content_length - body.len();
         let mut chunk = [0u8; 8192];
         let want = chunk.len().min(remaining);
-        let n = stream.read(&mut chunk[..want]).await.map_err(|_| HttpError::new(400, "INVALID_REQUEST", "request body read failed"))?;
+        let n = stream
+            .read(&mut chunk[..want])
+            .await
+            .map_err(|_| HttpError::new(400, "INVALID_REQUEST", "request body read failed"))?;
         if n == 0 {
-            return Err(HttpError::new(400, "INVALID_REQUEST", "request body ended early"));
+            return Err(HttpError::new(
+                400,
+                "INVALID_REQUEST",
+                "request body ended early",
+            ));
         }
         body.extend_from_slice(&chunk[..n]);
     }
-    Ok(Request { method: method.to_owned(), target: target.to_owned(), headers, body })
+    Ok(Request {
+        method: method.to_owned(),
+        target: target.to_owned(),
+        headers,
+        body,
+    })
 }
 
-async fn write_response(stream: &mut TcpStream, status: u16, allow: Option<&str>, body: &str) -> std::io::Result<()> {
+async fn write_response(
+    stream: &mut TcpStream,
+    status: u16,
+    allow: Option<&str>,
+    body: &str,
+) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
@@ -519,12 +728,21 @@ mod tests {
     }
 
     async fn harness() -> (ControlServer, Engine, SocketAddr) {
-        let config = yone_core::parse_config("mixed-port: 0\nbind-address: 127.0.0.1\nmode: rule\nrules:\n  - MATCH,DIRECT\n").unwrap();
+        let config = yone_core::parse_config(
+            "mixed-port: 0\nbind-address: 127.0.0.1\nmode: rule\nrules:\n  - MATCH,DIRECT\n",
+        )
+        .unwrap();
         let engine = Engine::new(config);
         let status = engine.start().await.unwrap();
         let mixed = status.mixed_address.unwrap();
         let addr = mixed.parse().unwrap();
-        let server = ControlServer::start(engine.clone(), "127.0.0.1:0".parse().unwrap(), "test-token-0123456789".to_owned()).await.unwrap();
+        let server = ControlServer::start(
+            engine.clone(),
+            "127.0.0.1:0".parse().unwrap(),
+            "test-token-0123456789".to_owned(),
+        )
+        .await
+        .unwrap();
         (server, engine, addr)
     }
 
@@ -533,9 +751,13 @@ mod tests {
         let (server, _engine, _) = harness().await;
         let addr = server.local_addr();
         let denied = exchange(addr, b"GET /v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
-        assert!(std::str::from_utf8(&denied).unwrap().starts_with("HTTP/1.1 401 Unauthorized"));
+        assert!(std::str::from_utf8(&denied)
+            .unwrap()
+            .starts_with("HTTP/1.1 401 Unauthorized"));
         let denied = exchange(addr, b"GET /v1/status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer wrong-token\r\n\r\n").await;
-        assert!(std::str::from_utf8(&denied).unwrap().starts_with("HTTP/1.1 401 Unauthorized"));
+        assert!(std::str::from_utf8(&denied)
+            .unwrap()
+            .starts_with("HTTP/1.1 401 Unauthorized"));
         let allowed = exchange(addr, b"GET /v1/status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer test-token-0123456789\r\n\r\n").await;
         let text = std::str::from_utf8(&allowed).unwrap();
         assert!(text.starts_with("HTTP/1.1 200 OK"), "{text}");
@@ -549,10 +771,23 @@ mod tests {
 
     #[tokio::test]
     async fn non_loopback_and_empty_token_are_rejected() {
-        let config = yone_core::parse_config("mixed-port: 0\nmode: rule\nrules:\n  - MATCH,DIRECT\n").unwrap();
+        let config =
+            yone_core::parse_config("mixed-port: 0\nmode: rule\nrules:\n  - MATCH,DIRECT\n")
+                .unwrap();
         let engine = Engine::new(config);
-        assert!(matches!(ControlServer::start(engine.clone(), "0.0.0.0:0".parse().unwrap(), "token".to_owned()).await, Err(ControlStartError::NonLoopbackBind)));
-        assert!(matches!(ControlServer::start(engine, "127.0.0.1:0".parse().unwrap(), String::new()).await, Err(ControlStartError::EmptyToken)));
+        assert!(matches!(
+            ControlServer::start(
+                engine.clone(),
+                "0.0.0.0:0".parse().unwrap(),
+                "token".to_owned()
+            )
+            .await,
+            Err(ControlStartError::NonLoopbackBind)
+        ));
+        assert!(matches!(
+            ControlServer::start(engine, "127.0.0.1:0".parse().unwrap(), String::new()).await,
+            Err(ControlStartError::EmptyToken)
+        ));
     }
 
     #[tokio::test]
@@ -567,7 +802,10 @@ mod tests {
         assert_eq!(json["ok"], true, "{json}");
         assert_eq!(json["data"]["generation"], 2);
         assert_eq!(engine.config_generation(), 2);
-        assert!(matches!(engine.explain("example.com", 443).unwrap().action, yone_core::Action::Reject));
+        assert!(matches!(
+            engine.explain("example.com", 443).unwrap().action,
+            yone_core::Action::Reject
+        ));
 
         let invalid = "mixed-port: 0\nbind-address: 127.0.0.1\nmode: rule\nrules: [MATCH,REJECT]\nsecret: super-secret-value\n";
         let request = format!("POST /v1/reload HTTP/1.1\r\nHost: localhost\r\n{auth}Content-Type: application/yaml\r\nContent-Length: {}\r\n\r\n{invalid}", invalid.len());
@@ -581,7 +819,10 @@ mod tests {
         let request = format!("POST /v1/reload HTTP/1.1\r\nHost: localhost\r\n{auth}Content-Type: application/yaml\r\nContent-Length: {}\r\n\r\n{immutable}", immutable.len());
         let response = exchange(addr, request.as_bytes()).await;
         let immutable_text = std::str::from_utf8(&response).unwrap();
-        assert!(immutable_text.starts_with("HTTP/1.1 409 Conflict"), "{immutable_text}");
+        assert!(
+            immutable_text.starts_with("HTTP/1.1 409 Conflict"),
+            "{immutable_text}"
+        );
         assert_eq!(engine.config_generation(), 2);
         server.shutdown().await;
     }
@@ -591,15 +832,20 @@ mod tests {
         let (server, _engine, _) = harness().await;
         let addr = server.local_addr();
         let auth = "Authorization: Bearer test-token-0123456789\r\n";
-        let request = format!("GET /v1/explain?host=%3A%3A1&port=443 HTTP/1.1\r\nHost: localhost\r\n{auth}\r\n");
+        let request = format!(
+            "GET /v1/explain?host=%3A%3A1&port=443 HTTP/1.1\r\nHost: localhost\r\n{auth}\r\n"
+        );
         let response = exchange(addr, request.as_bytes()).await;
         let text = std::str::from_utf8(&response).unwrap();
         assert!(text.starts_with("HTTP/1.1 200 OK"), "{text}");
         let json = body(&response);
         assert_eq!(json["data"]["host"], "::1");
-        let request = format!("GET /v1/explain?host=a&port=99999 HTTP/1.1\r\nHost: localhost\r\n{auth}\r\n");
+        let request =
+            format!("GET /v1/explain?host=a&port=99999 HTTP/1.1\r\nHost: localhost\r\n{auth}\r\n");
         let response = exchange(addr, request.as_bytes()).await;
-        assert!(std::str::from_utf8(&response).unwrap().starts_with("HTTP/1.1 400 Bad Request"));
+        assert!(std::str::from_utf8(&response)
+            .unwrap()
+            .starts_with("HTTP/1.1 400 Bad Request"));
         server.shutdown().await;
     }
 
@@ -615,7 +861,9 @@ mod tests {
         assert!(text.contains("Allow: POST\r\n"));
         let request = format!("POST /v1/reload HTTP/1.1\r\nHost: localhost\r\n{auth}Content-Type: application/yaml\r\nContent-Length: 999999999\r\n\r\n");
         let response = exchange(addr, request.as_bytes()).await;
-        assert!(std::str::from_utf8(&response).unwrap().starts_with("HTTP/1.1 413 Payload Too Large"));
+        assert!(std::str::from_utf8(&response)
+            .unwrap()
+            .starts_with("HTTP/1.1 413 Payload Too Large"));
         server.shutdown().await;
     }
 }

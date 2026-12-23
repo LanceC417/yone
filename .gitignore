@@ -11,3 +11,4 @@ local.properties
 .hvigor
 .idea
 oh_modules
+__pycache__/

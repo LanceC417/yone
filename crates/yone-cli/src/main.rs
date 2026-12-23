@@ -75,10 +75,16 @@ fn print_json(value: &Value) {
 
 fn read_config(path: &str) -> Result<String, CliError> {
     let bytes = if path == "-" {
-        read_bounded(std::io::stdin().lock(), yone_core::MAX_CONFIG_BYTES + 1)
-            .map_err(|code| CliError::Io(if code == "INPUT_TOO_LARGE" { "CONFIG_TOO_LARGE" } else { "CONFIG_READ_FAILED" }))?
+        read_bounded(std::io::stdin().lock(), yone_core::MAX_CONFIG_BYTES + 1).map_err(|code| {
+            CliError::Io(if code == "INPUT_TOO_LARGE" {
+                "CONFIG_TOO_LARGE"
+            } else {
+                "CONFIG_READ_FAILED"
+            })
+        })?
     } else {
-        let file = File::open(PathBuf::from(path)).map_err(|_| CliError::Io("CONFIG_READ_FAILED"))?;
+        let file =
+            File::open(PathBuf::from(path)).map_err(|_| CliError::Io("CONFIG_READ_FAILED"))?;
         let mut bytes = Vec::new();
         file.take((yone_core::MAX_CONFIG_BYTES + 1) as u64)
             .read_to_end(&mut bytes)
@@ -97,11 +103,13 @@ fn parse_config(path: &str) -> Result<Config, CliError> {
     Ok(yone_core::parse_config(&source)?)
 }
 
-fn take_value(args: &[String], index: &mut usize, option: &'static str) -> Result<String, CliError> {
+fn take_value(
+    args: &[String],
+    index: &mut usize,
+    option: &'static str,
+) -> Result<String, CliError> {
     *index += 1;
-    args.get(*index)
-        .cloned()
-        .ok_or(CliError::Usage(option))
+    args.get(*index).cloned().ok_or(CliError::Usage(option))
 }
 
 struct ServeArgs {
@@ -117,12 +125,20 @@ fn parse_serve(args: &[String]) -> Result<ServeArgs, CliError> {
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
-            "--config" if config.is_none() => config = Some(take_value(args, &mut index, "SERVE_CONFIG_REQUIRED")?),
+            "--config" if config.is_none() => {
+                config = Some(take_value(args, &mut index, "SERVE_CONFIG_REQUIRED")?)
+            }
             "--control" if control.is_none() => {
                 let value = take_value(args, &mut index, "SERVE_CONTROL_INVALID")?;
-                control = Some(value.parse::<SocketAddr>().map_err(|_| CliError::Usage("SERVE_CONTROL_INVALID"))?);
+                control = Some(
+                    value
+                        .parse::<SocketAddr>()
+                        .map_err(|_| CliError::Usage("SERVE_CONTROL_INVALID"))?,
+                );
             }
-            "--control-token-env" if token_env.is_none() => token_env = Some(take_value(args, &mut index, "SERVE_TOKEN_ENV_INVALID")?),
+            "--control-token-env" if token_env.is_none() => {
+                token_env = Some(take_value(args, &mut index, "SERVE_TOKEN_ENV_INVALID")?)
+            }
             _ => return Err(CliError::Usage("SERVE_ARGUMENT_INVALID")),
         }
         index += 1;
@@ -131,7 +147,11 @@ fn parse_serve(args: &[String]) -> Result<ServeArgs, CliError> {
     if control.is_some() != token_env.is_some() {
         return Err(CliError::Usage("SERVE_CONTROL_REQUIRES_TOKEN_ENV"));
     }
-    Ok(ServeArgs { config, control, token_env })
+    Ok(ServeArgs {
+        config,
+        control,
+        token_env,
+    })
 }
 
 async fn wait_for_signal() {
@@ -153,7 +173,9 @@ async fn wait_for_signal() {
 async fn serve(args: ServeArgs) -> Result<(), CliError> {
     let config = parse_config(&args.config)?;
     let control_token = match &args.token_env {
-        Some(name) if name.is_empty() || name.bytes().any(|b| b == b'=' || b == 0) => return Err(CliError::Usage("SERVE_TOKEN_ENV_INVALID")),
+        Some(name) if name.is_empty() || name.bytes().any(|b| b == b'=' || b == 0) => {
+            return Err(CliError::Usage("SERVE_TOKEN_ENV_INVALID"))
+        }
         Some(name) => match std::env::var(name) {
             Ok(token) if !token.is_empty() => Some(token),
             _ => return Err(CliError::Control("CONTROL_TOKEN_UNAVAILABLE")),
@@ -163,13 +185,15 @@ async fn serve(args: ServeArgs) -> Result<(), CliError> {
     let engine = Engine::new(config);
     let status = engine.start().await?;
     let control = match (args.control, control_token) {
-        (Some(addr), Some(token)) => match ControlServer::start(engine.clone(), addr, token).await {
-            Ok(server) => Some(server),
-            Err(_) => {
-                let _ = engine.stop().await;
-                return Err(CliError::Control("CONTROL_START_FAILED"));
+        (Some(addr), Some(token)) => {
+            match ControlServer::start(engine.clone(), addr, token).await {
+                Ok(server) => Some(server),
+                Err(_) => {
+                    let _ = engine.stop().await;
+                    return Err(CliError::Control("CONTROL_START_FAILED"));
+                }
             }
-        },
+        }
         _ => None,
     };
     let mut startup = json!({
@@ -229,10 +253,16 @@ async fn run() -> Result<(), CliError> {
         }
         "explain" => {
             if rest.len() != 4 || rest[0] != "--config" {
-                return Err(CliError::Usage("EXPLAIN_USAGE: yone explain --config <file|-> <host> <port>"));
+                return Err(CliError::Usage(
+                    "EXPLAIN_USAGE: yone explain --config <file|-> <host> <port>",
+                ));
             }
             let config = parse_config(&rest[1])?;
-            let port = rest[3].parse::<u16>().ok().filter(|port| *port != 0).ok_or(CliError::Usage("EXPLAIN_INVALID_PORT"))?;
+            let port = rest[3]
+                .parse::<u16>()
+                .ok()
+                .filter(|port| *port != 0)
+                .ok_or(CliError::Usage("EXPLAIN_INVALID_PORT"))?;
             let decision = config.decide(&rest[2], port)?;
             print_json(&json!({"ok": true, "data": decision}));
             Ok(())
@@ -246,10 +276,16 @@ async fn run() -> Result<(), CliError> {
 }
 
 fn main() -> ExitCode {
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(runtime) => runtime,
         Err(_) => {
-            eprintln!("{}", json!({"ok": false, "error": {"code": "RUNTIME_UNAVAILABLE", "message": "unable to create CLI runtime"}}));
+            eprintln!(
+                "{}",
+                json!({"ok": false, "error": {"code": "RUNTIME_UNAVAILABLE", "message": "unable to create CLI runtime"}})
+            );
             return ExitCode::from(1);
         }
     };
@@ -257,7 +293,10 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let code = error.exit_code();
-            eprintln!("{}", json!({"ok": false, "error": {"code": error.code(), "message": error.message()}}));
+            eprintln!(
+                "{}",
+                json!({"ok": false, "error": {"code": error.code(), "message": error.message()}})
+            );
             ExitCode::from(code)
         }
     }
