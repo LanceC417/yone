@@ -26,6 +26,7 @@ use yone_core::{
     Config, GroupInput, GroupKind, GroupPlan, Network, ProfileAction, ProfileRoutePlan,
     RouteContext,
 };
+use yone_transport::TrustAnchors;
 
 use context::first_context_gap;
 use stats::FullStats;
@@ -82,6 +83,9 @@ struct Inner {
     gate: tokio::sync::Mutex<()>,
     stats: Arc<FullStats>,
     owners: AtomicUsize,
+    /// Caller-selected certificate trust source, fixed for this engine and
+    /// every clone. Configuration files cannot override it.
+    trust: TrustAnchors,
 }
 
 impl Inner {
@@ -216,7 +220,12 @@ fn validate_runtime_config(config: &Config) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-fn validate_selection(config: &Config, group: &str, member: &str) -> Result<(), RuntimeError> {
+fn validate_selection(
+    config: &Config,
+    group: &str,
+    member: &str,
+    trust: &TrustAnchors,
+) -> Result<(), RuntimeError> {
     let Some(configured) = config.proxy_group(group) else {
         return Err(RuntimeError::new(
             "GROUP_NOT_FOUND",
@@ -251,7 +260,7 @@ fn validate_selection(config: &Config, group: &str, member: &str) -> Result<(), 
             "selected node protocol is not executable by this runtime",
         ));
     }
-    preflight_named(node).map_err(|error| {
+    preflight_named(node, trust).map_err(|error| {
         RuntimeError::new(
             error.code(),
             "selected node transport or credentials are not executable by this runtime",
@@ -263,7 +272,16 @@ impl FullEngine {
     /// Create a stopped engine over a configuration candidate. Validation is
     /// performed by start (and candidates by reload_config), so legacy
     /// configs are rejected explicitly rather than silently treated as full.
+    /// TLS verification defaults to the bundled Mozilla roots.
     pub fn new(config: Config) -> Self {
+        Self::with_trust_anchors(config, TrustAnchors::Webpki)
+    }
+
+    /// Create a stopped engine with an explicit certificate trust source for
+    /// all TLS upstreams (HTTP, SOCKS5, Trojan and VLESS). Verification and
+    /// hostname checks remain mandatory. This is an embedding API: YAML
+    /// configuration, CLI and FFI cannot select trust anchors.
+    pub fn with_trust_anchors(config: Config, trust: TrustAnchors) -> Self {
         Self {
             inner: Arc::new(Inner {
                 control: Mutex::new(Control {
@@ -278,6 +296,7 @@ impl FullEngine {
                 gate: tokio::sync::Mutex::new(()),
                 stats: Arc::new(FullStats::default()),
                 owners: AtomicUsize::new(1),
+                trust,
             }),
         }
     }
@@ -329,7 +348,7 @@ impl FullEngine {
         member: &str,
     ) -> Result<GroupSelectionReceipt, RuntimeError> {
         let mut control = self.inner.lock();
-        validate_selection(&control.published.config, group, member)?;
+        validate_selection(&control.published.config, group, member, &self.inner.trust)?;
         let previous = control.published.selections.get(group).cloned();
         control
             .published
@@ -539,8 +558,17 @@ impl FullEngine {
                 control.published.generation,
             )
         };
-        let http = explain_candidate(&config, &selections, generation, host, port, "http");
-        let socks5 = explain_candidate(&config, &selections, generation, host, port, "socks5");
+        let trust = &self.inner.trust;
+        let http = explain_candidate(&config, &selections, generation, host, port, "http", trust);
+        let socks5 = explain_candidate(
+            &config,
+            &selections,
+            generation,
+            host,
+            port,
+            "socks5",
+            trust,
+        );
         match (http, socks5) {
             (Ok(mut http), Ok(socks5)) => {
                 let mut comparable_http = http.clone();
@@ -577,6 +605,7 @@ fn explain_candidate(
     host: &str,
     port: u16,
     inbound: &str,
+    trust: &TrustAnchors,
 ) -> Result<serde_json::Value, yone_core::RouteError> {
     let ctx = RouteContext::new(host, port)
         .with_network(Network::Tcp)
@@ -671,7 +700,7 @@ fn explain_candidate(
             if !node.is_executable() {
                 return Ok(finish_explanation(out, "UNSUPPORTED_OUTBOUND_TYPE"));
             }
-            match preflight_named(&node) {
+            match preflight_named(&node, trust) {
                 Ok(()) => {
                     out["executable"] = json!(true);
                     Ok(out)
@@ -679,7 +708,9 @@ fn explain_candidate(
                 Err(error) => Ok(finish_explanation(out, error.code())),
             }
         }
-        ProfileRoutePlan::Group(group_plan) => explain_group(out, config, &input, &group_plan),
+        ProfileRoutePlan::Group(group_plan) => {
+            explain_group(out, config, &input, &group_plan, trust)
+        }
     }
 }
 
@@ -777,7 +808,9 @@ impl FullEngine {
             .published
             .selections
             .iter()
-            .filter(|(group, member)| validate_selection(&candidate, group, member).is_ok())
+            .filter(|(group, member)| {
+                validate_selection(&candidate, group, member, &self.inner.trust).is_ok()
+            })
             .map(|(group, member)| (group.clone(), member.clone()))
             .collect();
         control.published = Published {
@@ -821,6 +854,7 @@ fn explain_group(
     config: &Config,
     input: &GroupInput,
     plan: &GroupPlan,
+    trust: &TrustAnchors,
 ) -> Result<Value, yone_core::RouteError> {
     let group_name = plan.group.clone();
     let configured = config.proxy_group(&group_name);
@@ -863,7 +897,7 @@ fn explain_group(
     if !node.is_executable() {
         return Ok(finish_explanation(out, "UNSUPPORTED_OUTBOUND_TYPE"));
     }
-    match preflight_named(node) {
+    match preflight_named(node, trust) {
         Ok(()) => {
             out["executable"] = json!(true);
             Ok(out)
@@ -909,12 +943,14 @@ async fn accept_loop(
                         };
                         let mut sessions = sessions.lock().await;
                         while sessions.try_join_next().is_some() {}
+                        let trust = inner.trust.clone();
                         sessions.spawn(session::handle_session(
                             stream,
                             peer,
                             config,
                             selections,
                             inner.stats.clone(),
+                            trust,
                         ));
                     }
                     Err(_) => {

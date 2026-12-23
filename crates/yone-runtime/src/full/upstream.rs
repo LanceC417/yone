@@ -8,7 +8,7 @@ use yone_core::Transport as CoreTransport;
 use yone_core::{ProtocolProfile, ProxyNode, TlsOptions, VlessFlow};
 use yone_transport::{
     BoxStream, OutboundProtocol, ShadowsocksConfig, TargetAddr, TlsClient, TlsClientBuilder,
-    TransportConfig, TrojanConfig, VlessConfig,
+    TransportConfig, TrojanConfig, TrustAnchors, VlessConfig,
 };
 
 use super::stats::SessionGuard;
@@ -41,14 +41,20 @@ fn tls_fail(error: yone_transport::TransportError) -> UpstreamError {
     UpstreamError::Failed(error.code())
 }
 
-fn strict_tls(server: &str, opts: &TlsOptions) -> Result<TlsClient, UpstreamError> {
+fn strict_tls(
+    server: &str,
+    opts: &TlsOptions,
+    trust: &TrustAnchors,
+) -> Result<TlsClient, UpstreamError> {
     // This runtime only speaks HTTP/1.x proxy control and opaque stream
     // relay. Do not negotiate h2 (or any other protocol) we cannot frame:
     // reject the profile before opening a socket. Empty ALPN is unchanged.
     if opts.alpn.iter().any(|protocol| protocol != "http/1.1") {
         return Err(UpstreamError::Unsupported("TLS_ALPN_UNSUPPORTED"));
     }
-    let mut builder = TlsClientBuilder::new(server).map_err(tls_fail)?;
+    let mut builder = TlsClientBuilder::new(server)
+        .map_err(tls_fail)?
+        .trust_anchors(trust.clone());
     if let Some(sni) = opts.sni.as_deref() {
         builder = builder.server_name(sni).map_err(tls_fail)?;
     }
@@ -438,6 +444,7 @@ fn build_transport(
     node: &ProxyNode,
     protocol: &ProtocolProfile,
     target: &TargetAddr,
+    trust: &TrustAnchors,
 ) -> Result<TransportConfig, UpstreamError> {
     let server = node.server();
     let port = node.port();
@@ -479,7 +486,7 @@ fn build_transport(
                 },
             )
             .map_err(tls_fail)?;
-            let tls = strict_tls(server, &options.tls)?;
+            let tls = strict_tls(server, &options.tls, trust)?;
             base.with_tls(tls).map_err(tls_fail)?
         }
         ProtocolProfile::Vless(options) => {
@@ -506,7 +513,7 @@ fn build_transport(
             )
             .map_err(tls_fail)?;
             let mut transport = if options.tls.enabled {
-                let tls = strict_tls(server, &options.tls)?;
+                let tls = strict_tls(server, &options.tls, trust)?;
                 base.with_tls(tls).map_err(tls_fail)?
             } else {
                 base.without_tls().map_err(tls_fail)?
@@ -532,7 +539,7 @@ fn build_transport(
 
 /// Validate all node-side configuration and transport compatibility without
 /// opening a socket. Used before selection publication and before dialing.
-pub(crate) fn preflight_named(node: &ProxyNode) -> Result<(), UpstreamError> {
+pub(crate) fn preflight_named(node: &ProxyNode, trust: &TrustAnchors) -> Result<(), UpstreamError> {
     let server = node.server();
     let port = node.port();
     if server.is_empty() || port == 0 {
@@ -545,7 +552,7 @@ pub(crate) fn preflight_named(node: &ProxyNode) -> Result<(), UpstreamError> {
                 options.password.as_ref().map(|v| v.expose_secret()),
             )?;
             if options.tls.enabled {
-                strict_tls(server, &options.tls)?;
+                strict_tls(server, &options.tls, trust)?;
             } else if options.tls.sni.is_some() || !options.tls.alpn.is_empty() {
                 return Err(UpstreamError::Unsupported("HTTP_TLS_OPTIONS_WITHOUT_TLS"));
             }
@@ -557,7 +564,7 @@ pub(crate) fn preflight_named(node: &ProxyNode) -> Result<(), UpstreamError> {
                 options.password.as_ref().map(|v| v.expose_secret()),
             )?;
             if options.tls.enabled {
-                strict_tls(server, &options.tls)?;
+                strict_tls(server, &options.tls, trust)?;
             } else if options.tls.sni.is_some() || !options.tls.alpn.is_empty() {
                 return Err(UpstreamError::Unsupported("SOCKS5_TLS_OPTIONS_WITHOUT_TLS"));
             }
@@ -568,7 +575,7 @@ pub(crate) fn preflight_named(node: &ProxyNode) -> Result<(), UpstreamError> {
         | ProtocolProfile::Vless(_)) => {
             let target = TargetAddr::from_host("127.0.0.1", 1)
                 .map_err(|_| UpstreamError::Failed("UPSTREAM_INVALID_TARGET"))?;
-            build_transport(node, protocol, &target).map(|_| ())
+            build_transport(node, protocol, &target, trust).map(|_| ())
         }
         _ => Err(UpstreamError::Unsupported("PROTOCOL_TRANSPORT_UNSUPPORTED")),
     }
@@ -580,9 +587,10 @@ pub(crate) async fn open_named(
     node: &ProxyNode,
     target_host: &str,
     target_port: u16,
+    trust: &TrustAnchors,
     guard: &mut SessionGuard,
 ) -> Result<NamedTunnel, UpstreamError> {
-    preflight_named(node)?;
+    preflight_named(node, trust)?;
     let target = TargetAddr::from_host(target_host, target_port)
         .map_err(|_| UpstreamError::Failed("UPSTREAM_INVALID_TARGET"))?;
     let server = node.server();
@@ -597,7 +605,7 @@ pub(crate) async fn open_named(
                 options.password.as_ref().map(|v| v.expose_secret()),
             )?;
             let tls = if options.tls.enabled {
-                Some(strict_tls(server, &options.tls)?)
+                Some(strict_tls(server, &options.tls, trust)?)
             } else {
                 if options.tls.sni.is_some() || !options.tls.alpn.is_empty() {
                     return Err(UpstreamError::Unsupported("HTTP_TLS_OPTIONS_WITHOUT_TLS"));
@@ -612,7 +620,7 @@ pub(crate) async fn open_named(
                 options.password.as_ref().map(|v| v.expose_secret()),
             )?;
             let tls = if options.tls.enabled {
-                Some(strict_tls(server, &options.tls)?)
+                Some(strict_tls(server, &options.tls, trust)?)
             } else {
                 if options.tls.sni.is_some() || !options.tls.alpn.is_empty() {
                     return Err(UpstreamError::Unsupported("SOCKS5_TLS_OPTIONS_WITHOUT_TLS"));
@@ -624,7 +632,7 @@ pub(crate) async fn open_named(
         protocol @ (ProtocolProfile::Ss(_)
         | ProtocolProfile::Trojan(_)
         | ProtocolProfile::Vless(_)) => {
-            let transport = build_transport(node, protocol, &target)?;
+            let transport = build_transport(node, protocol, &target, trust)?;
             let stream = transport.connect().await.map_err(tls_fail)?;
             Ok(NamedTunnel {
                 stream,

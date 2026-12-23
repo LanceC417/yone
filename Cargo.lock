@@ -1202,9 +1202,12 @@ dependencies = [
 name = "yone-runtime"
 version = "0.2.0"
 dependencies = [
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
+ "tokio-rustls",
  "yone-core",
  "yone-transport",
 ]

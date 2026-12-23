@@ -24,6 +24,8 @@ pub use observer::{
     ObservationSnapshot, ObservationTarget, ObservationWorkers, ObservedOutcome,
     RuntimeObservation,
 };
+/// Caller-selected trust source for strict [`FullEngine::with_trust_anchors`].
+pub use yone_transport::TrustAnchors;
 
 use serde::Serialize;
 use std::fmt;

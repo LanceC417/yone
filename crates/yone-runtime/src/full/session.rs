@@ -21,6 +21,7 @@ use yone_core::{
     Config, GroupInput, GroupKind, Network, ProfileAction, ProfileRoutePlan, ProxyNode,
     RouteContext,
 };
+use yone_transport::TrustAnchors;
 
 const ESTABLISHED_REPLY: &[u8] =
     b"HTTP/1.1 200 Connection Established\r\nProxy-Agent: Yone\r\n\r\n";
@@ -242,9 +243,10 @@ async fn dial_named(
     node: &ProxyNode,
     host: &str,
     port: u16,
+    trust: &TrustAnchors,
     guard: &mut SessionGuard,
 ) -> Result<super::upstream::NamedTunnel, UpstreamError> {
-    match tokio::time::timeout(DIAL_TIMEOUT, open_named(node, host, port, guard)).await {
+    match tokio::time::timeout(DIAL_TIMEOUT, open_named(node, host, port, trust, guard)).await {
         Ok(result) => result,
         Err(_) => Err(UpstreamError::Failed("UPSTREAM_DIAL_TIMEOUT")),
     }
@@ -316,6 +318,7 @@ pub(crate) async fn handle_session(
     config: Arc<Config>,
     selections: BTreeMap<String, String>,
     stats: Arc<FullStats>,
+    trust: TrustAnchors,
 ) {
     let mut guard = SessionGuard::new(stats);
     let mut first = [0u8; 1];
@@ -325,7 +328,7 @@ pub(crate) async fn handle_session(
     }
     guard.handshake_up(1);
     let end = if first[0] == 0x05 {
-        handle_socks5(&mut client, peer, &config, &selections, &mut guard).await
+        handle_socks5(&mut client, peer, &config, &selections, &trust, &mut guard).await
     } else {
         handle_http(
             &mut client,
@@ -333,6 +336,7 @@ pub(crate) async fn handle_session(
             first[0],
             &config,
             &selections,
+            &trust,
             &mut guard,
         )
         .await
@@ -345,6 +349,7 @@ async fn handle_socks5(
     peer: SocketAddr,
     config: &Config,
     selections: &BTreeMap<String, String>,
+    trust: &TrustAnchors,
     guard: &mut SessionGuard,
 ) -> SessionEnd {
     let mut count = [0u8; 1];
@@ -471,7 +476,7 @@ async fn handle_socks5(
             }
         }
         ResolvedRoute::Named(node) => {
-            let tunnel = match dial_named(&node, &host, port, guard).await {
+            let tunnel = match dial_named(&node, &host, port, trust, guard).await {
                 Ok(tunnel) => tunnel,
                 Err(error) => {
                     let _ = send_socks(client, 1, guard).await;
@@ -499,6 +504,7 @@ async fn handle_http(
     first: u8,
     config: &Config,
     selections: &BTreeMap<String, String>,
+    trust: &TrustAnchors,
     guard: &mut SessionGuard,
 ) -> SessionEnd {
     let prefix = [first];
@@ -602,7 +608,7 @@ async fn handle_http(
                 }
             }
             ResolvedRoute::Named(node) => {
-                let tunnel = match dial_named(&node, &host, port, guard).await {
+                let tunnel = match dial_named(&node, &host, port, trust, guard).await {
                     Ok(tunnel) => tunnel,
                     Err(error) => {
                         let _ = send_http_error(
@@ -778,7 +784,7 @@ async fn handle_http(
                 }
             }
             ResolvedRoute::Named(node) => {
-                let mut tunnel = match dial_named(&node, &host, port, guard).await {
+                let mut tunnel = match dial_named(&node, &host, port, trust, guard).await {
                     Ok(tunnel) => tunnel,
                     Err(error) => {
                         let _ = send_http_error(

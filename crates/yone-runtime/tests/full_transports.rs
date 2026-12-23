@@ -3,7 +3,8 @@
 //! Each positive peer is a synthetic server on 127.0.0.1 that independently
 //! authenticates/parses the client protocol, dials the requested local echo
 //! target and relays actual TCP bytes. No external network or credentials are
-//! used. TLS remains WebPKI-only; local untrusted certificates are not added.
+//! used. The default runtime trust remains WebPKI-only; explicit custom test
+//! trust anchors are exercised separately in `full_tls_trust.rs`.
 #[path = "support/ref_crypto.rs"]
 mod ref_crypto;
 
