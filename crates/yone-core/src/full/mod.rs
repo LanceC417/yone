@@ -240,7 +240,6 @@ impl FullProfile {
 /// Resolved full-v2 route plan. Group targets return a full GroupPlan so relay
 /// chains and load-balance candidate lists are never flattened or lied about.
 /// Debug/accessors expose credentials only through redacted types.
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::large_enum_variant)]
 pub enum ProfileRoutePlan {
