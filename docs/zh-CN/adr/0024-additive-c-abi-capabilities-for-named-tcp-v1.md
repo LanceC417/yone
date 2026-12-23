@@ -2,16 +2,15 @@
 
 # ADR-0024：为 named-tcp-v1 候选新增的加性 C ABI 能力发现
 
-- 状态：接受——用于有限 named-tcp-v1 档案的加性能力发现与统计契约（2026-12-23 决定）；当前编译产物的发现值仍报告保守候选元数据。
+- 状态：接受——面向有限命名路由（含显式 full-v2 档案）的加性能力发现与统计契约（2026-12-23 决定）；ABI v1 与冻结的 `core.info` 回复保持兼容。
 - 日期：2026-12-22
 - 影响契约：加性只读 JSON 方法 `core.capabilities`；冻结的 `core.info` 回复、ABI v1、信封与导出 C 符号；候选运行时中加性的扩展 `runtime.status` 统计。ADR-0023 仍是独立的路由与凭据提议契约。
 
 ## 当前处置（2026-12-23）
 
-- **决定：** 接受加性的 JSON 发现与记账契约：ABI v1、三个导出 C 符号、信封与冻结的 `core.info` 保持逐字节兼容；`core.capabilities` 只读；`proxied`、`named_failed`、`handshake_bytes_up` 与 `handshake_bytes_down` 四项统计为加性且零值省略，旧字段、守恒关系与脱敏不变。
-- **当前实现注意：** 此接受是文档中的项目决定，不表示已修改编译产物。已入库的 FFI 实现仍在 `core.capabilities` 返回 `candidate: true`、`accepted: false`，记录的测试也断言这些保守值；字面 schema/version 标记同样保持实现现状。宿主必须按字面读取这些线上字段，不能仅凭本 ADR 推断项目接受；对齐或版本化这些元数据值是本次纯文档变更之外的后续实现工作。
-- **证据与后果：** `crates/yone-ffi/tests/s5_named_ffi.rs`、C 宿主契约与 FFI 单元测试覆盖加性发现、冻结基线输出、统计投影、畸形输入脱敏与生命周期行为。接受仅覆盖 ADR-0023/0025 中显式 named-tcp-v1 的限制，不覆盖到上游的 TLS、UDP、真实凭据安全或一般生产就绪。下方原章节为历史提议文本。
-
+- **决定：** 接受加性的 JSON 发现与记账契约。ABI v1、三个导出 C 符号与信封保持兼容。冻结的 `core.info` 回复仅保留历史含义，不随包版本变化：其 `version` 为冻结的 `CORE_INFO_VERSION`（`0.1.0`），基线能力值也不变。与之不同，`core.capabilities.version` 报告当前 `yone_core::VERSION` 包版本（现为 `0.2.0`）。宿主必须区分稳定 ABI 身份与发布版本。
+- **实现现状：** 旧版 `named-tcp-v1` 字段按现状保留，包括保守的 `candidate: true` 与 `accepted: false`；它们是线上事实，须按字面读取。`core.capabilities` 还包含加性的 `full_v2` 对象，声明显式启用的 `yone-profile: full-v2` 档案：入站 `["mixed"]`、可执行出站协议名 `http`/`socks5`/`shadowsocks`/`trojan`/`vless`、通过 `runtime.groups`/`runtime.select_group` 手动选择及原子重载；并明确报告 `dns_enabled: false`、`automatic_group_selection: false`、`udp: false` 与 `tun: false`。这些是有界能力声明，不表示每个已声明协议都有运行时回环互通证据，也不表示每种配置模型协议可执行。
+- **记账与证据：** `proxied`、`named_failed`、`handshake_bytes_up` 与 `handshake_bytes_down` 四项统计为加性且零值省略；旧字段、守恒关系、脱敏与生命周期串行化不变。冻结基线、能力投影、统计与脱敏由 FFI 测试和 C 宿主契约检验；受保护上游的本地回环证据仅限 ADR-0027 的有界范围。接受不建立生产安全就绪、真实远端互通、UDP/TUN 或 DNS 接线。下方原章节为历史提议文本。
 ## 背景与约束
 
 ABI v1 宿主已解析 `core.info`。其已接受回复中的 `capabilities` 含 `"named_outbound_execution": false`，既有黄金回复与宿主检查也如此。该值是冻结基线投影的一部分：即使 FFI 模块链接了能够执行命名出站路由的候选运行时，原地修改它也会破坏逐字节兼容性。静默修改还会向从未为该信号设计的旧宿主报告能力，并把候选功能与已接受功能混为一谈。

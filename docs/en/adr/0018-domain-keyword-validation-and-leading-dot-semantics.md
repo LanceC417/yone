@@ -2,15 +2,16 @@ English | [简体中文](../../zh-CN/adr/0018-domain-keyword-validation-and-lead
 
 # ADR-0018: Strict DOMAIN-KEYWORD validation and explicit leading-dot semantics
 
-- Status: Proposed — deferred after implementation review on 2026-12-23; strict keyword validation is not implemented.
+- Status: Rejected — the current proposal is rejected as a whole (project-owner decision, 2026-12-23); legacy parsing and routing remain unchanged.
 - Date: 2026-12-22
 - Affected baseline clauses or requirement IDs: configuration compatibility (§2 rule support and §5 migration), `DOMAIN-KEYWORD` parsing/normalization, matching on canonical IP literals, and the policy oracle. This proposal is not accepted and changes no implementation.
 
 ## Current disposition (2026-12-23)
 
-- **Decision:** Keep this record Proposed and defer adoption. No acceptance is recorded and no strict `DOMAIN-KEYWORD` grammar is authorized as baseline behavior.
-- **Implementation check:** Legacy routing still trims surrounding input, removes leading ASCII dots, lowercases ASCII and accepts a wider language before substring matching. The opt-in full-v2 core uses a narrower ASCII keyword validator, but it also trims leading dots and is not this ADR's proposed rejection semantics. Existing characterization therefore does not justify an Accepted status.
-- **Consequences:** No migration or oracle change is required now. Existing permissive inputs continue to behave as before; a future acceptance must first add the specified rejection tests and migration notes rather than treating the opt-in full-v2 syntax as adoption of this record.
+- **Decision:** Reject the current proposal as a whole. Its strict keyword grammar and leading-dot rejection are not adopted. This closes the present proposal, not forever: a different change may be brought later as a new ADR with compatibility and migration evidence.
+- **Implementation check:** Legacy parsing and routing are unchanged: surrounding input is trimmed, leading ASCII dots are removed, ASCII is lowercased, and matching remains substring-based on the normalized host. The opt-in full-v2 profile has a narrower ASCII validator, but it still trims leading dots; that separate grammar is not adoption of this record.
+- **Consequences:** No parser, oracle or migration change is authorized now. Existing configurations keep their released behavior. The historical characterization and proposal below remain as rationale; they do not describe an accepted restriction.
+
 
 ## Context and constraints
 

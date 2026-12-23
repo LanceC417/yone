@@ -2,75 +2,75 @@
 
 # Yone
 
-Yone 是独立开发的 Rust 原生网络代理内核。项目长期目标是通过共享且可测试的核心，支持主流平台与多种设备形态。它不是「mihomo 的 Rust 版」：项目研究生态中的公开规范、可观察行为与测试向量，同时保留独立实现与产品方向。
+Yone 是独立开发的 Rust 原生网络代理内核，目标是通过共享且可测试的核心支持主流平台和多种设备形态。它不是 mihomo 的 Rust 移植版：项目参考公开规范、可观察行为与生态测试向量，进行独立实现。
 
-本仓库包含 workspace crate、C ABI 头文件、演示配置、校验脚本与双语技术文档；不随仓库交付客户端 GUI、操作系统网络服务或专有设备适配器。
+本 workspace 包含八个 crate、C ABI v1 头文件、本地 `yone` CLI、演示配置、验证脚本和双语文档；不包含 GUI、操作系统 VPN/TUN 服务、移动端适配器或生产部署包。
 
 ## 当前状态
 
-Yone 仍处于早期阶段。唯一已打标签的发布是有限回环基线 `v0.1.0`（2026-12-23）。该标签之后的工作**尚未发布**，不是 `v0.2.0` 发布、带日期的承诺或功能范围保证。[ADR 索引](docs/zh-CN/adr/index.md)中的带日期记录区分附明确限制的已接受决策与仍为 Proposed 的提议。
+本文档基线记录的最新发布为 **v0.2.0（2026-12-23）**，已在私有仓库内完成本地验证。这不是开源公告，也不证明真实远端互通。历史带注释标签 `v0.1.0` 保持不可变，其有限基线仍在下方保留。详见[变更日志](CHANGELOG.zh-CN.md)与[发布政策](.github/RELEASING.md)。
 
-项目不声称已进行独立安全审计、取得外部合规认证、具备生产就绪保证或保证远端互操作。当前报告与支持边界见 [SECURITY.md](SECURITY.md)。
+Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认证、保证生产就绪、取得真实远端互通结果或验证移动端/OHOS 真机。测试底座尚未完成。报告与支持边界见 [SECURITY.md](SECURITY.md)，带日期的决定（含被拒绝提案）见 [ADR 索引](docs/zh-CN/adr/index.md)。
 
-## 已发布的 v0.1.0 基线
+## v0.2.0 提供的内容
 
-带注释标签 `v0.1.0` 指向有限但可运行的回环内核。标签内容已冻结；之后新增的治理文件、许可证文本、CI 与发布检查不会追溯改变该标签。
+- **两种显式运行时档案。** 默认旧版档案保留 v0.1 回环引擎，并新增显式启用的明文 `named-tcp-v1` HTTP CONNECT/SOCKS5 上游及成对 `manual-select-v1`。只有显式 `yone-profile: full-v2` 配置才会通过 `RuntimeEngine`、CLI 与 FFI `runtime.create` 选择 `FullEngine`；旧版与 full-v2 配置不会静默互转。
+- **有界 full-v2 运行时。** 入站是单个回环 mixed 监听，不允许 LAN 访问：经 TCP 提供 HTTP CONNECT、普通 HTTP GET/HEAD 与 SOCKS5 无认证 CONNECT。动作包括 DIRECT、REJECT、REJECT-DROP 与显式手动选择；不支持的动作或节点绝不回退 DIRECT。不提供 UDP、TUN、自动组选择或其他入站监听器。
+- **命名上游。** HTTP CONNECT 可选 Basic 凭据与可选 TLS；SOCKS5 支持无认证或 RFC 1929 凭据及可选 TLS；Shadowsocks 使用 SIP004 AEAD，算法为 `aes-128-gcm`、`aes-256-gcm` 或 `chacha20-ietf-poly1305`；Trojan 为强制 TLS 的 TCP；VLESS 为无 flow 的 v0 TCP，可裸连或 TLS，并可选 WebSocket path。出站 TLS 严格校验证书链与主机名，无跳过校验开关，也不提供逐节点自定义 CA 与系统 CA 的区分配置。TLS 终止于命名上游；这不是目标 TLS 窃听/终止，也不构成生产安全保证。
+- **规则与支持限制。** 纯 `full-v2` 核心建模了文档化的规则条件、动作及组/协议声明；只有 `FullEngine` 实际接线的有界子集可执行。运行时缺少的事实（例如已解析 DNS 地址、用户/UID、进程信息）若被求值到达，则失败关闭。VMess 仅为配置模型；WireGuard、Hysteria2、TUIC、AnyTLS 不支持。不提供自动 url-test、fallback、load-balance、relay、嵌套组执行或多跳。
+- **本地生命周期与诊断。** `yone` 可执行文件提供版本、帮助、配置检查、预览、脱敏导入检查、前台 `serve`，以及回环控制路由：状态、重载、解释、组与手动选择。两个后端均发布不可变进程内快照，将已接受连接固定于所选快照，并在成功重载后递增配置 generation。监听地址、端口与日志级别保持不可变；没有文件监视、SIGHUP 重载、重新绑定、会话迁移、持久化或远程管理。
+- **离线检查。** `yone preview`、`yone import`、FFI `core.preview_config` 与 `core.import_preview` 只检查调用方已提供的有界输入，不创建运行时、不抓取订阅、不写文件、不安装也不应用任何内容。导入检查只返回脱敏元数据，不执行节点，也不是协议支持承诺。
+- **治理与发布工程。** 完整 MIT/Apache-2.0 文本、安全与贡献政策、双语变更日志、固定版本只读 CI、仅生成制品的人工发布工作流，以及带自测的离线版本/变更日志检查器。这些门禁本身不会公开仓库或创建发布。
 
-- 严格解析配置子集 `mode`（`rule`/`direct`）、`mixed-port`、回环 `bind-address`、`log-level` 与 `rules`；`proxies` 与 `proxy-groups` 仅用于声明诊断。
-- 规则 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR` 与 `IP-CIDR6`；IP 规则要求 `no-resolve` 且只匹配字面量。`rule` 列表必须以终结 `MATCH` 结束；缺少或过早出现 `MATCH` 及隐式回退 `DIRECT` 都会被拒绝。
-- 可执行出站只有 `DIRECT` 与 `REJECT`。选择已声明代理会报告为不支持并拒绝，绝不改道至 `DIRECT`。
-- 回环 mixed 监听支持 HTTP `CONNECT`、明文 HTTP `GET`/`HEAD` 与 SOCKS5 无认证 `CONNECT`，提供可见的连接与字节计数。
-- `yone-core`、`yone-runtime`、`yone-ffi` 与仅供开发使用的 `yone-testkit` crate，包括 [`yone.h`](crates/yone-ffi/include/yone.h) 记录的 C ABI v1 边界。
+## 已记录 v0.2.0 限制
 
-## 本分支尚未发布的开发内容
+- **yone-dns 仍独立。** 该 crate 提供有界 DNS 线格式编解码、缓存/桩解析、fake-IP 分配，以及内置 UDP/TCP/DoT/DoH 客户端传输，DoT/DoH 使用严格 TLS；它未接入 `RuntimeEngine`。`dns.enable: true` 的 full-v2 配置会被拒绝；没有运行时 DNS 策略执行、系统解析器拦截、防泄漏保证、DNSSEC 或 DoQ。
+- **yone-import 仅离线。** 它把已取得的 Clash 代理 YAML、单条分享链接或 URI 列表、Base64/Base64url 包装和 SIP008 JSON 解析为类型化模型，拒绝不安全 TLS 选项并可在收集模式报告逐条错误。能解析某 scheme 不等于能执行该协议。它绝不抓取、保存、安装、应用或公开渲染凭据；没有订阅自动更新或二维码摄像头/生成路径。
+- **受保护上游证据有限。** full-v2 运行时已集成 yone-transport 上游路径，并有针对明文 HTTP/SOCKS5 上游的本地合成回环运行时检查。加密协议有独立客户端库的合成 TLS/协议测试，但没有运行时加密上游回环或真实远端互通证据，也不声称完成移动端/OHOS 真机验证。
+- **已知接口缺口。** 本构建中 `RuntimeEngine::explain` 对 full-v2 句柄仍返回 `UNSUPPORTED_PROFILE_FEATURE`。因此 CLI 离线 `explain`、控制路由 `GET /v1/explain` 与 FFI `runtime.explain` 仍只暴露旧版解释；内部 plan-aware full-v2 解释器尚未通过公开入口接线。这不影响已接受的重载、状态或手动选择操作。
+- **其他非目标。** 不提供 GUI、系统代理接管、TUN/VPN 服务、UDP/QUIC 中继、TLS 服务器入站、VMess 执行、REALITY、VLESS 加密/flow、gRPC/H2、复用、自动健康探测/故障转移/负载均衡、provider 下载、运行时 rule/proxy provider、SIGHUP/文件监视、认证控制面、远程管理或多跳路由。运行时绝不暗示生产加固、审计或认证。
 
-以下工作存在于发布标签之后的 workspace 中，均有明确边界、在适用处需显式启用，不会把 v0.1.0 或项目变成生产就绪代理。
+## 历史已发布 v0.1.0 基线
 
-- **有限明文命名出站：** 精确显式启用的 `s5-outbound: named-tcp-v1` 配置支持严格校验的明文 HTTP `CONNECT` 与 SOCKS5 TCP 上游代理，失败时明确报错且不回退。成对出现的精确 `s5-select: manual-select-v1` 确定性选择一个已验证命名端点；不增加自动健康探测、负载均衡、重试或故障切换。回环测试使用合成凭据与本地自编对端，不构成真实远端互操作证据。
-- **运行时统计与重载：** 加性能力/统计字段及非阻塞观测工作线程销毁伴随有限的命名出站配置；确切限制见 [FFI 契约](docs/zh-CN/ffi.md)。显式进程内 `Engine::reload_config` 原子发布经验证的不可变路由快照，固定既有连接并让停止/销毁优先。绑定地址、端口与日志级别保持不可变；没有文件监视、SIGHUP 重载、会话迁移、持久化或远程控制。
-- **独立库：** `yone-dns` 是有界的独立 DNS 线格式编解码、缓存/桩解析库，内置 UDP/TCP/DoT/DoH 客户端（DoT/DoH 使用严格 TLS 证书校验）、hosts/回退策略与 fake-IP 分配。`yone-import` 是纯离线有界解析库，解析已取得的 Clash 代理 YAML、分享链接 URI 列表/单链接、Base64 包装与 SIP008 JSON，产出类型化模型并可报告被拒绝项，但绝不执行节点。`yone-transport` 是独立的严格 TLS、RFC6455 WebSocket/WSS、Shadowsocks SIP004 AEAD、Trojan 与 VLESS v0 TCP 客户端原语库。这些 crate 只有本地合成测试，未接入运行时或系统 DNS，不提供运行时加密上游，也不构成真实远端互操作证据；ADR-0027 仍为 Proposed。
-- **离线诊断与 CLI：** `yone` 可执行文件提供版本查询、离线配置检查/解释、有界离线草稿预览、脱敏导入检查，以及带可选令牌保护控制路由的本地回环 `serve`。`yone preview` 与 `yone import` 绝不抓取、保存、激活、安装或应用配置。[CLI 参考](docs/zh-CN/cli.md)记录界限、输出与退出行为。
-- **FFI 加性检查：** `core.preview_config` 与 `core.import_preview` 提供离线预览与脱敏导入元数据，不创建运行时句柄、改变注册表、访问网络或写入文件系统。请求信封仍约束输入；响应绝不包含原始配置、秘密或订阅载荷。脱敏是已记载的响应契约，不是审计或认证。
-- **治理与发布工程：** 完整许可证文本、安全政策、双语贡献与变更日志政策、固定版本且只读的 CI 校验、仅生成制品的人工发布工作流，以及离线发布/版本一致性检查器。这些门禁本身不会公开私有仓库或批准发布。
-
-## 尚未实现或不作承诺
-
-本仓库不交付 GUI、系统 VPN/TUN 服务或宿主适配器。生产级远端代理协议与认证、运行时加密传输路径、UDP 中继、运行时策略 DNS 解析、系统 DNS 拦截、DNSSEC 或 DoQ、GEOIP、`RULE-SET`、订阅抓取/自动更新、二维码扫描/导入与远程管理均未作为可用功能接受。离线类型化模型解析与独立客户端原语不会让节点可执行，也不等于运行时功能，仍为 Proposed 的 ADR-0027 不因代码存在而改变。显式启用的纯 `full-v2` 核心模块只提供策略模型、校验与本地测试；runtime、CLI 与 FFI 均不暴露或执行它。默认引擎仍是旧基线加上上文所述有界未发布增量。测试底座与质量门禁仍不完整；通过有界合成测试不证明广泛互操作、安全认证或生产就绪。
+带注释标签 `v0.1.0` 指向冻结于该标签的有限但可运行的回环内核。之后新增的治理文件、许可证、CI 与发布检查不会追溯改变它。其 workspace 有四个 crate：`yone-core`、`yone-runtime`、`yone-ffi` 与仅供开发使用的 `yone-testkit`。它提供有限 rule/direct 子集的严格解析；DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD 与带显式 no-resolve 的字面量 IP-CIDR/IP-CIDR6 规则；终结 MATCH；仅 DIRECT/REJECT 的回环 mixed HTTP/SOCKS5；以及 C ABI v1。该标签没有发布 CLI、命名代理执行、远端协议、UDP、DNS 策略、热重载或控制 API。精确历史记录见带日期的[变更日志](CHANGELOG.zh-CN.md)。
 
 ## 仓库布局
 
 | 路径 | 内容 |
 | --- | --- |
-| `crates/` | 八个 workspace crate：核心、运行时、FFI、测试工具、CLI、DNS、导入与传输库。 |
-| [`configs/demo.yaml`](configs/demo.yaml) | 合成 v0.1 回环演示配置；不含真实节点或凭据。 |
-| `scripts/` | 格式、文档、发布策略与有界本地验证工具。 |
-| `.github/` | 固定版本只读 CI、人工触发且仅生成制品的工作流，以及[发布政策](.github/RELEASING.md)。 |
+| `crates/` | 八个 workspace crate：core、runtime、FFI、testkit、CLI、DNS、import 与 transport。 |
+| [`configs/demo.yaml`](configs/demo.yaml) | 合成旧版回环演示配置；无真实节点或凭据。 |
+| `scripts/` | 格式、文档、工具链、发布政策与本地校验工具。 |
+| `.github/` | 固定版本只读 CI、人工触发且只生成制品的发布草案工作流，以及[发布政策](.github/RELEASING.md)。 |
 | `docs/en/` | 权威英文技术文档。 |
-| `docs/zh-CN/` | 完整官方简体中文译本。 |
+| `docs/zh-CN/` | 官方简体中文译本。 |
 | [`LICENSE-MIT`](LICENSE-MIT)、[`LICENSE-APACHE`](LICENSE-APACHE) | workspace `MIT OR Apache-2.0` 声明的完整许可证文本。 |
 
 ## 构建与验证
 
-在仓库根目录运行命令。构建与测试目前需要 Cargo 和 Rust 1.88 或更新版本（edition 2021），见 workspace `Cargo.toml` 的声明。标准库实现的发布检查器要求 Python 3.9 或更新版本。现有验证 shell 脚本可能需要 Linux 或 macOS 上的 POSIX shell。不要假定已经安装可选的未安装工具。
+在仓库根目录运行命令。构建与测试需要 Cargo 和 Rust 1.88 或更高版本（edition 2021），见 `Cargo.toml`。声明的 MSRV 是 Rust 1.88；但是最低版本精确执行尚未验证：当前可用宿主工具链较新（本次交付记录为 rustc/cargo 1.95.0），未随附经验证的最低版本精确执行记录。历史报告不等于当前汇总覆盖率。标准库发布检查器要求 Python 3.9 或更高版本。只使用实际安装的工具，不假定未安装的可选 linter 可用。
 
 ```bash
-bash scripts/check.sh
+cargo fmt --all -- --check
+cargo test --workspace --locked
 bash scripts/check-docs.sh
-python3 scripts/check_release.py --tag v0.1.0
+python3 scripts/check_toolchain.py
+python3 scripts/check_release.py --tag v0.2.0
 python3 scripts/test_check_release.py
+bash scripts/check.sh
 ```
 
-`scripts/check.sh` 覆盖 rustfmt、工具链声明、严格 Clippy 与锁定依赖的 workspace 测试。`scripts/check-docs.sh` 覆盖双语结构、标识符、链接、路径与围栏平衡，不证明语义或翻译质量。发布检查器核对 workspace 版本一致、`Cargo.lock`、变更日志结构及规范标签格式；其自测同时覆盖负例。CI 只运行验证门禁，不发布、打标签或上传发布制品。由所有者控制的人工步骤见[发布政策](.github/RELEASING.md)。
+直接命令分别覆盖格式、测试、文档检查、工具链声明校验与发布一致性。`bash scripts/check-docs.sh` 只核对双语结构、标识符、链接、仓库路径与围栏，不证明语义真伪或翻译质量。`scripts/check.sh` 组合 rustfmt、工具链声明、严格 Clippy 与锁定 workspace 测试；替换共享 `CARGO_TARGET_DIR` 前先查看脚本。离线发布检查器核对 workspace/crate 版本、`Cargo.lock`、变更日志结构与版本匹配、规范标签以及治理文件存在性；它不证明语义兼容，也不发布任何内容。CI 以固定版本 action 运行只读校验门禁。由所有者控制的步骤见[发布政策](.github/RELEASING.md)。
 
 ## 文档
 
-- [架构基线](docs/zh-CN/architecture.md)、[兼容性基线](docs/zh-CN/compatibility.md)与[测试标准](docs/zh-CN/testing.md)描述边界、规划支持与证据要求；计划不等于已交付功能。
+- [架构](docs/zh-CN/architecture.md)、[兼容性](docs/zh-CN/compatibility.md)与[测试标准](docs/zh-CN/testing.md)区分已实现边界、目标设计与证据要求。
 - [CLI 参考](docs/zh-CN/cli.md)、[FFI 契约](docs/zh-CN/ffi.md)与[导入基线](docs/zh-CN/import.md)描述接口与限制。
-- [ADR 索引](docs/zh-CN/adr/index.md)是决策状态的权威清单。[路线图](docs/zh-CN/roadmap.md)记录分阶段目标与当前证据限制。
-- [变更日志](CHANGELOG.zh-CN.md)记录已发布事实与未发布工作。[贡献指南](CONTRIBUTING.zh-CN.md)说明变更、测试与报告。
+- [ADR 索引](docs/zh-CN/adr/index.md)是决定状态的权威清单。[路线图](docs/zh-CN/roadmap.md)记录已交付阶段与剩余缺口。
+- [变更日志](CHANGELOG.zh-CN.md)记录带日期的发布；[贡献指南](CONTRIBUTING.zh-CN.md)说明变更、测试与报告。
 
 ## 许可证与独立性
 
-workspace 清单声明 `MIT OR Apache-2.0`；完整文本在 [`LICENSE-MIT`](LICENSE-MIT) 与 [`LICENSE-APACHE`](LICENSE-APACHE)。治理细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。除非另有明确说明，有意提交纳入的贡献按双许可证提供；只提交你有权按此许可的作品并记录第三方声明。公开分发前任何商标清理仍由项目所有者负责。
+workspace 清单声明 `MIT OR Apache-2.0`；完整文本在 [`LICENSE-MIT`](LICENSE-MIT) 与 [`LICENSE-APACHE`](LICENSE-APACHE)。详见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)。除非另有明确说明，有意提交纳入的贡献按双许可证提供；只提交你有权许可的作品并记录第三方声明。公开分发前的商标清理仍由所有者决定。
 
-Yone 为独立实现，不包含 mihomo 或 Clash 的源代码。研究公开行为、规范与测试向量不授予第三方商标权利，也不改变相互冲突的许可证。本文件不声称已完成目标市场商标检索或正式法律认证。
+Yone 为独立实现，不包含 mihomo 或 Clash 源代码。研究公开行为、规范与测试向量不授予第三方商标权利或冲突许可证下的权利。本文件不声称已完成商标检索或正式法律认证。

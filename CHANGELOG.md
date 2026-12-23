@@ -1,65 +1,63 @@
 # Changelog
 
-All notable changes to Yone are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the release versions follow [Semantic Versioning 2.0.0](https://semver.org/).
+All notable changes to Yone are recorded here, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/).
 
-In this log, a release means a tagged, dated workspace version; it does not by itself announce public distribution. Release tags use `vMAJOR.MINOR.PATCH` without leading zeroes or suffixes, while headings and `Cargo.toml` use `MAJOR.MINOR.PATCH` without the `v`. A heading ending in `- Unreleased` is a planning draft, not a release. See [.github/RELEASING.md](.github/RELEASING.md) for the version rules, checklist, and publication boundary.
+A dated release records a version validated and approved for tagging in this private repository; it is not by itself an open-source announcement. Tags use `vMAJOR.MINOR.PATCH` without leading zeroes or suffixes; headings and `Cargo.toml` use `MAJOR.MINOR.PATCH`. The empty `[Unreleased]` section is for future work not yet assigned to a dated release; an `- Unreleased` heading is only a planning draft. See [.github/RELEASING.md](.github/RELEASING.md) for bump rules and the manual owner-controlled checklist.
 
-Yone is early-stage software. Entries describe what a version implements; they are not security certifications or production-readiness claims.
+Yone is early-stage software. Entries describe bounded implementation and evidence; they are not security certifications, production-readiness guarantees, or real-remote interoperability claims.
 
 ## [Unreleased]
 
 ### Added
-
-- **Unreleased runtime work:** opt-in plaintext `named-tcp-v1` HTTP CONNECT/SOCKS5 named outbounds, paired deterministic `manual-select-v1` selection of one validated endpoint, additive runtime accounting/statistics and observer-worker teardown. The default legacy engine is unchanged unless a supported opt-in profile is selected; the compiled FFI discovery marker remains `candidate: true, accepted: false` for this work. Loopback tests use synthetic credentials and locally authored peers; this is not production TLS, automatic health checks/failover, encrypted runtime upstreams, or real remote interoperability.
-- **Unreleased reload and diagnostics:** explicit in-process atomic `Engine::reload_config`, additive `runtime.reload`, the `yone` CLI with local `serve` control routes, and bounded `yone preview`/`yone import` with additive offline FFI `core.preview_config`/`core.import_preview`. Bind address, port and log level stay immutable. Inputs are bounded and import output is redacted; no fetch, save, install, apply, watcher/SIGHUP, session migration or remote management is included. The pure opt-in `full-v2` core module is not exposed or executed by runtime, CLI or FFI.
-- **Unreleased library work:** standalone `yone-dns`, `yone-import` and `yone-transport` crates with local synthetic tests. `yone-dns` has wire/cache/stub-resolver logic, fake-IP allocation and built-in UDP/TCP/DoT/DoH transports, with strict TLS on encrypted DoT/DoH (no runtime wiring, system-DNS use, DNSSEC or DoQ). `yone-import` parses already-fetched Clash proxy YAML, share-URI lists/single links, Base64 wrappers and SIP008 into typed models, strictly or collecting rejected entries; it never dials/executes or fetches/saves/applies and has no QR camera path. `yone-transport` contains standalone strict-TLS, WebSocket/WSS, Shadowsocks SIP004 AEAD, Trojan and VLESS v0 TCP client primitives; REALITY/Vision/VLESS encryption or flow, UDP, multiplexing, VMess/mTLS and server listeners are outside it. None is evidence of runtime integration, production encrypted upstreams or real remote interoperability.
-<!-- Record backward-compatible additions here when they are ready to mention. -->
-- **Release governance:** complete [MIT](LICENSE-MIT) and [Apache-2.0](LICENSE-APACHE) texts, [SECURITY.md](SECURITY.md), bilingual contribution/release policy, pinned read-only CI and artifact-only manual release workflow, and an offline release consistency checker with tests. These files do not change tag `v0.1.0` and do not announce a public release.
+<!-- Record backward-compatible additions here; leave empty until a dated release is ready. -->
 
 ### Changed
-<!-- Record backward-compatible behavior or documentation changes here. -->
-
-- **Unreleased documentation:** ADR records and the bilingual index now distinguish limited accepted surfaces from proposals; README, CLI, FFI, and import documentation describe implemented limits without treating Planned or Proposed work as delivered production support.
+<!-- Record backward-compatible changes here. -->
 
 ### Deprecated
-<!-- Record features still available but scheduled for removal here. -->
+<!-- Record features still present but scheduled for removal here. -->
 
 ### Removed
 <!-- Record removals here with migration guidance. -->
 
 ### Fixed
-<!-- Record backward-compatible bug fixes here. -->
+<!-- Record backward-compatible fixes here. -->
 
 ### Security
-<!-- Record fixed vulnerabilities or material security-boundary changes here; do not claim an audit. -->
+<!-- Record fixed vulnerabilities or material security-boundary changes here; never claim an audit. -->
 
-- Adds truthful reporting and contribution policies and documents input bounds and redaction contracts. It announces no fixed vulnerability, security audit, certification, or production-readiness assurance.
+## [0.2.0] - 2026-12-23
 
-## [0.2.0] - Unreleased
-
-> Planning structure only: `0.2.0` is not released, has no release date, and promises no feature. Candidate or Proposed work described in `docs/` is not an accepted release capability. Replace `Unreleased` with the actual date only after the owner approves the exact scope and the version bump passes the release checks.
+This dated release is the v0.2.0 workspace baseline validated locally in the private repository. It supersedes v0.1.0 for new work but does not change the historical `v0.1.0` tag. No independent safety audit, certification, mobile/OHOS device validation, or production assurance is included or implied.
 
 ### Added
-<!-- Planned additions go here; leave empty rather than claiming unaccepted candidate features. -->
+
+- **Explicit full-v2 runtime:** `RuntimeEngine` selects the new `FullEngine` only for an explicit top-level `yone-profile: full-v2` configuration; the default legacy engine and opt-in legacy plaintext `named-tcp-v1`/`manual-select-v1` behavior remain. The full-v2 runtime provides a loopback mixed listener restricted to HTTP CONNECT, plain HTTP GET/HEAD, and SOCKS5 no-authentication CONNECT over TCP. It supports DIRECT, REJECT, REJECT-DROP, and explicit manual selection without fallback to DIRECT. Facts unavailable to evaluation fail closed. UDP, TUN, DNS policy execution, automatic groups, nested group execution, multi-hop, and production security guarantees are not added.
+- **Bounded named upstreams:** the full-v2 runtime integrates yone-transport paths for HTTP CONNECT (optional Basic credentials and optional TLS), SOCKS5 (no-auth or RFC 1929 credentials and optional TLS), Shadowsocks SIP004 AEAD (`aes-128-gcm`, `aes-256-gcm`, or `chacha20-ietf-poly1305`, no outer TLS from this profile), Trojan (TCP with mandatory TLS), and VLESS v0 without flow (raw TCP or TLS, optional WebSocket path). TLS uses strict certificate-chain and hostname verification with no skip-verification option; per-node custom-CA versus system-CA configuration is not available. VMess remains configuration-only and is rejected for execution; WireGuard, Hysteria2, TUIC, AnyTLS, REALITY, VLESS encryption, and unsupported transports are not implemented. Evidence is bounded to compiled integration plus local synthetic tests: runtime loopback checks cover synthetic plaintext HTTP/SOCKS5 upstreams; encrypted protocols have independent client-library synthetic TLS/protocol tests, not runtime encrypted-upstream loopback or real remote interoperability evidence.
+- **Atomic local lifecycle and manual selection:** in-process reload is available for the legacy engine and full-v2 runtime through `Engine::reload_config`/`FullEngine::reload_config` and the host facade. Successful reload returns `previous_generation` and `generation`, publishes a validated immutable routing snapshot, and pins existing accepted sessions to their snapshot. Listener address, port, and log level are immutable; invalid candidates are rejected without replacing the prior snapshot. Full-v2 supports deterministic manual selection of one directly declared executable member of a `select` group; selection does not advance configuration generation. Runtime accounting includes additive named-route counters, zero-omitted fields, and full-v2 node/protocol/group breakdowns. No watcher, SIGHUP handling, rebind, session migration, persistence, automatic health/failover/load balancing, or remote management is added.
+- **Local CLI:** the `yone` binary provides `version`, help, `check`, offline `explain` under its documented legacy scope, offline `preview`, redacted offline `import`, and foreground `serve` with optional token-protected loopback control routes `GET /v1/status`, `POST /v1/reload`, `GET /v1/explain`, `GET /v1/groups`, and `POST /v1/select`. Control is a local operator interface, not remote management or a hostile-local-process security boundary.
+- **Offline inspection and import model:** additive FFI `core.preview_config` and `core.import_preview`, CLI `preview`/`import`, and the pure offline `yone-import` crate inspect bounded caller-supplied input. The importer parses Clash proxy YAML, share-link lists or single links, Base64/Base64url wrappers, and SIP008 JSON into typed models; strict mode rejects unsafe TLS options or bad input, while collect mode reports item rejections. Parsing a scheme does not make it executable. No fetch, download, save, install, apply, subscription update, QR camera path, or raw credential output is provided.
+- **Standalone library crates:** `yone-dns` provides a bounded DNS wire codec, cache/stub resolution, hosts/fallback policies, fake-IP allocation, and built-in UDP/TCP/DoT/DoH client transports with strict TLS on encrypted DoT/DoH. `yone-dns` is not wired into the runtime; `dns.enable: true` is rejected in full-v2 and no system resolver interception, leak-proof guarantee, DNSSEC, or DoQ is claimed. `yone-transport` provides the strict-TLS and client protocol primitives integrated into the bounded full-v2 named upstream paths described above. `yone-cli` supplies the local binary.
+- **Governance and release engineering:** complete [MIT](LICENSE-MIT) and [Apache-2.0](LICENSE-APACHE) texts for the existing workspace declaration, [SECURITY.md](SECURITY.md), bilingual contribution and release policies, pinned read-only CI, a manual artifact-only release draft workflow, and an offline release/version checker with self-tests. These files do not alter the v0.1.0 tag or publish the private repository.
 
 ### Changed
-<!-- Planned changes go here. -->
 
-### Deprecated
-<!-- Planned deprecations go here. -->
-
-### Removed
-<!-- Planned removals go here. -->
+- Workspace release version advances to `0.2.0` across the now eight member crates and the lockfile. The declared workspace MSRV is Rust 1.88 (edition 2021); exact-minimum execution is not established by this changelog, and historical reports do not assert fresh aggregate test or coverage totals for this release.
+- `core.info` keeps the frozen ABI v1 baseline reply, with its historical version identifier, so hosts can rely on that contract across package releases. `core.capabilities.version` reports the current package version. ABI v1 symbols and the success/error JSON envelope remain compatible. The legacy `named-tcp-v1` capability marker remains `candidate: true`, `accepted: false` as compiled; the additive `full_v2` capabilities object advertises only wired bounded features and marks DNS, automatic group selection, UDP, and TUN disabled.
+- The [ADR index](docs/en/adr/index.md) records final project-owner dispositions: ADR-0018 through ADR-0021 are Rejected as current proposals with existing behavior unchanged; ADR-0022 through ADR-0026 and ADR-0028 through ADR-0031 remain accepted with explicit limits; ADR-0027 is accepted only for the bounded strict-TLS/full-v2 protected upstream scope actually integrated. Rejection closes those proposals, not all future new ADRs. Documentation now distinguishes current recorded implementation from historical proposals.
+- Bilingual README, CLI, FFI, import, compatibility, architecture, testing, test-foundation, and roadmap documents are calibrated to the implemented and unfinished surfaces. The known interface gap remains documented: `RuntimeEngine::explain` returns `UNSUPPORTED_PROFILE_FEATURE` for a full-v2 handle in this build, so CLI/control/FFI explain expose only legacy decisions even though internal plan-aware explain exists.
 
 ### Fixed
-<!-- Planned fixes go here. -->
+
+- Froze the `core.info` ABI baseline so package-version bumps do not silently rewrite its historical baseline reply; current-version discovery uses `core.capabilities.version`. No claim is made that historical legacy capability metadata was renamed or that the compiled `named-tcp-v1` candidate marker was promoted.
 
 ### Security
-<!-- Planned security work goes here; never describe an audit that has not occurred. -->
+
+- The explicit full-v2 named upstream path enforces strict TLS certificate-chain and hostname checks without a skip-verification switch, rejects unsupported actions/protocols instead of silently falling back, rejects runtime `dns.enable: true` and unavailable route facts fail closed, and keeps offline inspection redacted and bounded. These are bounded engineering controls, not evidence of an audit. No fixed vulnerability or advisory is announced by this entry; no independent security audit, external certification, or production-readiness assurance exists.
 
 ## [0.1.0] - 2026-12-23
 
-The first tagged baseline is a limited functional loopback kernel, not a production-ready general-purpose proxy. The contents of `v0.1.0` are the files reachable from that tag; governance files added later (full license texts, the security policy, this changelog, CI, and release checks) do not retroactively change the tag.
+The first tagged baseline is a limited functional loopback kernel, not a production-ready general-purpose proxy. The contents of `v0.1.0` are the files reachable from that tag; governance files added later (full license texts, security policy, this changelog, CI, and release checks) do not retroactively change the tag.
 
 ### Added
 
@@ -74,4 +72,4 @@ The first tagged baseline is a limited functional loopback kernel, not a product
 
 - No security fixes or advisories accompany this baseline. No independent security audit, certification, or production-readiness assurance is included or claimed. See [SECURITY.md](SECURITY.md) for reporting and scope.
 
-Not implemented in this release: a shipped GUI, CLI, system service, or host adapter; production remote proxy protocols or authentication; UDP, DNS, GEOIP, `RULE-SET`, TUN/VPN, automatic hot reload or file watching, a control REST API, subscription fetching, or share-link import. Later candidate records and Proposed ADRs remain subject to their own status and are not part of `v0.1.0`.
+Not implemented in this release: a shipped GUI, CLI, system service, or host adapter; production remote proxy protocols or authentication; UDP, DNS, GEOIP, `RULE-SET`, TUN/VPN, automatic hot reload or file watching, a control REST API, subscription fetching, or share-link import. Later records and ADRs are not part of `v0.1.0`.

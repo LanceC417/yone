@@ -8,9 +8,10 @@ English | [简体中文](../../zh-CN/adr/0028-dns-responsibility-and-target-pres
 
 ## Current disposition (2026-12-23)
 
-- **Decision:** Accept this boundary clarification as part of the explicit named-tcp-v1 profile. Policy evaluation stays DNS-free: `Decision::host`/`port` and `OutboundEndpoint::host`/`port` preserve the policy's target authority; only the selected proxy node's own endpoint is resolved for the control connection. The target hostname is carried to the proxy as authority, not replaced with a locally chosen address. The pure core does not perform system or network name resolution.
-- **Evidence and limits:** Core plan/decision tests and runtime loopback tests for HTTP CONNECT and SOCKS5 named routes support the separation. The standalone `yone-dns` crate is a separate library, not wired into this runtime path. This record does not approve a resolver policy in production, guarantee privacy from the upstream proxy, change FakeIP semantics, or add DNS leak prevention beyond that demonstrated separation.
-- **Consequences:** No target local-resolution fallback is authorized. Plain TCP to the proxy still exposes the target authority to that proxy and is subject to ADR-0027's unaccepted protected-profile boundary. The original proposal sections below are historical.
+- **Decision:** Accept this boundary clarification for the explicit legacy `named-tcp-v1` profile and preserve the same DNS-free policy principle in the opt-in `full-v2` runtime routes. Policy evaluation stays DNS-free: `Decision::host`/`port` and target authorities preserve the policy's target; only the selected proxy node's own endpoint is resolved for the control connection. The target hostname is carried to the proxy as authority, not replaced with a locally chosen address.
+- **Evidence and limits:** Core plan/decision tests and runtime loopback tests for synthetic HTTP CONNECT and SOCKS5 named routes support the separation. The standalone `yone-dns` crate is not wired into `RuntimeEngine`. In `full-v2`, `dns.enable: true` is rejected at runtime; route evaluation that reaches a rule needing `resolved_ips` fails closed with `ROUTE_CONTEXT_UNAVAILABLE`. This record does not approve a resolver policy in production, guarantee privacy from the upstream proxy, change FakeIP semantics, or add DNS leak prevention or system-DNS safety claims.
+- **Consequences:** No target local-resolution fallback is authorized. A proxy still sees the target authority. Legacy plain TCP exposes it to the proxy on path; `full-v2` may select bounded protected upstream paths under ADR-0027, but that is not a guarantee against the proxy or an audit. The original proposal below is historical.
+
 
 ## Context
 

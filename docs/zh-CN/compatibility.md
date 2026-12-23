@@ -4,12 +4,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | v1.0，2026-12-21 制定为范围和验收基线；2026-12-23 按记录的已发布/未发布实现边界校准。它不是已交付功能清单或新的验证报告 |
+| 状态 | v1.0，2026-12-21 制定为范围和验收基线；2026-12-23 按 v0.2.0 本地文档基线及其记录的实现边界校准。它不是已交付功能清单、公开发布通知或新的验证报告 |
 | 权威范围 | 兼容声明口径、协议/传输目录、分批范围、配置/规则/组/DNS 目标、新增与退役流程 |
 | 不做的事 | 不替代[架构不变量](architecture.md)、[测试门禁](testing.md)、[Q0 蓝图](test-foundation.md)、[导入基线](import.md)或当前代码与实测记录 |
 | 命名参照 | 固定版本的 [mihomo 官方元文档](https://github.com/MetaCubeX/meta-docs/tree/0ec4dad4496d905b42db3794c49b2ce690a13a5b)，用于查漏和核对名称；不是实现来源，也不表示与任一 mihomo 发行版行为等价 |
 
-「必须/不得」是立项约束；**B1–B4 是交付依赖顺序，不是日期承诺**。表中「计划」不表示代码已存在。只有 `v0.1.0` 已打标签；未发布 workspace 只有第 2 节所述有界本地证据，不构成普遍支持。只有实测证据、版本、范围和限制齐全的能力才可以标记「已实测」；不声称笼统兼容。
+「必须/不得」是立项约束；**B1–B4 是交付依赖顺序，不是日期承诺**。表中「计划」不表示代码已存在。仓库内记录的唯一标签是历史 `v0.1.0`；v0.2.0 是私有仓库中本地验证的带日期 workspace 基线，不表示已经创建新标签或发布。第 2 节说明实际有界支持；目录目标不是普遍支持。只有完整合格证据齐全的能力才可以标记「已实测」；不声称笼统兼容。
 
 ## 1. 兼容声明口径
 
@@ -27,19 +27,20 @@ Yone 接受 Clash/mihomo 风格配置作为长期迁移入口，但把兼容分�
 - **兼容不等于复刻缺陷或内部实现**：Yone 不承诺相同日志文案、内存布局、错误内部细节、脚本运行时或性能跑分。参照实现的明显漏洞或不安全默认不得继承为产品默认；需要放行时，只能由显式配置承担风险，不得静默降级。
 - **适用规则的表述不越界**：mihomo 的规则、组、DNS、嗅探/假 IP、平台接入和控制接口按类别逐类登记。本文列出的类别构成已知全量目录；这不等于已为所有字段或组合编写验收向量。新增项按第 8 节扩展，已在目录中的 B3/B4 项不因尚未施工而消失。
 
-## 2. 当前记录边界（v0.1.0 标签与未发布工作）
+## 2. 当前记录边界（v0.2.0 本地基线与历史 v0.1.0 标签）
 
-**记录边界（2026-12-23）。** 只有 `v0.1.0` 已打标签，其内容是冻结的有限回环基线。该标签之后的 workspace 工作尚未发布，不暗示日期、功能承诺或 `v0.2.0` 已发布。本文不声称新的聚合测试计数、覆盖率或真实远端互操作结果；入库报告是带日期的历史证据。Q0 仍为 incomplete，尚未退出。[ADR 索引](adr/index.md)是决策状态的权威：ADR-0022–0026 与 0028–0031 仅在各自声明的限制内已接受，ADR-0018–0021 与 0027 仍为 Proposed。不声称独立安全审计、外部合规认证或生产就绪保证。
+**记录边界（2026-12-23）。** 本基线记录的最新发布版本为 **v0.2.0（2026-12-23）**，即 workspace 包版本，在此私有仓库内本地验证。创建标签、发布产物或公开源码仍由所有者另行决定；本文不声称其中任一项已经发生。带签名注释标签 `v0.1.0` 仍是历史冻结的有限回环基线。声明的 MSRV 是 Rust 1.88；这里尚未记录最低版本精确执行，较早入库的 1.85 实跑是历史而非当前最低版本证据。本文不声称新的聚合测试计数、覆盖率、真实远端互操作或移动端/OHOS 真机结果；入库报告是带日期的历史证据。Q0 仍为 incomplete，尚未退出。[ADR 索引](adr/index.md)是权威：ADR-0018–0021 作为提议变更被拒绝；ADR-0022–0031 仅在各自记录的有界范围内接受。接受不是生产就绪、安全审计或外部认证声明。
 
 | 领域 | 当前记录状态（2026-12-23） | 不作声明 |
 | --- | --- | --- |
-| 已发布标签 `v0.1.0` | 带签名注释标签覆盖四个 crate：下文严格 YAML/规则子集与有限回环转发。标签内容不受本次校准影响；该快照本不含后来新增的治理文件。 | 任何后来未发布工作都不属于该发布；不声称生产就绪通用代理。 |
-| 标签之后默认运行时 | 旧引擎仍为默认。精确显式明文 `s5-outbound: named-tcp-v1` 支持 HTTP CONNECT 与 SOCKS5 TCP 上游，成对 `s5-select: manual-select-v1` 确定性地选择一个已验证端点。加性计数/统计与观测工作线程销毁伴随显式进程内原子 `Engine::reload_config`。绑定地址、端口与日志级别保持不可变。有限新增的已编译 FFI 发现标记仍为 `candidate: true, accepted: false`。 | 不是生产 TLS 或运行时加密上游。无自动健康探测、负载均衡、重试、故障切换或回退。无文件监视/SIGHUP、会话迁移、持久化或远程管理。 |
-| 离线预览、导入检查与 CLI | 未发布 `yone` 可执行文件提供版本/帮助、离线 `check`/`explain`、有界 `preview`/`import` 与本地回环 `serve`（可选令牌保护控制路由）。离线 FFI 方法 `core.preview_config` 与 `core.import_preview` 接收有界输入，不改变运行时注册表、不访问网络或文件系统，返回脱敏投影。`runtime.reload` 为加性方法。 | 不抓取、保存、安装、应用或激活配置；无 GUI 或 mihomo REST/WebSocket 管理 API。脱敏是响应契约，不是审计。 |
-| 独立 `yone-dns` 库 | DNS 线格式编解码、缓存/桩解析器、显式 hosts/回退策略、TTL/负缓存/合并查询、fake-IP 分配器，以及内置 UDP/TCP/DoT/DoH 客户端传输（DoT/DoH 使用严格 rustls 证书校验）。存在注入 `DnsTransport` 的接缝；要求 `respect_rules` 时内置传输以 `RoutingUnavailable` 失败关闭。 | 未接入运行时或会话路由，绝不使用系统解析器，不保证 DNS 防泄漏或 TUN 拦截。无 DNSSEC、DoQ、OS 解析器集成，也不声称生产 DNS 服务。 |
-| 独立 `yone-import` 库 | 纯离线有界解析已取得的 Clash 代理 YAML、明文分享 URI 列表、单链接、Base64/Base64url 包装与 SIP008 JSON 为类型化模型。默认严格整份校验，或 `ItemErrorPolicy::Collect` 收集被拒项；始终拒绝 `allowInsecure`/跳过证书校验形式。 | 解析或收集分享链接不执行、拨号、验证运行时能力或保存。无网络/文件 I/O、订阅下载、自动更新、二维码相机/生成、安装或应用。显式 Rust 导出可包含秘密；只有脱敏检查结果可过 CLI/FFI。 |
-| 独立 `yone-transport` 库 | 严格 TLS（证书与主机名校验）、RFC6455 WebSocket/WSS 字节流、Shadowsocks SIP004 AEAD（AES-128-GCM、AES-256-GCM、ChaCha20-IETF-Poly1305）、基于调用方 TLS 的 Trojan 握手，以及 VLESS v0 原始 TCP 请求/响应原语，经显式配置/连接器 API 使用。 | 不接入运行时，也没有真实远端互操作证据。不含 REALITY、Vision/VLESS 加密或流控、UDP、服务端监听、HTTP CONNECT、非 TCP/QUIC、旧 Shadowsocks 流密码、WebSocket 扩展/子协议、复用与 VMess/mTLS。 |
-| 显式启用的纯 `full-v2` 核心模块 | 纯策略模型、规则、组、DNS 与 provider 声明，带校验与本地测试；无 I/O，也无生产运行时接线。 | runtime、CLI 与 FFI 均不暴露或执行它。其存在不表示接受运行时实现，也不改变默认引擎边界。 |
+| 历史发布标签 `v0.1.0` | 带签名注释标签覆盖四个 crate：严格 YAML/规则子集与有限回环转发。其已打标签内容（包括不含后续治理文件）不受后来工作影响。 | 后来能力或治理文件不追溯纳入该标签；它不是通用或生产就绪代理。 |
+| 默认旧运行时 | 所有未显式选择 full-v2 配置档的配置仍以它为默认。保留 v0.1 回环引擎与显式精确明文 `s5-outbound: named-tcp-v1` HTTP CONNECT/SOCKS5 上游、成对 `s5-select: manual-select-v1` 确定性单端点选择、计数/统计、观测销毁与进程内原子 `Engine::reload_config`。绑定地址、端口和日志级别不可变。已编译旧 FFI 发现标记保持 `candidate: true, accepted: false`。 | 不是运行时加密上游，也不含自动健康检查、故障切换、负载均衡或回退。无文件监视/SIGHUP、重新绑定、会话迁移、持久化或远程管理。 |
+| 显式 full-v2 运行时 | 只有 `yone-profile: full-v2` 才经 `RuntimeEngine`、CLI 与 FFI `runtime.create` 选择 `FullEngine`。一个不允许 LAN 访问的回环 mixed 入站：TCP HTTP CONNECT、普通 HTTP GET/HEAD 与 SOCKS5 无认证 CONNECT。有界可执行规则/动作包括 DIRECT、REJECT、REJECT-DROP 与手动 `select`。命名 HTTP CONNECT（可选 Basic 凭据/TLS）、SOCKS5（无认证或 RFC1929 凭据/可选 TLS）、Shadowsocks SIP004 AEAD（AES-128-GCM、AES-256-GCM、ChaCha20-IETF-Poly1305）、强制 TLS 的 Trojan，以及无 flow/加密的 VLESS v0（原始 TCP，或带可选 WebSocket path 的 TLS）使用严格出站 TLS 证书链与主机名校验。纯模型、声明支持或不可用运行时事实绝不授权静默回退。 | 不是生产加固，也不提供加密上游运行时或真实远端互操作证据。无 UDP/QUIC/TUN、LAN 或 TLS 入站、VMess 执行、REALITY、VLESS 加密/flow、gRPC/H2、复用、自动组、中继/嵌套/多跳、自定义 CA 控制、跳过校验开关、DNS 策略执行或普遍兼容。 |
+| 本地 CLI、控制与 FFI | v0.2.0 `yone` 提供版本/帮助、离线 `check`/`validate`、`explain`、有界 `preview`/`import`，以及前台回环 `serve`；配置令牌保护控制时提供 status/reload/explain/groups/select 路由。离线 FFI `core.preview_config`/`core.import_preview` 与 CLI preview/import 不改变运行时注册表或配置，不抓取/写入/应用。加性 FFI 运行时操作覆盖 reload、groups 与手动选择；`core.capabilities` 报告当前包版本与有界功能声明，而 `core.info` 保持历史冻结。 | 已知缺口：full-v2 `RuntimeEngine::explain` 返回 `UNSUPPORTED_PROFILE_FEATURE`，所以 CLI/控制/FFI explain 只暴露旧版决策。无 GUI、守护进程、mihomo REST/WebSocket 适配器、远程管理或认证级控制服务。脱敏是响应契约，不是独立审计。 |
+| 独立 `yone-dns` 库 | DNS 线格式编解码、缓存/桩解析器、显式 hosts/回退策略、TTL/负缓存/合并查询、fake-IP 分配器与内置 UDP/TCP/DoT/DoH 客户端传输，DoT/DoH 严格校验 TLS。存在注入 `DnsTransport` 接缝；要求 `respect_rules` 时内置传输以 `RoutingUnavailable` 失败关闭。full-v2 拒绝启用运行时 DNS。 | 未接入 `RuntimeEngine` 或会话路由，绝不回退系统解析器，不保证 DNS 防泄漏或拦截。无 DNSSEC、DoQ、OS 解析器集成，也不声称生产 DNS 服务。 |
+| 独立 `yone-import` 库 | 纯离线有界解析已取得的 Clash 代理 YAML、明文分享 URI 列表或单链接、Base64/Base64url 包装与 SIP008 JSON 为类型化模型。默认严格校验整份输入，或收集错误；拒绝不安全的 allowInsecure/跳过证书校验形式。CLI 与 FFI 只暴露完整脱敏检查。 | 解析某方案不是执行、拨号、运行时支持或保存。无网络/文件输入取得、订阅下载/保存/自动更新、二维码相机/生成、安装或应用。显式 Rust 导出可能含秘密；导入检查绝不包含。 |
+| `yone-transport` 与集成边界 | 经显式连接器 API 提供严格 TLS（证书链/主机名校验）、RFC6455 WebSocket/WSS 字节流、Shadowsocks SIP004 AEAD、调用方 TLS 之上的 Trojan 握手与 VLESS v0 原始 TCP 头/客户端原语。有界 full-v2 命名上游路径消费这些原语。 | 本地运行时回环检查覆盖明文 HTTP/SOCKS5 上游；加密协议只有独立客户端库的合成 TLS/协议测试，不是加密运行时回环或真实远端互操作。无 REALITY、Vision/VLESS 加密/flow、UDP/QUIC、服务端监听、TLS 入站、旧 SS 流密码、WS 扩展/子协议、复用、VMess 执行或自定义 CA/跳过校验开关。 |
+| 显式启用的纯 `full-v2` 核心模块 | 纯类型化模型、解析/校验、规则、动作、组、DNS/provider 声明与本地测试；无 I/O。运行时只消费有文档的有界可执行子集；不支持或仍属 Proposed 的能力、不可用事实与仅声明的 VMess 等协议不执行，也不授权回退。 | 模型接受不是运行时支持。不由此得出可执行运行时 DNS 策略、provider 下载/执行、自动组选择、中继/嵌套或全目录兼容。除非显式选择 full-v2，默认旧边界不变。 |
 
 **已发布标签内容。** `v0.1.0` 基线比未发布 workspace 更窄。以下记录子集是历史发布范围，不是对全部后来工作的声明：
 
@@ -51,7 +52,7 @@ Yone 接受 Clash/mihomo 风格配置作为长期迁移入口，但把兼容分�
 | 入站 | 回环 `mixed` 监听：HTTP `CONNECT`、一次转发且仅回传响应的普通 HTTP `GET`/`HEAD`、SOCKS5 无认证 `CONNECT`，带连接/字节计数。 | 不声称 UDP ASSOCIATE、认证、TUN/透明捕获或非回环暴露。 |
 | 控制与观测 | 进程内 C ABI v1/JSON 运行时与仅开发用 testkit，用于本地证据。 | 不交付 GUI、OS 服务、外部控制 API 或宿主适配器；外部历史宿主检查不是当前仓库验证。 |
 
-**证据与实现限制。** 上表已发布范围与后来的有界本地测试不是新的聚合总数或独立远端对端矩阵。特别地，独立库测试使用本地合成对端，附限制的已接受 ADR 状态不会把 Proposed 候选升格。仍需要的证据见[测试工程标准](testing.md)与[导入基线](import.md)。
+**证据与实现限制。** 上面的历史标签表及 v0.2.0 本地检查不是新的聚合总数或独立远端对端矩阵。独立库与集成运行时测试均使用本地合成对端；附限制的已接受 ADR 不会把被拒提议（ADR-0018–0021）变成支持。尚需的证据见[测试工程标准](testing.md)、[测试底座蓝图](test-foundation.md)与[导入基线](import.md)。
 
 ## 3. 远端出站协议目录
 
@@ -90,13 +91,13 @@ Yone 接受 Clash/mihomo 风格配置作为长期迁移入口，但把兼容分�
 - 旧版本、旧算法、专有协议或实验特性，只有单列 profile 并有实测证据才可以声明。因缺少合法规范、维护中的库或独立对端而无法验证的项保持条件状态。没有安全默认可用时，Yone 必须明确拒绝，不得以兼容为名恢复过时弱密码套件。
 - 仅复用公开协议规范、行为观察、标准和自建测试。不得把 GPL 参照实现的源码复制进 Yone。许可证、依赖与商标边界遵循[架构基线](architecture.md)和项目 [README](../../README.zh-CN.md)。
 
-**当前实现说明（2026-12-23）：** 出站目录是目标范围，不是可用运行时协议清单。运行时可执行范围仍是旧回环基线加第 2 节有限显式明文命名 TCP 配置档。`yone-import` 可把其中许多模型/分享链接格式解析为类型化数据而不执行；`yone-transport` 提供独立的严格 TLS、WebSocket/WSS、Shadowsocks SIP004 AEAD、Trojan 与 VLESS v0 TCP 客户端原语，但未接入运行时，也不构成真实远端互操作证据。其余目录项和提议 ADR 保持目标/Proposed 状态。
+**当前实现说明（2026-12-23）：** 出站目录是目标范围，不是可用运行时协议清单。运行时执行是默认旧回环配置档加第 2 节显式有界 full-v2 子集；它不实现目录每一项或每种已解析导入格式。`yone-import` 只解析/校验已取得的类型化数据；解析到方案绝不等于执行。`yone-transport` 的严格 TLS/WebSocket/Shadowsocks/Trojan/VLESS 原语由有界 full-v2 命名路径消费。本地合成回环运行时证据覆盖明文 HTTP/SOCKS5 上游；加密协议只有独立客户端库合成证据，不是运行时加密上游或真实远端互操作。VMess 执行、REALITY/Vision、QUIC/UDP 或服务端监听等仍未实现。
 
 ## 4. 入站与系统接管
 
 | 能力 | 目标范围 | 当前与边界 |
 | --- | --- | --- |
-| 本地代理入站 | HTTP、SOCKS5、Mixed；认证、IPv4/IPv6/域名、TCP/UDP ASSOCIATE、错误与限额完整 | 已发布 v0.1.0 仅在 mixed 监听提供回环 HTTP CONNECT/普通 GET/HEAD 与 SOCKS5 无认证 CONNECT。未发布显式配置档只增加明文命名 TCP HTTP CONNECT/SOCKS5 上游；无 UDP、认证、非回环监听或 TUN。未来非回环监听必须明确授权与认证策略 |
+| 本地代理入站 | HTTP、SOCKS5、Mixed；认证、IPv4/IPv6/域名、TCP/UDP ASSOCIATE、错误与限额完整 | v0.2.0 两个运行时配置档都只暴露一个回环 TCP mixed 监听：HTTP CONNECT、普通 HTTP GET/HEAD 与 SOCKS5 无认证 CONNECT。v0.1.0 与历史标签具有同样有限入站；full-v2 需显式启用并拒绝 LAN。不交付 UDP/QUIC、入站认证、非回环/LAN 监听、TLS 入站或 TUN。未来非回环监听必须明确授权与认证策略 |
 | TUN | 各 P0 平台通过平台桥提供虚拟网卡/系统路由；内核只运行与平台无关的数据面；流/DNS/ICMP/分片/MTU 语义明确 | 规划；由 S6 与 L3 数据面专项推进。Rust 协议能正常工作并不代表 VPN 可用，不得如此宣称 |
 | Redirect / TProxy | 确实支持的宿主（例如 Linux）提供透明捕获，并明确平台与权限限制 | 规划，按平台适配；不得推广为全平台通用 |
 | 服务端代理监听 | 对应出站协议已验证后，为目标协议提供 mihomo 风格的服务端监听：HTTP/SOCKS5/Mixed、Shadowsocks、VMess、VLESS、Trojan、AnyTLS、Snell、Mieru、Sudoku、TrustTunnel，以及 QUIC 类协议 Hysteria2（含 Realm）、TUIC v4/v5、ShadowQUIC | 规划且独立声明；出站成功不推出服务端支持。每项必须有独立的客户端→Yone 对端实测、认证/滥用限额与资源隔离 |
@@ -117,7 +118,7 @@ Yone 接受 Clash/mihomo 风格配置作为长期迁移入口，但把兼容分�
 | QUIC 基础 | 标准 QUIC/TLS 1.3、流控、连接迁移/超时/0-RTT 的明确选择、拥塞控制与安全边界；由 Hysteria2/TUIC/ShadowQUIC/MASQUE 等需求驱动 | 随 B2；首个 QUIC 协议即验证基础 |
 | 协议扩展 | Hysteria2 的 Salamander/端口跳跃/Realm，AnyTLS padding/session、gRPC 多路复用等特性各自有独立开关与验收；基础互通不自动代表支持附加扩展 | 随所属协议逐项 |
 
-**当前实现说明（2026-12-23）：** 传输/安全层表是规划的覆盖目录。只有 `yone-transport` 原语（严格 TLS；RFC6455 WebSocket/WSS 字节流；Shadowsocks SIP004 AEAD，AES-128-GCM、AES-256-GCM 或 ChaCha20-IETF-Poly1305；基于调用方 TLS 的 Trojan；VLESS v0 原始 TCP）有本地合成测试，另有独立 DNS UDP/TCP/DoT/DoH 客户端传输。它们未接入运行时。REALITY、Vision/VLESS 加密或流控、复用、QUIC/UDP、服务端监听、旧密码、VMess/mTLS 及其他所列扩展/协议均未作为已接受运行时能力实现。
+**当前实现说明（2026-12-23）：** 传输/安全层表是规划的覆盖目录。`yone-transport` 提供严格 TLS 校验、RFC6455 WebSocket/WSS 字节流、支持 AES-128-GCM/AES-256-GCM/ChaCha20-IETF-Poly1305 的 Shadowsocks SIP004 AEAD、基于调用方 TLS 的 Trojan，以及 VLESS v0 原始 TCP 原语。full-v2 命名路径以有界运行时形式集成这些原语；独立 `yone-dns` 还有 UDP/TCP/DoT/DoH 客户端传输，但未接入运行时。本地运行时回环证据仅限明文 HTTP/SOCKS5 上游；受保护协议只有独立客户端库合成测试。REALITY、Vision/VLESS 加密或 flow、复用、QUIC/UDP、服务端监听、TLS 入站、旧 SS 密码、VMess/mTLS 与其他所列扩展/协议均未作为已交付运行时能力。
 
 ## 6. 配置、规则、组、DNS 与控制面目标
 
@@ -126,10 +127,10 @@ Yone 接受 Clash/mihomo 风格配置作为长期迁移入口，但把兼容分�
 | 范围 | 目标 | 边界 |
 | --- | --- | --- |
 | Clash/mihomo 风格配置 | 按所属能力接受 `proxies`、`proxy-groups`、`rules`、`sub-rules`、`proxy-providers`、`rule-providers`、`dns`、`tun/listeners`、`tunnels`、`mode`，以及常规端口/绑定/日志/嗅探/性能开关，或明确拒绝 | 目标不是只解析字符串；影响激活的未支持字段不得忽略。非行为元数据（例如图标/展示）可以忽略并告知，分类表随实现推进而固化 |
-| 配置模式 | `rule`、`global`、`direct` 及现有严格 `rule` 模式的目标语义；切换原子生效，失败保留上一代次 | 默认运行时仍为旧 `rule`/`direct` 子集。显式精确明文命名出站/手动选择仅以有限 ADR-0023/0029 接受；显式进程内原子 `Engine::reload_config` 不提供 `global` 或完整模式切换界面。纯 full-v2 策略模型不是运行时执行 |
-| Proxy / Rule Provider | 本地文件、HTTP(S) 获取、周期更新、请求头、ETag/条件缓存、格式/大小/行为类型限制、规则集格式及本地回退策略 | 运行时获取或执行均未实现。未发布独立导入器只把已取得文本解析成类型化模型；运行时不抓取或执行 provider。缺少能力必须拒绝，不能空表运行 |
-| 配置导入与订阅获取 | 统一候选管线：YAML 文件/粘贴、协议分享链接、明文或 Base64 URI 列表、SIP008、二维码等输入；渠道、格式适配、预览、原子保存、显式启用与订阅更新规则遵循[导入基线](import.md) | 已发布标签只有旧 FFI 内嵌 YAML 入口。未发布 `yone-import`、CLI 检查及加性 FFI 预览/导入把有界离线数据解析为类型化/脱敏模型；它们不抓取订阅、不保存/安装/应用、不启用节点、不从相机接受二维码，也不暗示运行时协议支持。解析成功不是执行；脱敏诊断不出现秘密 |
-| 外部控制 API / UI | 可选的 mihomo 外部控制 REST/WebSocket 兼容适配器：状态、配置/组/节点切换、重载、连接/流量/日志脱敏、代理延迟等能力，以固定版本下的子集提供；独立认证默认仅本地受控访问 | 未实现外部适配器或 GUI。未发布 CLI 只有带可选令牌的本地回环 `serve` 控制路由；它不是 mihomo REST/WebSocket 兼容、远程管理授权或开放未认证控制面的许可 |
+| 配置模式 | `rule`、`global`、`direct` 及现有严格 `rule` 模式的目标语义；切换原子生效，失败保留上一代次 | v0.2.0 保留旧 `rule`/`direct` 默认行为，并在同一回环 mixed 入口加入显式 `full-v2` 有界策略。只有显式旧命名出站/手动选择或 full-v2 门控启用扩展行为；不支持字段被拒绝。原子进程内重载失败保留旧快照，但不交付 `global` 或完整模式切换界面。纯模型存在不是执行 |
+| Proxy / Rule Provider | 本地文件、HTTP(S) 获取、周期更新、请求头、ETag/条件缓存、格式/大小/行为类型限制、规则集格式及本地回退策略 | 未实现为运行时获取或执行。独立离线导入器只把已取得文本解析成类型化模型；纯 full-v2 核心可校验 provider 声明，但运行时不下载、解析、执行或热加载 provider。缺少能力被拒绝，不按空表运行 |
+| 配置导入与订阅获取 | 统一候选管线：YAML 文件/粘贴、协议分享链接、明文或 Base64 URI 列表、SIP008、二维码等输入；渠道、格式适配、预览、原子保存、显式启用与订阅更新规则遵循[导入基线](import.md) | v0.1.0 只有旧 FFI 内嵌 YAML 入口。v0.2.0 workspace `yone-import`、CLI 检查及加性 FFI 预览/导入离线解析已提供的有限数据为类型化/脱敏模型。它们绝不抓取订阅、保存/安装/应用、启用节点、访问二维码相机或使已解析方案可执行；解析不是运行时协议支持。脱敏 CLI/FFI 诊断不出现秘密 |
+| 外部控制 API / UI | 可选 mihomo 外部控制 REST/WebSocket 兼容适配器：状态、配置/组/节点切换、重载、连接/流量/日志脱敏、代理延迟等，以固定版本下的子集提供；独立认证默认仅本地受控访问 | 不交付外部适配器或 GUI。v0.2.0 CLI 可启动令牌保护的本地回环 HTTP 控制服务器，只有 status、reload、explain、groups 与手动 select；full-v2 explain 报告该外观层缺口。它不是 mihomo REST/WebSocket 兼容、远程管理授权、TLS 控制或开放未认证控制面的许可 |
 
 ### 6.2 规则与内置动作
 
@@ -138,7 +139,7 @@ Yone 接受 Clash/mihomo 风格配置作为长期迁移入口，但把兼容分�
 | R1 基础路由 | 当前六类规则保持精确语义；补齐 `DOMAIN-WILDCARD`、`DOMAIN-REGEX`、`DST-PORT`/`SRC-PORT`、`SRC-IP-CIDR`/`SRC-IP-SUFFIX`、`IP-SUFFIX`、`NETWORK` 等明确事实型规则；`no-resolve`、`src` 及末尾 `MATCH` 行为 |
 | R2 来源上下文 | `SRC-PORT`/`IN-PORT`/`IN-TYPE`/`IN-USER`/`IN-NAME`、`DSCP`、`UID`、`PROCESS-NAME`/`PROCESS-PATH`（含通配/正则变体）；只有宿主提供且获授权的事实才可以匹配，否则对应配置明确不可用，不猜测进程身份 |
 | R3 数据与组合 | `GEOIP`、`GEOSITE`、`SRC-GEOIP`、`IP-ASN`、`SRC-IP-ASN`、`RULE-SET`、`AND`/`OR`/`NOT`、`SUB-RULE`、`REMATCH-NAME`；配套 geo 数据/规则集的版本、更新、许可与体积默认不随内核捆绑。新增规则名进入本表后才实现 |
-| 内置动作/策略 | 当前 `DIRECT`/`REJECT`；目标 `REJECT-DROP`、`PASS`、`PASS-RULE`、`COMPATIBLE`、`DNS`、`REMATCH` 按参照明确定义；`PASS`/`REMATCH` 只影响匹配流程，不得绕过策略或认证。它们不是远端加密协议 |
+| 内置动作/策略 | 已发布 v0.1.0 与默认旧配置档只执行 `DIRECT`/`REJECT`。有界 full-v2 还执行 `REJECT-DROP` 并路由到显式声明的可手动选择可执行节点；`PASS`、`PASS-RULE`、`COMPATIBLE`、`DNS` 与 `REMATCH` 仍为按参照明确定义的目标项。`PASS`/`REMATCH` 只影响匹配流，绝不绕过策略或认证；它们不是远端加密协议 |
 
 规则求值使用同一编译计划和解释器；未支持的规则、缺少必需事实、循环/深度/体积超限必须在启用前或相应会话中显式失败，不得跳过它们继续命中其他出口，也不得悄悄改走 `DIRECT`。
 
@@ -150,7 +151,9 @@ Yone 接受 Clash/mihomo 风格配置作为长期迁移入口，但把兼容分�
 | `load-balance`、`relay` | 明确分布策略与每会话一致性；`relay` 通过受支持的代理链逐跳连接，任一跳失败都显式返回 | G2 |
 | 组通用特性 | 引入 `proxy-providers`、`include-all`/`exclude`/`filter`/`exclude-type`、隐藏/图标等展示元数据、默认选中、组递归/环拒绝、可以声明自身出口的健康检查 | G2，随 Provider/规则进度；展示字段单独归类为不改变路由 |
 
-只有配置为自动选择或故障转移的组才可以按规则选择下一个成员；`select` 组中已选节点不可用时，Yone 不得悄悄切换节点或回退 `DIRECT`。组状态属于当前配置代次；修改不得影响固定到旧代次的会话。暂停或停止会回收探测任务与连接。
+只有配置为自动选择或故障转移的组才可按其规则选择下一成员；`select` 组中所选节点不可用时，Yone 绝不静默切换节点或回退 `DIRECT`。组状态属于当前配置代次；修改绝不影响固定到旧代次的会话。暂停或停止会回收探测任务与连接。
+
+**当前边界（2026-12-23）：** 上表是目标范围。v0.2.0 只对含一个直接声明的可执行命名成员的有界 full-v2 `select` 配置执行手动选择。不交付自动健康探测、`url-test`、`fallback`、`load-balance`、`relay`、嵌套选择或运行时 provider 支持的组。手动选择不推进配置代次，绝不影响已固定的会话。
 
 ### 6.4 DNS
 

@@ -8,9 +8,9 @@
 
 ## 当前处置（2026-12-23）
 
-- **决定：** 按规定接受显式启用的命名路由运行时行为，使用 HTTP CONNECT 或 SOCKS5 TCP CONNECT：不回退 DIRECT 或其他节点，严格有界协商，只有取得所需上游结果后才向客户端返回成功或 SOCKS 暂定成功，已校验普通 HTTP GET/HEAD 遵循 ADR-0022 仅回传规则，已建立隧道不受握手期限取消，并增加 `proxied`、`named_failed`、`handshake_bytes_up` 与 `handshake_bytes_down` 计数。
-- **证据与限制：** `crates/yone-runtime/tests/s5_named_timers.rs`、`crates/yone-runtime/tests/s5_manual_select_runtime.rs` 及随本记录的有名路由运行时测试以合成对端覆盖选择、失败、记账与计时器边界。更早追加的交付计数是历史草稿证据，不是新审计。
-- **后果：** 仅接受到上游代理的明文 TCP；不提供外层 TLS 机密性、UDP/QUIC、认证式代理发现、健康检查或自动回退。业务计数不含握手指节，失败为通用且不含秘密，异步记账不是认证或计费证明。任何受保护运行时提案仍由 ADR-0027 约束。下方原章节为历史提议文本。
+- **决定：** 按规范接受显式启用旧版 `named-tcp-v1` 路由的运行时行为：HTTP CONNECT 或 SOCKS5 TCP CONNECT，不回退 DIRECT 或其他节点；严格有界协商；仅在所需上游结果成功后报告成功；普通 HTTP GET/HEAD 按 ADR-0022 仅回传响应规则校验；已建立隧道不再受握手截止时间影响；新增 `proxied`、`named_failed`、`handshake_bytes_up`、`handshake_bytes_down` 计数。
+- **证据与限制：** `crates/yone-runtime/tests/s5_named_timers.rs` 与 `crates/yone-runtime/tests/s5_manual_select_runtime.rs` 中的本地回环记录，以及随工作区提供的命名路由运行时测试，以合成对端覆盖选择、失败、记账及定时器边界。这些是有界本地检查，不是新审计或汇总覆盖率声明。
+- **后果：** 旧版档案仅接受到上游代理的明文 TCP，该档案不提供外层 TLS 机密性。后来的显式 `full-v2` 运行时路径按 ADR-0027 使用 `yone-transport` 提供有界严格 TLS/协议支持，但不扩大 `s5-outbound`，也不建立生产安全保证。业务计数不含握手字节，失败信息通用且不含机密；异步记账不是认证或计费证明。下方原章节仍为历史提案文本。
 
 ## 背景
 

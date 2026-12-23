@@ -8,10 +8,10 @@ English | [简体中文](../../zh-CN/adr/0023-explicit-named-tcp-v1-outbound-can
 
 ## Current disposition (2026-12-23)
 
-- **Decision:** Accept the explicit `s5-outbound: named-tcp-v1` profile as a limited baseline capability. Without that exact opt-in, legacy declarations, diagnostics and routing remain unchanged. With it, bounded validation admits the specified HTTP CONNECT and SOCKS5 TCP named nodes, credentials and policy targets represented by the documented decision/plan contract.
-- **Evidence:** Core configuration/profile and decision tests, including `crates/yone-core/tests/s5_slices.rs`, plus the runtime loopback evidence referenced by ADR-0025, cover parsing, strict rejection, redaction and selected named routes. The acceptance rests on bounded local synthetic evidence, not external proxy interoperability or security certification.
-- **Consequences:** Named upstream routing is no longer merely a candidate when explicitly enabled, but this is a plaintext-TCP profile only. Outer TLS to the proxy, target TLS, UDP/QUIC, automatic groups, health checks, fallback to DIRECT and production-readiness guarantees are not accepted by this record. Real credentials traversing plain TCP are visible to an on-path observer; acceptance is not a recommendation to deploy them. ADR-0027 remains proposed for a protected runtime profile.
-- **Record history:** The original proposal sections below are retained as the design history and record the pre-acceptance state; this dated disposition supersedes their non-acceptance wording as status.
+- **Decision:** Accept the explicit `s5-outbound: named-tcp-v1` profile as a limited baseline capability. Without that exact opt-in, legacy declarations, diagnostics and routing remain unchanged. With it, bounded validation admits the specified plaintext HTTP CONNECT and SOCKS5 TCP named nodes, credentials and policy targets represented by the documented decision/plan contract.
+- **Evidence:** Core configuration/profile and decision tests, including `crates/yone-core/tests/s5_slices.rs`, plus runtime loopback evidence for synthetic HTTP/SOCKS5 peers cover parsing, strict rejection, redaction and selected named routes. This acceptance rests on bounded local synthetic evidence, not external proxy interoperability or security certification.
+- **Consequences:** The legacy `named-tcp-v1` profile is explicit, bounded and plaintext-TCP only; real credentials on plain TCP are visible to an on-path observer. The later opt-in `full-v2` runtime is a separate profile with its own bounded ADR-0027 protected paths; it does not silently upgrade, rewrite or broaden `s5-outbound`. Automatic groups, fallback to DIRECT and production-readiness guarantees are not accepted here. The original proposal below is historical design rationale.
+
 
 ## Context and constraints
 

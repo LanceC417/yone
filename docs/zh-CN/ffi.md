@@ -1,45 +1,70 @@
 [English](../en/ffi.md) | 简体中文
 
-# Yone C ABI v1
+# C ABI v1 与 JSON 请求信封
 
-头文件位于 `crates/yone-ffi/include/yone.h`。所有文本均采用 UTF-8，不含内嵌 NUL；跨 FFI 边界的 JSON 内存所有权明确。
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | 冻结的 ABI v1 入口及加性方法；版本 0.2.0、日期 2026-12-23 的包只有本地验证证据 |
+| 头文件 | `crates/yone-ffi/include/yone.h` 记录三个导出符号与调用方义务 |
+| 边界 | 进程内 C 上的 JSON，不是网络服务；调用方不得假定每项声明的能力都已接入编译后的运行时 |
 
-```c
-char *reply = yone_invoke_json("{\"method\":\"core.info\"}");
-puts(reply);
-yone_string_free(reply);
-```
+## 导出的 C 符号
 
-| 方法 | params | data |
-| --- | --- | --- |
-| `core.info` | 无或省略 | `name`、`version`、`abi_version`、`built_in_outbounds`、`capabilities` |
-| `core.capabilities` | 无或省略 | 加性候选能力发现；绝不改变冻结的 `core.info` |
-| `core.preview_config` | `{config: string, baseline?: string}` | 加性离线预览，返回草稿报告且不改变运行时状态；每个字符串上限为 1,048,576 字节（`CONFIG_TOO_LARGE`） |
-| `core.import_preview` | `{input: string, collect?: boolean}` | 加性离线导入检查，仅返回脱敏报告元数据；`collect` 默认 `false`，输入字符串上限为 4,194,304 字节（`INPUT_TOO_LARGE`） |
-| `runtime.create` | `{config: string}` | `{runtime: id, summary}`；解析失败不创建句柄 |
-| `runtime.explain` | `{runtime, host, port}` | 纯决策：`action`、`target`、`rule`、`rule_index`、`host`、`port` |
-| `runtime.reload` | `{runtime, config}` | 加性、仅运行中的原子替换，返回 `previous_generation` 与 `generation`；与句柄生命周期串行化，拒绝时脱敏 |
-| `runtime.start` | `{runtime}` | `state`、`mixed_address`、`stats`；重复启动幂等 |
-| `runtime.stop` | `{runtime}` | 取消并等待后返回最终状态；重复停止幂等 |
-| `runtime.status` | `{runtime}` | `state`、`mixed_address`、`stats` |
-| `runtime.destroy` | `{runtime}` | 让并发生命周期调用退役、停止并移除句柄；之后访问返回 `RUNTIME_NOT_FOUND` |
+| 符号 | 契约 |
+| --- | --- |
+| `uint32_t yone_abi_version(void)` | 返回 1。ABI 主版本保持冻结；`core.info` 保留历史版本值，`core.capabilities` 报告当前包版本。 |
+| `char *yone_invoke_json(const char *request)` | 接受一个 NUL 结尾 UTF-8 JSON 请求，返回由同一已链接库/构建分配、由调用方持有的 NUL 结尾 UTF-8 JSON 响应。 |
+| `void yone_string_free(char *value)` | 释放 `yone_invoke_json` 分配的响应；空指针是无操作。绝不能用它释放任意字符串或跨库字符串。 |
 
-返回值始终是 JSON 字符串：成功时 `ok=true` 并携带 `data`，失败时 `ok=false` 并携带 `error.code`/`error.message`；规则错误可附带 `rule_index`（从 1 起始）。`yone_string_free(NULL)` 为空操作。除 `core.info` 外，请显式传入 `params`；未知字段或错误类型会报错。请求上限为 2,097,152 UTF-8 字节（2 MiB），配置上限为 1,048,576 字节（1 MiB）。ABI 版本可通过 `yone_abi_version()` 读取。
+请求必须是非空、有效、NUL 结尾的 C 字符串，含终止 NUL 至多 2,097,152 字节。NULL 不解引用并返回 `INVALID_REQUEST` 错误信封；畸形 UTF-8、悬空指针、缺失终止符或写入输入对调用方均属无效。宿主必须在传入前预检大小，因为读取仅在终止符停止。返回的指针必须且只能用 `yone_string_free` 释放一次；释放后或交给其他分配器使用均无效。
 
-请求形状受到严格约束。请求必须是一个 JSON 对象，含字符串 `method`，并可含 `params`；尾随输入、信封重复键、缺失或类型错误的 `method` 以及未知信封字段都返回 `INVALID_REQUEST`。数组（包括按位置传参的形式）不是合法请求。对于 `core.info`，`params` 必须省略或为 `null`；每个 `runtime.*` 方法则必须提供 JSON 对象，且恰好包含该方法规定的命名字段。非对象 `params`、未知或缺失字段、错误类型（例如浮点 `port` 或 `runtime: "1"`）、`params` 对象内的重复键（包括用 JSON 转义拼写的键）都会返回 `INVALID_PARAMS`，`core.info` 则返回其固定参数错误。校验在分派前完成，因此被拒绝的 `runtime.create`、`runtime.start`、`runtime.stop` 或 `runtime.destroy` 不会分配运行时、启动监听器或改变生命周期状态。上述请求形状与参数错误使用固定消息，绝不回显被拒绝的输入；完整目录见[错误码](error-codes.md)。
+## 请求与响应信封
+
+请求是一个带 `"method"` 与可选 `"params"` 的 JSON 对象。重复键、尾随数据、畸形信封或顶层类型错误产生 `INVALID_REQUEST`；未知方法产生 `UNKNOWN_METHOD`。每个方法以 `INVALID_PARAMS` 和固定的脱敏消息拒绝未知字段及错误参数类型，不回显不可信输入。成功响应是 `{"ok":true,"data":...}`；失败是 `{"ok":false,"error":{"code":"...","message":"..."}}`，适用的配置/路由错误还可带数字 `rule_index`。错误码见[错误码](error-codes.md)。分派内部 panic 会被隔离并报告为 `INTERNAL_ERROR`，不得跨 C 边界展开。
+
+## 核心方法
+
+| 方法 | 参数与结果 |
+| --- | --- |
+| `core.info` | 仅允许省略或 null `params`，否则 `INVALID_PARAMS`。返回冻结名称 `yone`、历史 `version` `0.1.0`、`abi_version` 1、内置出站与原始基线能力：YAML 配置、mixed 入站、HTTP CONNECT/普通 HTTP GET/HEAD/SOCKS5 CONNECT 传输、六种旧版匹配器，以及 named-outbound 执行、UDP、核心 DNS 均为 false。 |
+| `core.capabilities` | 仅允许省略或 null `params`。返回名称 `yone`、当前包 `version`、ABI 版本及旧版 `named-tcp-v1` 事实：显式启用键 `s5-outbound: named-tcp-v1`、默认禁用，HTTP/SOCKS5 上游协议、扩展统计字段，以及 `candidate:true`、`accepted:false`。编译的旧版标记有意保留历史值，同时 ADR-0024 作为加性契约被接受。独立 `full_v2` 对象声明显式 `yone-profile: full-v2`：命名 HTTP/SOCKS5/Shadowsocks/Trojan/VLESS 出站、经本 API 手动选组、原子重载、mixed 入站，且 `dns_enabled`、`automatic_group_selection`、`udp`、`tun` 均为 false。这是功能声明，不是生产保证，也不表示库内每项功能都会被执行。 |
+| `core.preview_config` | 固定对象 `{"config":STRING}`，可选 `"baseline":STRING`。每个字符串至多 1,048,576 UTF-8 字节，否则 `CONFIG_TOO_LARGE`。调用 `preview_config_bytes` 生成离线候选报告；不创建运行时、不修改配置、不使用网络或读取文件。 |
+| `core.import_preview` | 固定对象 `{"input":STRING}`，可选布尔 `"collect"` 默认 false。输入至多 4,194,304 UTF-8 字节，否则 `INPUT_TOO_LARGE`。默认严格；collect 保留有效节点与拒绝元数据。返回脱敏字段 `format`、`base64_layers`、`inner_format`、`nodes`（`name`、`server`、`port`、`protocol`）及 `rejected`（`index`、`code`、`message`）。原始输入、凭据与未报告字段绝不进入该结果。除方法上限外还受整体请求信封上限约束。 |
+
+`core.info.version` 为 ABI 消费者有意冻结，不跟随 workspace 包版本。当前包身份应使用 `core.capabilities.version`，实际接入能力应查能力列表。两者都不能替代阅读已记录的局限。
+
+## 运行时方法族
+
+| 方法 | 参数与结果 |
+| --- | --- |
+| `runtime.create` | `{"config":STRING}`，至多 1 MiB，否则 `CONFIG_TOO_LARGE`。解析配置并返回 `runtime` ID 与 `summary`。只有显式 `yone-profile: full-v2` 选择完整引擎；其他受支持配置用旧版引擎。失败不创建句柄。 |
+| `runtime.start` | `{"runtime":ID}`。启动所选引擎并返回状态；已在运行是幂等成功。绑定/启动失败为脱敏错误。 |
+| `runtime.stop` | `{"runtime":ID}`。停止受跟踪工作并返回最终状态；停止已停止运行时是幂等成功。 |
+| `runtime.status` | `{"runtime":ID}`。返回当前旧版或 full-v2 状态与统计。正在关闭的句柄可报告 stopping，直至受跟踪工作退出。 |
+| `runtime.reload` | `{"runtime":ID,"config":STRING}`，至多 1 MiB。校验并原子发布运行中运行时的替换快照，返回 `previous_generation` 与 `generation`。无效、不支持、不可变字段或非运行情况都保留先前快照。绑定地址、端口与日志级别不可变。 |
+| `runtime.explain` | `{"runtime":ID,"host":STRING,"port":PORT}`。离线旧版决策解释，不解析、不拨号。**已知缺口：**在门面暴露其 plan-aware 解释器前，full-v2 目前返回 `UNSUPPORTED_PROFILE_FEATURE`。 |
+| `runtime.groups` | `{"runtime":ID}`。full-v2 返回按组键控的 `selections` 与配置 `generation`。旧版返回 `UNSUPPORTED_PROFILE_FEATURE`。读取不做健康检查。 |
+| `runtime.select_group` | `{"runtime":ID,"group":STRING,"member":STRING}`。full-v2 为已配置 `select` 组手动选择一个直接声明的可执行命名节点。嵌套组、其他类型、未知成员及不支持协议返回类型化错误，如 `GROUP_NOT_FOUND`、`GROUP_KIND_UNSUPPORTED`、`UNKNOWN_GROUP_MEMBER` 或 `GROUP_NESTING_UNSUPPORTED`。成功返回 `group`、`previous`、`selected` 与 `generation`。选择不递增配置 generation；既有会话固定于其准入时选择，后续准入使用新选择。不隐含自动健康检查、均衡、故障转移或回退。 |
+| `runtime.destroy` | `{"runtime":ID}`。注销句柄，必要时停止运行时并等待关闭，返回 `runtime`、`destroyed:true` 与 `final_status`。之后对该 ID 的操作返回 `RUNTIME_NOT_FOUND`；调用方仍不得把陈旧指针或 ID 当作认证。 |
+
+同一句柄的生命周期、重载、组读取与手动选择由内部门串行；销毁一旦先获准，排队操作便不能重启或使用已注销句柄。不同句柄的操作相互独立。失败的重载或选择不回滚已有效快照。选择可在监听器状态之外独立执行；它改变路由选择，不改变监听器或配置 generation。
+
+## 状态与统计
+
+旧版与完整状态都提供 `state`、`mixed_address`（仅接受连接时存在）与 `stats`。完整状态另有 `generation`。基础统计始终包含 `accepted`、`active`、`direct`、`rejected`、`unsupported`、`failed`、`cancelled`、`bytes_up` 与 `bytes_down`。加性计数器 `proxied`、`named_failed`、`handshake_bytes_up`、`handshake_bytes_down` 为零时省略。`failed` 包含子集 `named_failed`；不得把它再加作另一个终态。完成会话守恒为 `accepted = active + direct + proxied + rejected + unsupported + failed + cancelled`。握手计数器是线路诊断，不是隧道载荷。完整统计还含 `reject_drop` 以及 `by_node`、`by_protocol`、`by_group` 细分映射，字段为 `sessions`、`succeeded`、`failed`、`unsupported`、`cancelled`、`bytes_up`、`bytes_down`。计数器是内存诊断，不是计费或证明。
 
 ## 请求上限与 C 字符串生命周期
 
-`core.preview_config` 与 `core.import_preview` 属于加性离线检查方法。名称与类型错误沿用上文的严格参数规则。预览将候选与可选基线对照并返回不具约束力的草稿报告；它不接受配置，也不证明运行时等价。导入检查只返回脱敏投影（`format`、`base64_layers`、`inner_format`、含 `name`/`server`/`port`/`protocol` 的 `nodes`，以及含 `index`/`code`/`message` 的 `rejected` 条目），绝不返回原始输入或配置内容。`collect: false` 时遇到拒绝条目即报错；`collect: true` 时保留有效条目并将逐项错误记入 `rejected`（严格模式的拒绝列表始终为空）。两个方法都不读取文件、不抓取订阅、不拨号联网、不安装或应用数据、不触碰运行时注册表，也不改变引擎状态。计入 JSON 信封开销后，2 MiB 请求上限仍约束这两个方法，因此较大的导入名义上限可由 CLI 库路径使用，而不能由单个 FFI 请求达到；脱敏是响应契约，不是安全审计。
+`yone_invoke_json` 只接受在调用期间保持存活、可读且以 NUL 终止的 C 字符串的非空指针。此 ABI 没有调用方提供的缓冲区长度。空请求指针会作为 `INVALID_REQUEST` 拒绝且不解引用；非法、悬空或未终止的非空指针违反契约并产生未定义行为。宿主必须在调用前于自有的可信缓冲区内读取并限制输入。
 
-2 MiB 请求上限是分派前的检查，并不限制读取 C 字符串。除 NULL 指针（不解引用并返回 `INVALID_REQUEST`）外，`yone_invoke_json` 会先读取调用方 NUL 终止输入直到终止符，并验证其为 UTF-8；只有完成这些读取与校验后，才会在解析 JSON 前以 `REQUEST_TOO_LARGE` 拒绝输入字节数（不含终止符）超过 2,097,152 的请求。因此，即使输入超限，指针也必须指向可读、合法 NUL 终止且在整次调用期间保持存活且不被修改的缓冲区。终止符缺失、指针无效或悬空，或并发释放，都可能在返回任何错误前导致未定义行为；C ABI 不会限制寻找终止符时读取多远。宿主适配器必须在复制、分配或构造 C 字符串之前，按编码后的 UTF-8 字节长度预检并拒绝超限请求，预留空间至多 2 MiB 加终止 NUL。未预检而直接转发时，合法且已终止的 UTF-8 输入仍会得到 `REQUEST_TOO_LARGE`，但只能在完整读取输入之后。相同的指针存活期与所有权规则见头文件和 Rust [`# Safety` 契约](../../crates/yone-ffi/src/lib.rs)。
+对合法非空请求，库读取至终止 NUL，校验 UTF-8，并在 JSON 解析前把超过 2,097,152 字节 UTF-8 载荷（不含 NUL）的请求拒绝为 `REQUEST_TOO_LARGE`。读取至 NUL 的过程不受此上限约束；宿主预检才是安全边界。方法级输入上限另行叠加：运行时配置文本与每个 `core.preview_config` 字符串最多 1,048,576 字节，而 `core.import_preview` 最多接受 4,194,304 字节输入，但仍受整个信封上限约束。
 
-`stats` 是数值快照，包含 `accepted`、`active`、`direct`、`rejected`、`unsupported`、`failed`、`cancelled`、`bytes_up` 与 `bytes_down`。ABI v1 导出符号及成功/错误信封未变，但 `cancelled` 是附加 JSON 字段：严格 schema 消费方必须接受它。强制停止未完成的已接纳会话会使 `cancelled` 增加一次，并在配置观测时发出 `session_finished` 事件，其 `outcome` 为 `cancelled`、字节计数为零；部分中继字节不计入。该快照来自 relaxed 原子计数，不是跨计数器的单一事务不变量。
+非空响应指针是为返回字符串分配的库自有内存。按需复制或消费后，须调用同一产生该响应的已链接库/构建所提供的 `yone_string_free` 对该指针恰好释放一次。不得经其他分配器、另一库实例或以不匹配的释放操作释放它。`yone_string_free(NULL)` 是无操作。分派内部受控的 panic 返回 `INTERNAL_ERROR` 响应；不得有任何展开跨越 C 边界。
 
-## 宿主适配器职责
+## 相关契约
 
-C ABI 是本仓库内的契约。适配器实现位于宿主侧；外部鸿蒙宿主集成所用的临时 C++ NAPI 适配器不在本仓库内交付。
-
-宿主应用不直接解析 C 指针。适配层调用 C ABI，并以宿主运行时的原生形式暴露结果。例如，该临时宿主侧 C++ NAPI 适配器导出 `abiVersion(): number` 与 `invokeJson(request: string): Promise<string>`，在 NAPI 工作线程上执行每个请求，并在释放 Rust 响应后兑现 Promise。应用侧代码（例如 ArkTS）校验 envelope，并将错误映射为领域错误。该适配层不缓存配置、不记录请求内容，也不做隐式重试。
-
-并发说明：Rust 注册表使用互斥锁保护句柄查找/移除；每个句柄拥有跨 `start`、`stop` 与 `destroy` 异步等待持有的 Tokio 生命周期互斥锁，并有由 `destroy` 置为退役的可用标志。已排队或从退役句柄克隆出的 start/stop 调用返回 `RUNTIME_NOT_FOUND`；正在进行的 start 持有闸门，因此 destroy 等待它结束后再停止引擎。在退役前已获准的 explain/status 可与 destroy 重叠；退役后到达的调用返回 `RUNTIME_NOT_FOUND`。`stop`/`destroy` 会等待任务结束，不应从内核 I/O 线程自身调用。不同平台和硬件档位上仍需对线程与内存资源进行压力观察。嵌套宿主调用会被围栏拦截：从另一个 Tokio 执行器上下文调用导出的 `start`、`stop` 或 `destroy` 时，内嵌宿主运行时会在操作执行前 panic，外层 C 围栏返回通用 `INTERNAL_ERROR`，无需测试专用路径。start 与 stop 状态保持不变且可重试。destroy 在等待停止期间保留已移除的句柄；若停止展开，则恢复句柄与可用标志，因此 status 仍能找到它，同步宿主工作线程也可重试。原 20 项真实 C ABI 契约套件覆盖这三类调用并连续重复 30 轮通过。另有三项真实 C ABI 并发用例检查不同句柄隔离、混合/畸形注册表流量及并发 status/explain/重复 stop；它们本身不建立完整同句柄竞态矩阵。新增一项真实 C ABI 回归用线程屏障同步同一句柄的 `start` 与 `destroy`：记录的探针运行中，旧实现在 2,000 轮里有 25 轮于 destroy 返回后仍留有可达监听器；按句柄串行化/退役修复在本机连续 50 次、每次 2,000 轮通过。这是回归检查，不是穷尽公平性或停止延迟证明。另一项集成用例审计随机响应脱敏。该 crate 现有 33 项测试：5 项单元测试与 28 项真实 C ABI 集成测试（21 项契约，其中包含严格对象形状回归、3 项其他并发/生命周期用例、1 项同句柄 start/destroy 竞态回归、1 项随机响应脱敏和 2 项随机请求错误脱敏；ADR-0013）。独立 C11 宿主夹具（`crates/yone-ffi/tests/c_host/strict_contract.c`，在 macOS 上由 `run.sh` 链接真实静态库与公共头文件运行）不依赖 Cargo 的 Rust 测试框架校验严格对象契约与生命周期；其 115 项检查不计入这 33 项 crate 测试。有界同句柄竞态证据记录于 ADR-0011。应从同步宿主工作线程而非 Tokio 运行时调用阻塞生命周期方法。Tokio 可能向 stderr 打印诊断；原始 panic/stderr 负载、OS 中止与崩溃转储不在响应脱敏覆盖范围内。
+- [CLI 与本地控制 API](cli.md)
+- [架构与已记录边界](architecture.md)
+- [兼容性概览](compatibility.md)
+- [导入边界](import.md)
+- [发布政策](../../.github/RELEASING.md)

@@ -8,9 +8,11 @@
 
 ## 当前处置（2026-12-23）
 
-- **决定：** 接受已实现有界面的进程内原子快照替换。`Engine::reload_config` 与 generation 访问暴露含上一代和新 generation 的回执；初始运行引擎从 generation 1 开始。CLI `serve` 模式以显式启用的回环 HTTP/1.1 操作者控制面提供状态、解释与重载路由。加性 `runtime.reload` JSON 方法扩展现有 FFI 生命周期并返回 generation 转换。下方较早的“实施状态”描述此前仅 Rust 候选，其当前范围由本处置取代。
-- **行为：** 候选在提交前完成解析与校验；仅运行中的引擎可重载。失败或不可变修改（包括监听地址、端口或日志级别）保留此前有效快照与 generation。提交原子递增 generation 一次；耗尽后不回绕。既有已接受会话保留其选定快照；之后的适用新连接使用新快照。错误经过脱敏。CLI 控制接口必须同时提供两项控制选项、绑定回环并用命名环境变量给出非空 bearer 令牌；FFI 方法与句柄生命周期串行化，并非在每个终态都可用。
-- **后果与限制：** 这是显式操作者/API 驱动的替换，不是文件监视、SIGHUP 处理、轮询、监听重绑、自动重试、会话迁移、组切换或配置持久化。CLI 控制是本地操作者界面，不是敌意本地进程安全边界或远程管理服务。底层明文命名档案仍为明文；接受重载不新增 TLS 或生产 SLO。下方原提案与较早候选章节保留为历史。
+- **决定：** 接受 `RuntimeEngine` 暴露的两个运行时后端的有限进程内原子快照替换：旧版 `Engine` 与显式 `full-v2` `FullEngine`。`Engine::reload_config`（含旧版 `s5-outbound` 扩展）和 `FullEngine::reload_config` 在原子发布前校验完整候选，并返回 `previous_generation`/`generation`。初始已发布配置为 generation 1；成功重载只递增一次且不回绕。
+- **CLI 与 FFI：** `yone` CLI 的 `serve` 模式提供显式启用的回环 HTTP/1.1 本地操作接口，含 `GET /v1/status`、`POST /v1/reload`、`GET /v1/explain`、`GET /v1/groups`、`POST /v1/select`。加性 JSON 方法 `runtime.reload`、`runtime.groups`、`runtime.select_group` 扩展现有 FFI 句柄生命周期，并与其串行化。旧版句柄保持冻结行为，对 full-v2 组操作显式拒绝。离线检查（`core.preview_config`/`core.import_preview` 及 CLI 诊断）仍依 ADR-0031 独立存在，绝不应用快照。
+- **行为：** 只有运行中的引擎可重载。解析/校验失败、无效 full-v2 运行时特性或不可变字段（监听地址、端口或日志级别）变化时，保留先前良好快照和 generation。已接受会话固定使用其选定快照，后续连接使用新发布快照。错误经过净化。`full-v2` 手动选择指定 `select` 组中单一直属可执行节点；选择不递增配置 generation、不创建新快照，仅在有效重载移除该选择时裁剪。本地控制接口要求同时给出两个控制选项、回环绑定及从指定环境变量读取的非空 bearer 令牌。
+- **已知接口缺口：** 本版本中 `RuntimeEngine::explain` 对 `full-v2` 句柄仍返回 `UNSUPPORTED_PROFILE_FEATURE` 并提示 plan-aware explain 尚待门面接线，尽管内部 `FullEngine::explain` 已存在。因此 CLI 离线 `explain`、`GET /v1/explain` 与 FFI `runtime.explain` 当前仍只提供旧版解释结果，没有通过这些入口暴露可用的 `full-v2` 解释。该缺口不改变上述已接受的原子重载或手动选择能力。
+- **后果与限制：** 这是显式运维/API 驱动的替换，不是文件监视、SIGHUP 处理、轮询、监听重绑、自动重试、会话迁移、持久化、自动健康探测、故障转移、负载均衡、中继链或远程管理。`full-v2` 运行时校验还拒绝已启用运行时 DNS、非空 rule/proxy provider 及 TUN/额外监听器。CLI 控制是本地操作接口，不是抵御恶意本地进程的安全边界；`full-v2` 组仅支持含直属可执行成员的 `select`。旧版明文档案仍是明文；受保护 `full-v2` 路径仅增加有界 ADR-0027 传输支持，不是生产 SLO 或审计。下方原章节保留为历史。
 
 ## 背景与当前事实
 

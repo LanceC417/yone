@@ -2,75 +2,75 @@ English | [简体中文](README.zh-CN.md)
 
 # Yone
 
-Yone is an independently developed Rust-native network proxy kernel. The project has a long-term goal of supporting mainstream platforms and diverse device classes through a shared, testable core. It is not "mihomo in Rust": it studies public specifications, observable behavior, and test vectors of the wider ecosystem while retaining an independent implementation and product direction.
+Yone is an independently developed Rust-native network proxy kernel. It aims to support mainstream platforms and diverse device classes through a shared, testable core. It is not a Rust port of mihomo: public specifications, observable behavior, and ecosystem test vectors inform an independent implementation.
 
-This repository contains the workspace crates, the C ABI header, demonstration configuration, verification scripts, and bilingual technical documentation. It does not ship a client GUI, operating-system network service, or proprietary device adapter.
+The workspace contains eight crates, the C ABI v1 header, the local `yone` CLI, demonstration configuration, verification scripts, and bilingual documentation. It does not contain a GUI, operating-system VPN/TUN service, mobile adapter, or production deployment package.
 
 ## Current status
 
-Yone is early-stage software. The only tagged release is the limited loopback baseline `v0.1.0` (2026-12-23). Development after that tag is **unreleased** and is not a `v0.2.0` release, dated commitment, or promise of feature scope. The dated records in [the ADR index](docs/en/adr/index.md) distinguish decisions accepted with explicit limits from proposals that remain Proposed.
+The latest release recorded by this documentation baseline is **v0.2.0 (2026-12-23)**, validated locally in the private repository. It is not an open-source announcement or proof of remote interoperability. The historical annotated tag `v0.1.0` remains immutable; its limited baseline is preserved below. See the [changelog](CHANGELOG.md) and [release policy](.github/RELEASING.md).
 
-No independent security audit, external compliance certification, production-readiness assurance, or remote-interoperability guarantee is claimed. See [SECURITY.md](SECURITY.md) for the current reporting and support boundary.
+Yone remains early-stage software. No independent security audit, external compliance certification, production-readiness assurance, real-remote interoperability result, or mobile/OHOS device validation is claimed. The test foundation is incomplete. See [SECURITY.md](SECURITY.md) for reporting and support boundaries and the [ADR index](docs/en/adr/index.md) for dated decisions, including rejected proposals.
 
-## Released v0.1.0 baseline
+## What v0.2.0 provides
 
-The annotated tag `v0.1.0` identifies a limited functional loopback kernel. Its tag contents are frozen; governance files, license texts, CI, and release checks added later do not retroactively change that tag.
+- **Two explicit runtime profiles.** The default legacy profile retains the v0.1 loopback engine and the opt-in plaintext `named-tcp-v1` HTTP CONNECT/SOCKS5 upstream support with paired `manual-select-v1`. Only an explicit `yone-profile: full-v2` configuration selects `FullEngine` through `RuntimeEngine`, the CLI, and FFI `runtime.create`. Legacy and full-v2 configurations are not silently rewritten into each other.
+- **Bounded full-v2 runtime.** The inbound is one loopback mixed listener with no LAN access: HTTP CONNECT, plain HTTP GET/HEAD, and SOCKS5 no-authentication CONNECT over TCP. Actions include DIRECT, REJECT, REJECT-DROP, and explicit manual selection. No unsupported action or node falls back to DIRECT. UDP, TUN, automatic group selection, and other inbound listeners are not provided.
+- **Named upstreams.** HTTP CONNECT supports optional Basic credentials and optional TLS; SOCKS5 supports no-authentication or RFC 1929 credentials and optional TLS; Shadowsocks uses SIP004 AEAD with `aes-128-gcm`, `aes-256-gcm`, or `chacha20-ietf-poly1305`; Trojan uses TCP with mandatory TLS; VLESS is v0 with no flow, raw TCP or TLS, and an optional WebSocket path. Outbound TLS uses strict certificate-chain and hostname verification with no skip-verification switch. Per-node custom-CA versus system-CA configuration is not provided. TLS terminates at the named upstream; this is not target TLS interception or a production security guarantee.
+- **Rules and support limits.** The pure `full-v2` core models documented rule conditions, action types, and group/protocol declarations. Only the bounded subset wired into `FullEngine` is executable. Facts unavailable at runtime, such as resolved DNS addresses, user/UID, and process facts, fail closed if evaluation reaches them. VMess is a configuration model only; WireGuard, Hysteria2, TUIC, and AnyTLS are unsupported. Automatic url-test, fallback, load-balance, relay, nested group execution, and multi-hop are not available.
+- **Local lifecycle and diagnostics.** The `yone` binary provides version, help, config check, preview, redacted import inspection, foreground `serve`, and loopback control routes for status, reload, explain, groups, and manual selection. Both backends publish immutable in-process snapshots, pin accepted connections to their selected snapshot, and advance the configuration generation on successful reload. Listener address, port, and log level remain immutable; there is no file watcher, SIGHUP reload, rebind, session migration, persistence, or remote management.
+- **Offline inspection.** `yone preview`, `yone import`, FFI `core.preview_config`, and `core.import_preview` inspect already-supplied bounded input without creating a runtime, fetching a subscription, writing files, installing, or applying anything. Import inspection is redacted metadata, not execution or a protocol-support promise.
+- **Governance and release engineering.** Full MIT and Apache-2.0 texts, security and contribution policies, bilingual changelogs, pinned read-only CI, manual artifact-only release draft workflow, and an offline version/changelog checker with self-tests. These gates do not publish the repository or create a release on their own.
 
-- Strict parsing of the configuration subset `mode` (`rule`/`direct`), `mixed-port`, loopback `bind-address`, `log-level`, and `rules`; `proxies` and `proxy-groups` are declaration-only diagnostics.
-- Rules `DOMAIN`, `DOMAIN-SUFFIX`, `DOMAIN-KEYWORD`, `IP-CIDR`, and `IP-CIDR6`; IP rules require `no-resolve` and literals only. A `rule` list must end in terminal `MATCH`; missing or early `MATCH` and implicit `DIRECT` fallback are rejected.
-- Executable outbounds `DIRECT` and `REJECT` only. Selecting a declared proxy is reported as unsupported and rejected, never rerouted to `DIRECT`.
-- A loopback mixed listener for HTTP `CONNECT`, plain HTTP `GET`/`HEAD`, and SOCKS5 no-authentication `CONNECT`, with visible connection and byte counters.
-- The `yone-core`, `yone-runtime`, `yone-ffi`, and development-only `yone-testkit` crates, including the C ABI v1 boundary documented in [`yone.h`](crates/yone-ffi/include/yone.h).
+## Recorded v0.2.0 limitations
 
-## Unreleased development on this branch
+- **yone-dns remains standalone.** The crate supplies a bounded DNS wire codec, cache/stub resolution, fake-IP allocation, and built-in UDP/TCP/DoT/DoH client transports with strict TLS for DoT/DoH. It is not wired into `RuntimeEngine`. A full-v2 config with `dns.enable: true` is rejected; there is no runtime DNS policy execution, system resolver interception, DNS-leak-proof claim, DNSSEC, or DoQ.
+- **yone-import is offline only.** It parses already-fetched Clash proxy YAML, single share links or URI lists, Base64/Base64url wrappers, and SIP008 JSON into typed models, rejecting unsafe TLS options and optionally collecting item errors. Support for parsing a scheme is not support for executing it. It never fetches, saves, installs, applies, or publicly renders credentials; there is no subscription auto-update or QR camera/generation path.
+- **Protected upstream evidence is bounded.** The full-v2 runtime integrates yone-transport upstream paths and has local synthetic loopback runtime checks for plaintext HTTP/SOCKS5 upstreams. Encrypted protocols have independent client-library synthetic TLS/protocol tests, not runtime encrypted-upstream loopback or real remote interoperability evidence. No mobile/OHOS device validation is claimed.
+- **Known interface gap.** In this build `RuntimeEngine::explain` still returns `UNSUPPORTED_PROFILE_FEATURE` for a full-v2 handle. Consequently CLI offline `explain`, control `GET /v1/explain`, and FFI `runtime.explain` expose only legacy explanations; the internal plan-aware full-v2 explainer is not reachable through those public entries. This does not remove the accepted reload, status, or manual-selection operations.
+- **Other non-goals.** No GUI, system proxy takeover, TUN/VPN service, UDP/QUIC relay, TLS server inbound, VMess execution, REALITY, VLESS encryption/flow, gRPC/H2, multiplexing, automatic health probing/failover/load balancing, provider downloads, rule/proxy providers at runtime, SIGHUP/watcher, authentication control plane, remote management, or multi-hop routing. The runtime never implies production hardening, audits, or certification.
 
-The following work is present in the workspace after the released tag. It is bounded, opt-in where applicable, and does not turn v0.1.0 or the project into a production-ready proxy.
+## Historical released v0.1.0 baseline
 
-- **Limited plaintext named outbounds:** the exact opt-in `s5-outbound: named-tcp-v1` profile supports strictly validated plaintext HTTP `CONNECT` and SOCKS5 TCP upstream proxies, with explicit failure instead of fallback. The paired exact `s5-select: manual-select-v1` profile deterministically selects one validated named endpoint; it adds no automatic health probing, load balancing, retry, or failover. Loopback tests use synthetic credentials and locally authored peers, not real remote interoperability evidence.
-- **Runtime accounting and reload:** additive capability/stats fields and non-blocking observation-worker teardown accompany the narrow named-outbound profile; their exact limits are recorded in the [FFI contract](docs/en/ffi.md). Explicit in-process `Engine::reload_config` atomically publishes a validated immutable routing snapshot while pinning existing connections and letting stop/destroy win. Bind address, port, and log level remain immutable; there is no file watcher, SIGHUP reload, session migration, persistence, or remote control.
-- **Standalone libraries:** `yone-dns` is a bounded standalone DNS wire codec, cache/stub resolver, and built-in UDP/TCP/DoT/DoH client (strict TLS certificate checking on DoT/DoH), hosts/fallback policies and fake-IP allocation. `yone-import` is a pure offline bounded parser for already-fetched Clash proxy YAML, share-link URI lists and single links, Base64 wrappers and SIP008 JSON; it yields typed models and can report rejected entries, but never executes a node. `yone-transport` is a standalone strict-TLS, RFC6455 WebSocket/WSS, Shadowsocks SIP004 AEAD, Trojan and VLESS v0 TCP client-primitives library. These crates have local synthetic tests only. They are not wired into the runtime or system DNS, do not encrypt runtime upstreams, and establish no real remote interoperability; ADR-0027 remains Proposed.
-- **Offline diagnostics and CLI:** the `yone` binary provides version, offline config check/explain, bounded offline draft preview, redacted import inspection, and local loopback `serve` with optional token-protected control routes. `yone preview` and `yone import` never fetch, save, activate, install, or apply a configuration. The [CLI reference](docs/en/cli.md) records bounds, output, and exit behavior.
-- **Additive inspection over FFI:** `core.preview_config` and `core.import_preview` expose offline preview and redacted import metadata without runtime handles, registry changes, network access, or filesystem writes. The request envelope still bounds inputs; responses never contain raw configuration, secrets, or subscription payloads. Redaction is a documented response contract, not an audit or certification.
-- **Governance and release engineering:** complete license texts, a security policy, bilingual contribution and changelog policies, pinned read-only CI verification, a manual artifact-only release workflow, and an offline release/version consistency checker. These gates do not publish the private repository or approve a release on their own.
-
-## Not implemented or not claimed
-
-No shipped GUI, system VPN/TUN service, or host adapter is present in this workspace. Runtime support for production remote proxy protocols and authentication, an encrypted runtime transport path, UDP relay, runtime-policy DNS resolution, system DNS interception, DNSSEC or DoQ, GEOIP, `RULE-SET`, subscription fetching/auto-update, QR scanning/import, and remote management are not accepted as available features. Offline typed-model parsing and standalone client primitives do not make a node executable or a runtime feature, and Proposed ADR-0027 stays Proposed. An opt-in pure `full-v2` core module provides policy models, validation and local tests only; runtime, CLI and FFI neither expose nor execute it. The default engine remains the legacy baseline plus the bounded unreleased additions described above. The test foundation and quality gates remain incomplete; passing bounded synthetic tests is not evidence of broad interoperability, security certification, or production readiness.
+The annotated tag `v0.1.0` identifies a limited functional loopback kernel frozen at that tag. Later governance files, license texts, CI, and release checks do not retroactively change it. Its workspace contained four crates: `yone-core`, `yone-runtime`, `yone-ffi`, and development-only `yone-testkit`. It offered strict parsing of a limited rule/direct subset; DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, and literal IP-CIDR/IP-CIDR6 rules with explicit no-resolve; terminal MATCH; loopback mixed HTTP/SOCKS5 with DIRECT/REJECT only; and C ABI v1. No CLI, named proxy execution, remote protocols, UDP, DNS policy, hot reload, or control API was released in that tag. See the dated [changelog](CHANGELOG.md) for the precise historical record.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `crates/` | Eight workspace crates: core, runtime, FFI, testkit, CLI, DNS, import, and transport libraries. |
-| [`configs/demo.yaml`](configs/demo.yaml) | Synthetic v0.1 loopback demonstration configuration; no real nodes or credentials. |
-| `scripts/` | Formatting, documentation, release policy, and bounded local verification tools. |
-| `.github/` | Pinned read-only CI and manual artifact-only release draft workflows, plus [release policy](.github/RELEASING.md). |
+| `crates/` | Eight workspace crates: core, runtime, FFI, testkit, CLI, DNS, import, and transport. |
+| [`configs/demo.yaml`](configs/demo.yaml) | Synthetic legacy loopback demonstration configuration; no real nodes or credentials. |
+| `scripts/` | Formatting, documentation, toolchain, release policy, and local verification tools. |
+| `.github/` | Pinned read-only CI, manual artifact-only release draft workflow, and [release policy](.github/RELEASING.md). |
 | `docs/en/` | Authoritative English technical documentation. |
-| `docs/zh-CN/` | Complete official Simplified Chinese translations. |
-| [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE) | Full license texts for the workspace's `MIT OR Apache-2.0` declaration. |
+| `docs/zh-CN/` | Official Simplified Chinese translations. |
+| [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE) | Full license texts for the workspace `MIT OR Apache-2.0` declaration. |
 
 ## Build and verification
 
-Run commands from the repository root. Building and testing currently require Cargo and Rust 1.88 or later (edition 2021), as declared by the workspace `Cargo.toml`. Use Python 3.9 or newer for the standard-library release checker; existing verification shell scripts may require a POSIX shell on Linux or macOS. Do not assume uninstalled optional tools are available.
+Run commands from the repository root. Building and testing requires Cargo and Rust 1.88 or later (edition 2021), as declared in `Cargo.toml`. The declared MSRV is Rust 1.88; however, exact-minimum execution remains unverified here: the available host toolchain is newer (rustc/cargo 1.95.0 as recorded at this delivery), and no accepted exact-1.88 execution record is bundled. Historical reports are not current aggregate coverage. Python 3.9 or newer is required for the standard-library release checker. Use only tools actually installed; optional linters are not assumed present.
 
 ```bash
-bash scripts/check.sh
+cargo fmt --all -- --check
+cargo test --workspace --locked
 bash scripts/check-docs.sh
-python3 scripts/check_release.py --tag v0.1.0
+python3 scripts/check_toolchain.py
+python3 scripts/check_release.py --tag v0.2.0
 python3 scripts/test_check_release.py
+bash scripts/check.sh
 ```
 
-`scripts/check.sh` covers rustfmt, the toolchain declaration, strict Clippy, and locked workspace tests. `scripts/check-docs.sh` covers bilingual structure, identifiers, links, paths, and balanced fences, not semantic or translation-quality proof. The release checker validates workspace version agreement, `Cargo.lock`, changelog structure, and the canonical tag format; its self-tests exercise negative cases too. CI runs these verification gates without publishing, tagging, or uploading release artifacts. See [the release policy](.github/RELEASING.md) for the manual owner-controlled steps.
+The direct commands separate formatting, tests, documentation checks, toolchain declaration validation, and release consistency. `bash scripts/check-docs.sh` validates bilingual structure, identifiers, links, repository paths, and fences, not semantic truth or translation quality. `scripts/check.sh` combines rustfmt, toolchain declaration, strict Clippy, and locked workspace tests; consult the script before substituting a shared `CARGO_TARGET_DIR`. The offline release checker validates workspace/crate versions, `Cargo.lock`, changelog structure and version agreement, canonical tags, and governance presence; it does not prove semantic compatibility or publish anything. CI runs verification gates with pinned actions and no publishing permission. Owner-controlled steps are in the [release policy](.github/RELEASING.md).
 
 ## Documentation
 
-- [Architecture baseline](docs/en/architecture.md), [compatibility baseline](docs/en/compatibility.md), and [testing standard](docs/en/testing.md) describe boundaries, planned support, and evidence requirements; plans are not delivered features.
+- [Architecture](docs/en/architecture.md), [compatibility](docs/en/compatibility.md), and [testing standard](docs/en/testing.md) distinguish implemented boundaries from target design and evidence requirements.
 - [CLI reference](docs/en/cli.md), [FFI contract](docs/en/ffi.md), and [import baseline](docs/en/import.md) describe interfaces and limits.
-- [ADR index](docs/en/adr/index.md) is the authoritative decision status list. [Roadmap](docs/en/roadmap.md) records staged goals and current evidence limits.
-- [Changelog](CHANGELOG.md) records released facts and unreleased work. [Contributing](CONTRIBUTING.md) explains changes, tests, and reporting.
+- [ADR index](docs/en/adr/index.md) is authoritative for decision status. [Roadmap](docs/en/roadmap.md) records delivered stages and remaining gaps.
+- [Changelog](CHANGELOG.md) records dated releases; [contributing](CONTRIBUTING.md) explains changes, tests, and reporting.
 
 ## License and independence
 
-The workspace manifest declares `MIT OR Apache-2.0`; the full texts are in [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE). Governance details are in [CONTRIBUTING.md](CONTRIBUTING.md). Unless explicitly stated otherwise, intentionally submitted contributions are offered under both licenses; only submit work you are entitled to license and record third-party notices. The project owner remains responsible for any trademark clearance before public distribution.
+The workspace manifest declares `MIT OR Apache-2.0`; full texts are in [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE). See [CONTRIBUTING.md](CONTRIBUTING.md) and [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md). Unless explicitly stated otherwise, intentionally submitted contributions are offered under both licenses; submit only work you may license and record third-party notices. Trademark clearance for public distribution remains an owner decision.
 
-Yone is independently implemented and contains no source code from mihomo or Clash. Studying public behavior, specifications, and test vectors does not grant rights to third-party trademarks or contradictory licenses. No target-market trademark search or formal legal certification is claimed here.
+Yone is independently implemented and contains no mihomo or Clash source code. Studying public behavior, specifications, and test vectors does not grant rights to third-party trademarks or conflicting licenses. No trademark search or formal legal certification is claimed.

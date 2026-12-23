@@ -1,77 +1,75 @@
 # 变更日志
 
-这里记录 Yone 的所有重要变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，发布版本遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
+本文件按 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 记录 Yone 的重要变更，发布版本遵循[语义化版本 2.0.0](https://semver.org/)。
 
-在本日志中，发布指带标签且写明日期的 workspace 版本，本身并不宣布公开分发。发布标签采用不带前导零和后缀的 `vMAJOR.MINOR.PATCH`，而标题与 `Cargo.toml` 使用不带 `v` 的 `MAJOR.MINOR.PATCH`。以 `- Unreleased` 结尾的标题只是规划草稿，不是已发布版本。版本规则、发布清单与发布边界见 [.github/RELEASING.md](.github/RELEASING.md)。
+带日期的发布表示在私有仓库中已验证并批准打标签的版本，它本身不是开源公告。标签使用无前导零、无后缀的 `vMAJOR.MINOR.PATCH`；标题与 `Cargo.toml` 使用 `MAJOR.MINOR.PATCH`。空的 `[Unreleased]` 用于尚未归入带日期发布的未来工作；带 `- Unreleased` 的标题只是规划草稿。版本递增规则与所有者人工发布清单见 [.github/RELEASING.md](.github/RELEASING.md)。
 
-Yone 仍处于早期阶段。条目只说明某版本实现了什么，不构成安全认证或生产就绪保证。
+Yone 仍是早期软件。条目只描述有界实现与证据，不是安全认证、生产就绪保证或真实远端互通声明。
 
 ## [Unreleased]
 
 ### Added
-
-<!-- 可向后兼容的新增内容准备公开时记录在这里。 -->
-- **未发布的运行时工作：** 显式启用的明文 `named-tcp-v1` HTTP CONNECT/SOCKS5 命名出站、配对的确定性 `manual-select-v1`（只选择一个已验证端点）、加性运行时统计及观测工作线程销毁。除非选择受支持的显式配置档，默认旧引擎不变；针对这些工作的已编译 FFI 发现标记仍为 `candidate: true, accepted: false`。回环测试使用合成凭据与本地自编对端；不是生产 TLS、自动健康检查/故障切换、运行时加密上游或真实远端互操作。
-- **未发布的重载与诊断：** 显式进程内原子 `Engine::reload_config`、加性 `runtime.reload`、带本地 `serve` 控制路由的 `yone` CLI，以及有界的 `yone preview`/`yone import` 和加性离线 FFI `core.preview_config`/`core.import_preview`。绑定地址、端口与日志级别保持不可变。输入有界，导入输出脱敏；不包含抓取、保存、安装、应用、文件监视/SIGHUP、会话迁移或远程管理。纯显式启用的 `full-v2` 核心模块不由 runtime、CLI 或 FFI 暴露或执行。
-- **未发布的库工作：** 独立的 `yone-dns`、`yone-import` 与 `yone-transport` crate 及本地合成测试。`yone-dns` 有 DNS 线格式/缓存/桩解析逻辑、fake-IP 分配与内置 UDP/TCP/DoT/DoH 传输（DoT/DoH 使用严格 TLS；未接入运行时，不使用系统 DNS，无 DNSSEC/DoQ）。`yone-import` 把已取得的 Clash 代理 YAML、分享 URI 列表/单链接、Base64 包装与 SIP008 解析为类型化模型，支持严格整份导入或收集被拒项；绝不拨号/执行、抓取/保存/应用，也没有二维码相机路径。`yone-transport` 包含独立的严格 TLS、WebSocket/WSS、Shadowsocks SIP004 AEAD、Trojan 与 VLESS v0 TCP 客户端原语；REALITY/Vision/VLESS 加密或流控、UDP、复用、VMess/mTLS 与服务端监听不在其中。它们都不构成运行时集成、生产加密上游或真实远端互操作证据。
-- **发布治理：** 完整的 [MIT](LICENSE-MIT) 与 [Apache-2.0](LICENSE-APACHE) 文本、[SECURITY.md](SECURITY.md)、双语贡献/发布政策、固定版本的只读 CI 与仅生成制品的人工发布工作流，以及带自测的离线发布一致性检查器。这些文件不改变标签 `v0.1.0`，也不宣布公开发布。
+<!-- 在此记录 backward-compatible additions here; leave empty until a dated release is ready. -->
 
 ### Changed
-<!-- 记录向后兼容的行为或文档变更。 -->
-
-- **未发布的文档：** ADR 记录与双语索引现区分有限的已接受界面与提议；README、CLI、FFI 与导入文档描述已实现限制，不把 Planned 或 Proposed 工作当作已交付的生产支持。
+<!-- 在此记录 backward-compatible changes here. -->
 
 ### Deprecated
-<!-- 记录仍可使用但计划移除的功能。 -->
+<!-- 在此记录 features still present but scheduled for removal here. -->
 
 ### Removed
-<!-- 记录移除内容及迁移指引。 -->
+<!-- 在此记录 removals here with migration guidance. -->
 
 ### Fixed
-<!-- 记录向后兼容的错误修复。 -->
+<!-- 在此记录 backward-compatible fixes here. -->
 
 ### Security
-<!-- 记录已修复漏洞或实质性的安全边界变化；不得声称已完成审计。 -->
+<!-- 在此记录 fixed vulnerabilities or material security-boundary changes here; never claim an audit. -->
 
-- 新增真实反映现状的报告与贡献政策，并记录输入边界与脱敏契约。不宣布已修复漏洞、安全审计、认证或生产就绪保证。
+## [0.2.0] - 2026-12-23
 
-## [0.2.0] - Unreleased
-
-> 这里只是规划结构：`0.2.0` 尚未发布、没有发布日期，也不承诺任何功能。`docs/` 中的候选或 Proposed 工作不是已接受的发布能力。只有所有者批准确切范围，且版本升级通过发布检查后，才把 `Unreleased` 换成实际日期。
+本带日期发布是私有仓库内完成本地验证的 v0.2.0 workspace 基线。它面向新工作取代 v0.1.0，但不修改历史 `v0.1.0` 标签。本版本不包含也不暗示独立安全审计、认证、移动端/OHOS 真机验证或生产保证。
 
 ### Added
-<!-- 在此记录计划新增内容；若尚未接受候选功能，应保持为空，不要声称已交付。 -->
+
+- **显式 full-v2 运行时：** `RuntimeEngine` 只对显式顶层 `yone-profile: full-v2` 配置选择新 `FullEngine`；默认旧版引擎与显式启用的旧版明文 `named-tcp-v1`/`manual-select-v1` 行为保留。full-v2 运行时提供仅回环 mixed 监听，经 TCP 只执行 HTTP CONNECT、普通 HTTP GET/HEAD 与 SOCKS5 无认证 CONNECT；支持 DIRECT、REJECT、REJECT-DROP 与显式手动选择，绝不静默回退 DIRECT。求值缺少的运行时事实会失败关闭。不增加 UDP、TUN、DNS 策略执行、自动组、嵌套组执行、多跳或生产安全保证。
+- **有界命名上游：** full-v2 运行时集成 yone-transport 路径，支持 HTTP CONNECT（可选 Basic 凭据与可选 TLS）、SOCKS5（无认证或 RFC 1929 凭据及可选 TLS）、Shadowsocks SIP004 AEAD（`aes-128-gcm`、`aes-256-gcm` 或 `chacha20-ietf-poly1305`，该档案不另加外层 TLS）、Trojan（强制 TLS 的 TCP）及无 flow 的 VLESS v0（裸 TCP 或 TLS，可选 WebSocket path）。TLS 严格校验证书链与主机名，无跳过校验选项，也不提供逐节点自定义 CA 与系统 CA 的区分。VMess 仅为配置模型并被拒绝执行；WireGuard、Hysteria2、TUIC、AnyTLS、REALITY、VLESS 加密及未支持传输均不实现。证据仅限于已编译集成和本地合成测试：运行时回环核对合成明文 HTTP/SOCKS5 上游；加密协议由独立客户端库合成 TLS/协议测试覆盖，不是运行时加密上游回环或真实远端互通证据。
+- **原子本地生命周期与手动选择：** 旧版引擎与 full-v2 运行时通过 `Engine::reload_config`/`FullEngine::reload_config` 及宿主门面支持进程内重载。成功重载返回 `previous_generation` 与 `generation`，发布经校验的不可变路由快照，并把已接受会话固定到其快照。监听地址、端口与日志级别不可变；无效候选被拒绝且不替换前一个良好快照。full-v2 支持确定性地手动选择 `select` 组内一个直接声明的可执行成员；选择不递增配置 generation。运行时记账包含加性命名路由计数、零值省略字段，以及 full-v2 按节点/协议/组的细分。不增加文件监视、SIGHUP、重绑、会话迁移、持久化、自动健康/故障转移/负载均衡或远程管理。
+- **本地 CLI：** `yone` 提供 `version`、帮助、`check`、按文档旧版范围工作的离线 `explain`、离线 `preview`、脱敏离线 `import`，以及前台 `serve` 和可选令牌保护的回环控制路由 `GET /v1/status`、`POST /v1/reload`、`GET /v1/explain`、`GET /v1/groups`、`POST /v1/select`。控制接口是本地操作面，不是远程管理或抵御恶意本地进程的安全边界。
+- **离线检查与导入模型：** 加性 FFI `core.preview_config` 与 `core.import_preview`、CLI `preview`/`import` 及纯离线 `yone-import` crate 检查有界调用方输入。导入器把 Clash 代理 YAML、分享链接列表或单链接、Base64/Base64url 包装和 SIP008 JSON 解析为类型化模型；严格模式拒绝不安全 TLS 选项或坏输入，收集模式报告逐条拒绝。可按 scheme 解析不等于可执行。不提供抓取、下载、保存、安装、应用、订阅更新、二维码摄像头路径或原始凭据输出。
+- **独立库 crate：** `yone-dns` 提供有界 DNS 线格式编解码、缓存/桩解析、hosts/回退策略、fake-IP 分配，以及内置 UDP/TCP/DoT/DoH 客户端传输，其中加密 DoT/DoH 使用严格 TLS。`yone-dns` 未接入运行时；full-v2 拒绝 `dns.enable: true`，不声称系统解析器拦截、防泄漏保证、DNSSEC 或 DoQ。`yone-transport` 提供严格 TLS 与客户端协议原语，已集成到上述有界 full-v2 命名上游路径；`yone-cli` 提供本地二进制。
+- **治理与发布工程：** 为既有 workspace 声明补齐完整 [MIT](LICENSE-MIT) 与 [Apache-2.0](LICENSE-APACHE) 文本、[SECURITY.md](SECURITY.md)、双语贡献与发布政策、固定版本只读 CI、人工触发且只生成制品的发布草案工作流，以及带自测的离线发布/版本检查器。这些文件不改变 v0.1.0 标签，也不公开私有仓库。
 
 ### Changed
-<!-- 在此记录计划变更。 -->
 
-### Deprecated
-<!-- 在此记录计划弃用的内容。 -->
-
-### Removed
-<!-- 在此记录计划移除的内容。 -->
+- workspace 发布版本更新为 `0.2.0`，覆盖现在的八个成员 crate 与锁文件。声明的 workspace MSRV 是 Rust 1.88（edition 2021）；本日志不建立最低版本精确执行证据，历史报告也不代表本版本新的汇总测试或覆盖率总数。
+- `core.info` 保留冻结的 ABI v1 基线回复及其历史版本标识，宿主可跨包版本依赖该契约；`core.capabilities.version` 报告当前包版本。ABI v1 符号与成功/错误 JSON 信封兼容。编译后的旧版 `named-tcp-v1` 能力标记按现状保留 `candidate: true`、`accepted: false`；加性 `full_v2` 能力对象只声明已接线的有界功能，并明确 DNS、自动组选择、UDP 与 TUN 关闭。
+- [ADR 索引](docs/zh-CN/adr/index.md)记录最终项目所有者裁定：ADR-0018 至 ADR-0021 作为当前提案被拒绝，现有行为不变；ADR-0022 至 ADR-0026 与 ADR-0028 至 ADR-0031 维持有限接受；ADR-0027 仅在已集成的有界严格 TLS/full-v2 受保护上游范围接受。拒绝关闭的是这些当前提案，不禁止未来新 ADR。文档现已区分当前记录实现与历史提案正文。
+- 双语 README、CLI、FFI、导入、兼容性、架构、测试、测试底座与路线图已校准到已实现及未完成接口。已知接口缺口如实保留：本构建中 `RuntimeEngine::explain` 对 full-v2 句柄返回 `UNSUPPORTED_PROFILE_FEATURE`，因此 CLI/控制/FFI explain 只暴露旧版结果，尽管内部存在 plan-aware full-v2 解释器。
 
 ### Fixed
-<!-- 在此记录计划修复的问题。 -->
+
+- 冻结 `core.info` ABI 基线，避免包版本升级静默改写其历史基线回复；当前版本发现改由 `core.capabilities.version` 提供。不声称重命名了历史旧版能力元数据，也不声称编译后的 `named-tcp-v1` 候选标记已晋升。
 
 ### Security
-<!-- 在此记录计划开展的安全工作；不得描述并未发生的审计。 -->
+
+- 显式 full-v2 命名上游路径强制严格 TLS 证书链/主机名校验且无跳过校验开关，拒绝不支持的动作/协议而非静默回退，拒绝运行时 `dns.enable: true`，不可得路由事实失败关闭，并保持离线检查脱敏且有界。这些是有限工程控制，不是审计证据。本条目不公告已修复漏洞或安全通告；不存在独立安全审计、外部认证或生产就绪保证。
 
 ## [0.1.0] - 2026-12-23
 
-首个带标签基线是有限功能的回环内核，不是可用于生产环境的通用代理。`v0.1.0` 的内容以该标签可达文件为准；之后在主线补充的完整许可证文本、安全政策、本变更日志、CI 与发布检查都不会追溯改变该标签。
+第一个带标签基线是有限但可运行的回环内核，不是生产就绪通用代理。`v0.1.0` 的内容就是该标签可达文件；之后新增的治理文件（完整许可证、安全政策、本变更日志、CI 与发布检查）不会追溯修改标签。
 
 ### Added
 
-- `yone-core`、`yone-runtime`、`yone-ffi` 与仅供开发使用的 `yone-testkit` 组成的 workspace；workspace 清单声明 `MIT OR Apache-2.0`。
-- `yone-core`：严格解析有限配置子集 `mode`（`rule`/`direct`）、`mixed-port`、回环 `bind-address`、`log-level` 与 `rules`；代理和策略组声明只保留名称与类型用于诊断。
-- `yone-core`：支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR` 与 `IP-CIDR6` 规则；IP 规则要求 `no-resolve` 且只匹配 IP 字面量。`rule` 模式的规则列表必须以终结 `MATCH` 结束；缺少、过早出现 `MATCH` 以及隐式回退 `DIRECT` 都会被拒绝。
-- `yone-core`：可执行出站仅有 `DIRECT` 与 `REJECT`。规则选择已声明代理时记为 `unsupported` 并拒绝，绝不改道至 `DIRECT`。
-- `yone-runtime`：回环混合监听器支持 HTTP `CONNECT`、明文 HTTP `GET`/`HEAD` 正向代理和 SOCKS5 无认证 `CONNECT`，提供连接计数及可见的上行/下行字节统计。
+- Workspace crate `yone-core`、`yone-runtime`、`yone-ffi` 与仅供开发的 `yone-testkit`，workspace 清单声明 `MIT OR Apache-2.0`。
+- `yone-core`：严格解析有限配置子集 `mode`（`rule`/`direct`）、`mixed-port`、回环 `bind-address`、`log-level` 与 `rules`；代理和组声明仅保留名称与类型供诊断。
+- `yone-core`：规则 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR` 与 `IP-CIDR6`；IP 规则要求 `no-resolve` 且只匹配 IP 字面量。`rule` 模式下列表须以终结 `MATCH` 结尾；缺少或过早出现 `MATCH` 以及隐式回退 `DIRECT` 都会被拒绝。
+- `yone-core`：可执行出站仅 `DIRECT` 与 `REJECT`。选择已声明代理会记录为 `unsupported` 并拒绝，绝不改道 `DIRECT`。
+- `yone-runtime`：回环 mixed 监听支持 HTTP `CONNECT`、普通 HTTP `GET`/`HEAD` 转发代理及 SOCKS5 无认证 `CONNECT`，可见连接计数与上/下行字节统计。
 - `yone-ffi`：C ABI v1 嵌入边界；`yone-testkit`：确定性、仅供开发使用的测试设施。
 
 ### Security
 
-- 此基线不包含安全修复或安全公告。项目没有进行独立安全审计、认证或生产就绪保证，也不在此声称这些结论。报告方式与范围见 [SECURITY.md](SECURITY.md)。
+- 本基线不附带安全修复或通告，也不包含或声称独立安全审计、认证或生产就绪保证。报告渠道与范围见 [SECURITY.md](SECURITY.md)。
 
-本版本尚未实现：随仓库交付的 GUI、CLI、系统服务或宿主适配器；生产远程代理协议或认证；UDP、DNS、GEOIP、`RULE-SET`、TUN/VPN、自动热重载或文件监视、控制 REST API、订阅获取及分享链接导入。之后的候选记录与 Proposed ADR 仍以各自状态为准，不属于 `v0.1.0`。
+本发布未实现：随产品交付的 GUI、CLI、系统服务或宿主适配器；生产远端代理协议或认证；UDP、DNS、GEOIP、`RULE-SET`、TUN/VPN、自动热重载或文件监视；控制 REST API；订阅抓取或分享链接导入。后续记录与 ADR 不属于 `v0.1.0`。

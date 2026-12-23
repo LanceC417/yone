@@ -146,12 +146,19 @@ class ReleaseCheckerTests(unittest.TestCase):
         self.assertTrue(report["translated"])
 
     def test_real_repository_metadata_and_draft_structure(self) -> None:
-        report = release.validate(release.ROOT, tag="v0.1.0")
-        self.assertEqual(report["workspace_version"], "0.1.0")
+        # The workspace advances between releases; the real-repository smoke
+        # test follows its declared version instead of pinning a past tag.
+        manifest = release.load_toml_manifest(release.ROOT / "Cargo.toml", "Cargo.toml")
+        version = manifest["workspace"]["package"]["version"]
+        report = release.validate(release.ROOT, tag=f"v{version}")
+        self.assertEqual(report["workspace_version"], version)
+        self.assertEqual(report["tag"], f"v{version}")
         self.assertEqual(report["members"], sorted(report["members"]))
         self.assertTrue({"yone-cli", "yone-core", "yone-ffi", "yone-runtime", "yone-testkit"}.issubset(set(report["members"])))
-        self.assertEqual(report["released"], ["0.1.0"])
-        self.assertEqual(report["planned"], ["0.2.0"])
+        self.assertEqual(report["released"][0], version)
+        self.assertIn("0.1.0", report["released"])  # historical tag/version retained
+        self.assertIsInstance(report["planned"], list)
+        self.assertNotIn(version, report["planned"])
         self.assertTrue(report["translated"])
 
     def test_cli_returns_zero_for_success_and_one_for_failure(self) -> None:

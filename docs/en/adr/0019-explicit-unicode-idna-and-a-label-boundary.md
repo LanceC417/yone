@@ -2,15 +2,16 @@ English | [简体中文](../../zh-CN/adr/0019-explicit-unicode-idna-and-a-label-
 
 # ADR-0019: Make the Unicode, IDNA and A-label boundary explicit
 
-- Status: Proposed — deferred after implementation review on 2026-12-23; the proposed ASCII-only boundary is not implemented as a new contract.
+- Status: Rejected — the current proposal is rejected as a whole (project-owner decision, 2026-12-23); no new Unicode/IDNA boundary is adopted.
 - Date: 2026-12-22
 - Affected baseline clauses or requirement IDs: configuration compatibility (§2 host normalization, domain rules and internationalized names), routing input validation, and interoperability claims. This proposal is not accepted and adds no IDNA capability.
 
 ## Current disposition (2026-12-23)
 
-- **Decision:** Keep this record Proposed and defer the stricter boundary; do not claim IDNA support or adoption of the proposed raw-keyword rejection rules.
-- **Implementation check:** The reviewed routing paths still use the existing host and keyword handling characterized in this proposal. No IDNA mapping, punycode decoding or new A-label validation dependency was added. The opt-in full-v2 core is a separate grammar and does not establish this ADR's boundary for legacy routing.
-- **Consequences:** There is still no IDNA capability or dependency, and ASCII A-label-shaped configuration text remains opaque. Any future acceptance requires explicit Unicode/IDNA differential tests and a migration note; no implicit transliteration or case folding is authorized by this disposition.
+- **Decision:** Reject the current proposal as a whole. The proposed explicit ASCII-only boundary and raw-keyword rejection contract are not adopted. This is not a permanent prohibition on a future new ADR supported by Unicode, IDNA and migration evidence.
+- **Implementation check:** The reviewed routing paths still use the existing host and keyword handling described below. No IDNA mapping, punycode decoding, new A-label validation dependency or new rejection rule was added. The separate opt-in full-v2 core grammar does not establish this ADR's boundary for legacy routing.
+- **Consequences:** The present state remains implementation-defined ASCII-oriented handling with no IDNA capability; ASCII A-label-shaped text remains opaque. No transliteration or Unicode case folding is authorized by this disposition. Any future change needs its own proposal and explicit differential and migration tests.
+
 
 ## Context and constraints
 

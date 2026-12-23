@@ -2,15 +2,16 @@
 
 # ADR-0027：命名出站的 TLS 与上游认证边界
 
-- 状态：提议——受保护运行时档案尚未接受或集成（2026-12-23 复核）。独立的 `yone-transport` 客户端原语已存在，但本 ADR 仍是受保护运行时档案与 Y-P01 声明的门槛。
+- 状态：接受——仅限显式 `yone-profile: full-v2` 运行时命名代理路径的有限受保护上游档案（项目所有者决定，2026-12-23）；仅所列客户端协议和严格 TLS，不声称生产安全、真机或真实远端互通。
 - 日期：2026-12-22；2026-12-23 强化
 - 影响的契约：命名出站未来上游代理 TLS；HTTP CONNECT 与 SOCKS5 的认证处理；Y-P01/Y-P02 兼容性声明；未来依赖、OpenHarmony（OHOS）与 MSRV 验收。本提案不变更 C ABI、Cargo 清单或锁文件。
 
 ## 当前处置（2026-12-23）
 
-- **决定：** 对受保护运行时档案与 Y-P01/Y-P02 验收保留本记录为“提议”。ADR-0023/0025 接受的明文档案不满足本记录，也不构成接受上游 TLS 认证、安全审计或生产互通。
-- **当前实现边界：** 独立 `yone-transport` 库实现严格 rustls/webpki-roots TLS、RFC 6455 WebSocket/WSS、Shadowsocks SIP004 AEAD、基于调用方 TLS 的 Trojan，以及 VLESS v0 TCP 请求/应答客户端原语，并有本地合成对端测试。它不使运行时选择或协商加密上游传输，不新增 REALITY、Vision/VLESS 加密或 flow、UDP/QUIC、SOCKS5 UDP、服务端/监听角色或自动代理链。独立 `yone-dns` 的 DoT/DoH 同样尚未接入运行时命名路由。
-- **后果：** 运行时命名出站仍为 ADR-0023/0025 下的明文 TCP；不得假定传输机密性后发送凭据。库可用不等于集成、第三方互通认证或接受外层代理信任边界。未来运行时集成必须先满足本记录的身份校验、失败关闭、资源限制与审阅门槛，才能声称 Y-P01。下方原提案保留为历史。
+- **决定：** 接受本 ADR 作为显式 `yone-profile: full-v2` `RuntimeEngine` 命名代理路径的有限受保护上游档案。接受范围是实际接入该运行时的 `yone-transport` 集成，不是生产安全、完整协议族、服务器实现或普遍兼容声明。旧版 `named-tcp-v1` 仍受 ADR-0023/0025 约束，不被隐式升级。
+- **已实现范围：** HTTP CONNECT 可按节点 TLS 选项使用可选 Basic 凭据及可选 TLS；SOCKS5 支持无认证或 RFC 1929 用户名/密码，并可选 TLS；Shadowsocks 支持 SIP004 AEAD `aes-128-gcm`、`aes-256-gcm` 或 `chacha20-ietf-poly1305`，自身不额外加 TLS 包装；Trojan 必须启用 TLS 且使用 TCP；VLESS 为无 flow 的 v0 TCP，可裸连或经 TLS，并可选 WebSocket path。VMess 只是配置模型，执行时拒绝；WireGuard、Hysteria2、TUIC、AnyTLS 不可执行。出站 TLS 使用 `yone-transport`/rustls、原生根证书及严格证书链与主机名校验，无跳过证书验证选项。运行时不实现逐节点自定义 CA 与系统 CA 的区分配置。
+- **证据与限制：** 接受依据为本地合成证据：已编译集成及使用本地自制对端的明文 HTTP/SOCKS5 上游有界运行时回环检查，加上 `yone-transport` 客户端库的独立合成 TLS/协议测试（严格 TLS、WebSocket/WSS、Shadowsocks SIP004、Trojan、VLESS）。这些库测试不得表述为加密上游已获运行时回环验证。不声称真实远端互通、移动/OHOS 真机运行、生产加固审计或安全认证。不做目标 TLS 终止、证书偷看或降级回退。
+- **范围之外：** 不增加 REALITY、Vision/VLESS 加密或 flow、gRPC/H2 承载、WebSocket 自定义头/扩展或子协议协商、UDP/QUIC、复用、服务器/监听角色、多跳中继链、自动健康选择/故障转移，也不为 Shadowsocks 增加 TLS。DNS 不在此信任声明内：`yone-dns` 未接入运行时，`full-v2` 中已启用运行时 DNS 会被拒绝。通过本地合成测试或在 `core.capabilities.full_v2` 宣称某协议，并不建立生产级传输安全或第三方互通。下方原提案保留为历史理由。
 
 ## 背景与约束
 
