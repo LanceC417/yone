@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "yone-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "yone-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1161,7 +1161,7 @@ dependencies = [
 
 [[package]]
 name = "yone-dns"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1179,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "yone-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "yone-import"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1200,7 +1200,7 @@ dependencies = [
 
 [[package]]
 name = "yone-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "yone-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "tokio",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "yone-transport"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "hkdf",
