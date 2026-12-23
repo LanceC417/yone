@@ -375,24 +375,26 @@ class ToolchainValidationTests(unittest.TestCase):
 class CurrentRepositoryTests(unittest.TestCase):
     def test_repository_declaration_matches_locked_metadata_and_policy_documents(self):
         result = checker.validate(checker.ROOT)
-        self.assertEqual("1.85", result["declared"])
-        self.assertEqual("1.85", result["computed_floor"])
+        self.assertEqual("1.88", result["declared"])
+        self.assertEqual("1.88", result["computed_floor"])
         self.assertEqual([
-            ("hashbrown", "0.17.2", "1.85.0"),
-            ("indexmap", "2.15.0", "1.85"),
-            ("tokio", "1.55.0", "1.85"),
+            ("icu_collections", "2.4.0", "1.88"),
+            ("icu_locale_core", "2.4.0", "1.88"),
+            ("icu_normalizer", "2.4.0", "1.88"),
+            ("icu_normalizer_data", "2.4.0", "1.88"),
+            ("icu_properties", "2.4.0", "1.88"),
+            ("icu_properties_data", "2.4.0", "1.88"),
+            ("icu_provider", "2.4.0", "1.88"),
         ], result["witnesses"])
         active_rustc = checker.parse_version(result["active_rustc"], "active rustc")
         active_cargo = checker.parse_version(result["active_cargo"], "active cargo")
-        self.assertGreaterEqual(active_rustc, (1, 85, 0))
+        self.assertGreaterEqual(active_rustc, (1, 88, 0))
         self.assertEqual(active_rustc, active_cargo)
-        self.assertEqual(active_rustc == (1, 85, 0), result["minimum_exercised_by_active_toolchain"])
-        self.assertTrue(result["minimum_exercised_by_recorded_evidence"])
-        self.assertEqual(result["minimum_execution_evidence"]["passed"], 306)
-        self.assertEqual(result["minimum_execution_evidence"]["path"], "reports/msrv-1.85-execution.json")
+        self.assertEqual(active_rustc == (1, 88, 0), result["minimum_exercised_by_active_toolchain"])
+        self.assertFalse(result["minimum_exercised_by_recorded_evidence"])
+        self.assertIsNone(result["minimum_execution_evidence"])
         report = checker.report_text(result)
-        self.assertIn("recorded isolated-toolchain evidence", report)
-        self.assertIn("this check did not rerun them", report)
+        self.assertIn("exact-minimum execution remains unverified here", report)
         self.assertIn(f"active rustc/cargo {result['active_rustc']}", report)
         self.assertIn("8 toolchain-policy documents declare the same MSRV", report)
         self.assertEqual(8, len(checker.MSRV_DOCUMENTS))

@@ -20,14 +20,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # Tokio Waker::noop, used by real runtime/testkit wait tests, was stabilized in
-# Rust 1.85. Keep this explicit source floor; Cargo dependency metadata alone
-# cannot see standard-library feature requirements.
+# Tokio Waker::noop used by the testkit still requires Rust 1.85. The effective
+# workspace floor is now 1.88 because the locked DNS/URL dependency graph
+# (ICU 2.4 packages) declares that MSRV. Keep the source floor explicit too.
 SOURCE_FEATURE_MINIMUM = (1, 85, 0)
 SEMVER_RE = re.compile(r"^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?$")
 RUSTC_RE = re.compile(r"^rustc\s+([0-9]+\.[0-9]+\.[0-9]+)")
 CARGO_RE = re.compile(r"^cargo\s+([0-9]+\.[0-9]+\.[0-9]+)")
 HOST_RE = re.compile(r"^host:\s*([A-Za-z0-9_.-]+)\s*$", re.MULTILINE)
-MSRV_EVIDENCE_PATH = Path("reports/msrv-1.85-execution.json")
+# Do not reuse the historical 1.85.0 execution record for a newer floor.
+MSRV_EVIDENCE_PATH = Path("reports/msrv-1.88-execution.json")
 RUST_VERSION_RE = re.compile(r'^\s*rust-version\s*=\s*"([^"]+)"\s*(?:#.*)?$')
 SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$")
 
