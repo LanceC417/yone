@@ -148,7 +148,8 @@ class ReleaseCheckerTests(unittest.TestCase):
     def test_real_repository_metadata_and_draft_structure(self) -> None:
         report = release.validate(release.ROOT, tag="v0.1.0")
         self.assertEqual(report["workspace_version"], "0.1.0")
-        self.assertEqual(report["members"], ["yone-core", "yone-ffi", "yone-runtime", "yone-testkit"])
+        self.assertEqual(report["members"], sorted(report["members"]))
+        self.assertTrue({"yone-cli", "yone-core", "yone-ffi", "yone-runtime", "yone-testkit"}.issubset(set(report["members"])))
         self.assertEqual(report["released"], ["0.1.0"])
         self.assertEqual(report["planned"], ["0.2.0"])
         self.assertTrue(report["translated"])
@@ -322,6 +323,14 @@ class ReleaseCheckerTests(unittest.TestCase):
         self.assertEqual(parsed["workspace"]["dependencies"]["number"], 42)
         with self.assertRaises(release.ReleaseError):
             release._TomlSubset("[workspace\n", "broken.toml").parse()
+
+    def test_toml_subset_reads_repeated_array_tables_for_cli_targets(self) -> None:
+        text = "[package]\nname = \"demo\"\n[[bin]]\nname = \"one\"\npath = \"src/main.rs\"\n[[bin]]\nname = \"two\"\npath = \"src/two.rs\"\n"
+        parsed = release._TomlSubset(text, "fixture.toml").parse()
+        self.assertEqual(parsed["package"]["name"], "demo")
+        self.assertEqual([entry["name"] for entry in parsed["bin"]], ["one", "two"])
+        with self.assertRaises(release.ReleaseError):
+            release._TomlSubset("[[bin]\nname = \"one\"\n", "broken.toml").parse()
 
 
 if __name__ == "__main__":

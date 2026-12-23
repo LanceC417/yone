@@ -270,14 +270,19 @@ class _TomlSubset:
         while self.i < self.n:
             if self.text[self.i] == "[":
                 self.i += 1
-                if self.i < self.n and self.text[self.i] == "[":
-                    self._fail("arrays of tables are unsupported in manifests")
+                array_table = self.i < self.n and self.text[self.i] == "["
+                if array_table:
+                    self.i += 1
                 keys = self._keys()
                 if self.i >= self.n or self.text[self.i] != "]":
                     self._fail("expected closing bracket after table name")
                 self.i += 1
+                if array_table:
+                    if self.i >= self.n or self.text[self.i] != "]":
+                        self._fail("expected closing double bracket after array-table name")
+                    self.i += 1
                 target = root
-                for key in keys:
+                for key in keys[:-1]:
                     existing = target.get(key)
                     if existing is None:
                         existing = {}
@@ -285,7 +290,23 @@ class _TomlSubset:
                     if not isinstance(existing, dict):
                         self._fail(f"table {key!r} redefines a non-table value")
                     target = existing
-                current = target
+                if array_table:
+                    existing = target.get(keys[-1])
+                    if existing is None:
+                        existing = []
+                        target[keys[-1]] = existing
+                    if not isinstance(existing, list):
+                        self._fail(f"array table {keys[-1]!r} redefines a non-array value")
+                    current = {}
+                    existing.append(current)
+                else:
+                    existing = target.get(keys[-1])
+                    if existing is None:
+                        existing = {}
+                        target[keys[-1]] = existing
+                    if not isinstance(existing, dict):
+                        self._fail(f"table {keys[-1]!r} redefines a non-table value")
+                    current = existing
                 self._end_of_line()
                 continue
             keys = self._keys()
