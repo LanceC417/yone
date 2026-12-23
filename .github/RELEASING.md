@@ -30,7 +30,7 @@ Compatibility is judged against the documented behavior of the most recent relea
 - Use the categories `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security`. Keep all six placeholder headings, in that order, in `[Unreleased]` and in a planning draft, with HTML comments when there is nothing real to record. Do not put invented bullets in placeholders.
 - Keep exactly one `[Unreleased]` section first. Version sections follow in descending semantic-version order, each version appearing once. A released section must be dated with a real ISO calendar date and contain visible bullet entries. A planning section ends in `- Unreleased` and has no date.
 - On release, move the applicable entries into the dated version section and reconcile every entry with the approved scope. Do not describe Proposed ADRs, candidate code, local evidence, or the current continuation as accepted or shipped unless that release actually includes the capability. Never claim an audit, certification, or external endorsement that did not occur.
-- The checked-in `0.2.0` heading is deliberately an undated structure placeholder. It stays a draft until the owner approves that release; the current workspace version remains `0.1.0`. Do not create the tag or publish release notes as final before approval.
+- The checked-in `0.2.0` entry is dated `2026-12-23` and records the owner-authorized private release baseline after the local gates pass. The workspace version is `0.2.0`. This records the local baseline only; creating the tag, pushing it, or publishing separate release notes remains an explicit owner decision. New work after that baseline belongs under `Unreleased` and does not silently alter the released section.
 
 ## Release checklist
 

@@ -1,13 +1,14 @@
 # Security Policy
 
-Yone is an early-stage, independently developed Rust network proxy kernel. Its only tagged release, v0.1.0, is a limited loopback verification baseline. It is not a production-ready general-purpose proxy. This policy explains how to report a suspected vulnerability and what support to expect; it is not an audit report, a security certification, a warranty, a bug-bounty program, or a service-level agreement.
+Yone is an early-stage, independently developed Rust network proxy kernel. The latest version baseline is v0.2.0, which expands the limited v0.1.0 loopback verification baseline with independently tested protocol libraries and a bounded, opt-in full-v2 runtime. It is not a production-ready general-purpose proxy. This policy explains how to report a suspected vulnerability and what support to expect; it is not an audit report, a security certification, a warranty, a bug-bounty program, or a service-level agreement.
 
 ## Supported versions
 
 | Version | Security support |
 | --- | --- |
-| v0.1.0 | Best-effort review of reports about the limited behavior implemented and verified for this tag. Any fix is published in a new tag at maintainer discretion; an existing tag is never moved. |
-| Untagged commits, local builds, and candidate or preview features | Not a supported release version. Reproduce the report on v0.1.0 when possible, or identify the exact commit and explain why the issue matters to the supported tag. |
+| v0.2.0 | Best-effort review of reports about the documented, implemented behavior in this release. Any fix is published in a new tag at maintainer discretion; an existing tag is never moved. |
+| v0.1.0 | Superseded limited loopback baseline; no separate security-fix commitment. Reports that also affect the latest version are handled under the v0.2.0 entry. |
+| Untagged commits, local builds, and candidate, planned, or preview features | Not a supported release version. Reproduce the report on v0.2.0 when possible, or identify the exact commit and explain why the issue matters to the supported release. |
 
 No independent security audit, certification, or formal secure-development attestation has been completed for Yone. Passing local tests, documentation gates, or CI does not establish that the project is free of vulnerabilities or suitable for production use.
 
@@ -30,9 +31,9 @@ Please redact secrets, personal data, private hostnames, and real subscription U
 
 ## Scope and safe testing
 
-In scope for the v0.1.0 surface: memory-safety or undefined-behavior issues at the Rust or C ABI boundary; handle-ownership or lifetime violations under the documented contract; remotely reachable panics, hangs, or resource exhaustion in supported parsing or loopback handling; a rule or routing bypass that escapes the documented `DIRECT`/`REJECT` behavior; a bypass of the v0.1 loopback binding restriction; and unintended disclosure of secrets through a supported interface.
+In scope for the v0.2.0 supported surface: memory-safety or undefined-behavior issues at the Rust or C ABI boundary; handle-ownership or lifetime violations under the documented contract; remotely reachable panics, hangs, or resource exhaustion in supported parsing, loopback handling, or the documented full-v2 protocol paths; a rule or routing bypass that escapes the documented `DIRECT`/`REJECT` behavior; a bypass of the documented loopback binding restriction; and unintended disclosure of secrets through a supported interface. Protocol libraries and the opt-in runtime are distinct products; evidence for one does not establish upstream interoperability or production hardening for the other.
 
-Out of scope as security findings by themselves: missing capabilities described as planned or not implemented (including remote upstream proxies, TLS to upstreams, automatic selection, UDP, DNS, GUI, CLI, and system services); unsupported SOCKS5 no-authentication operation on the documented loopback-only path; tests against systems or accounts you do not own or have explicit permission to test; and vulnerabilities in separate host applications, adapters, or third-party services. Report those to their respective owners.
+Out of scope as security findings by themselves: missing capabilities described as planned or not implemented (including unpackaged DNS integration, UDP or TUN operation, automatic selection or failover, a GUI, and system services); unsupported protocol modes or configurations; unsupported SOCKS5 no-authentication operation on the documented loopback-only path; tests against systems or accounts you do not own or have explicit permission to test; and vulnerabilities in separate host applications, adapters, or third-party services. Report those to their respective owners.
 
 Use synthetic credentials and local loopback peers in any proof of concept. Do not access, disrupt, or exfiltrate data from systems you do not own or lack permission to test.
 
