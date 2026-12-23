@@ -250,15 +250,60 @@ def check_repo_paths(rel: str, doc: dict, root: Path = ROOT) -> None:
         counts["root file references checked"] += 1
 
 
+# Compose private account markers at runtime so this gate does not match itself.
+PRIVATE_MARKERS = ("link" + "sc", "Bor" + "bo", "Clash" + "H", "deepseek-" + "harness")
+PRIVATE_MARKER_PATTERNS = tuple(re.escape(marker) for marker in PRIVATE_MARKERS)
+LOCAL_ENDPOINT_PATTERN = r"https?://(?:localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)"
+PUBLIC_SOURCE_FORBIDDEN_PATTERNS = (
+    r"/Users/[A-Za-z0-9_.-]+", r"/home/[A-Za-z0-9_.-]+", r"[A-Z]:\\Users\\",
+    *PRIVATE_MARKER_PATTERNS,
+)
+DOC_FORBIDDEN_PATTERNS = PUBLIC_SOURCE_FORBIDDEN_PATTERNS + (LOCAL_ENDPOINT_PATTERN, r"\bm0\d{4}\b")
+ALLOWED_FIXTURE_ACCOUNTS = frozenset({"demo-account-zw9", "someone"})
+SYNTHETIC_ACCOUNT_RE = re.compile(r"(?:/Users/|/home/)([A-Za-z0-9_.-]+)")
+
+
 def hygiene(rel: str, doc: dict) -> None:
-    forbidden = [r"/Users/[A-Za-z0-9_.-]+", r"/home/[A-Za-z0-9_.-]+", r"[A-Z]:\\Users\\", r"linksc", r"Borbo", r"ClashH", r"deepseek-harness", r"https?://(?:localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)", r"\bm0\d{4}\b"]
+    forbidden = DOC_FORBIDDEN_PATTERNS
     for pattern in forbidden:
-        match = re.search(pattern, doc["text"], flags=re.I if pattern not in {r"Borbo", r"ClashH"} else 0)
+        match = re.search(pattern, doc["text"], flags=re.I if pattern not in {re.escape(marker) for marker in PRIVATE_MARKERS[1:3]} else 0)
         if match:
             fail(rel, f"non-public/local context matched documentation hygiene rule: {match.group(0)}")
     for number, line in enumerate(doc["lines"], 1):
         if re.search(r"</?(?:script|iframe|object|embed)\b", line, re.I) and re.match(r"^\s*(?:</?(?:script|iframe|object|embed))", line, re.I):
             fail(rel, f"unsafe active content at line {number}")
+
+
+def hygiene_public_sources(root: Path | None = None) -> None:
+    """Extend public-context hygiene to crate READMEs and repository scripts.
+
+    Generic absolute-home fixtures in scripts are allowed only for the two
+    explicitly synthetic accounts; real account names and private repository
+    markers are rejected. Documentation and crate READMEs use the full rules.
+    """
+    root = root or ROOT
+    checked = 0
+    readme_paths = sorted((root / "crates").glob("**/README.md")) if (root / "crates").is_dir() else []
+    script_paths = sorted(path for path in (root / "scripts").rglob("*") if path.is_file() and path.suffix in {".py", ".sh"}) if (root / "scripts").is_dir() else []
+    for path, patterns, check_home in [(item, PUBLIC_SOURCE_FORBIDDEN_PATTERNS, False) for item in readme_paths] + [(item, PRIVATE_MARKER_PATTERNS, True) for item in script_paths]:
+        rel = path.relative_to(root).as_posix()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            fail(rel, f"cannot inspect public source hygiene: {error}")
+            continue
+        checked += 1
+        for pattern in patterns:
+            flags = 0 if pattern in {re.escape(marker) for marker in PRIVATE_MARKERS[1:3]} else re.I
+            match = re.search(pattern, text, flags=flags)
+            if match:
+                fail(rel, f"non-public/local context matched public source hygiene rule: {match.group(0)}")
+        if check_home:
+            for match in SYNTHETIC_ACCOUNT_RE.finditer(text):
+                if match.group(1) not in ALLOWED_FIXTURE_ACCOUNTS:
+                    fail(rel, f"non-public/local context matched public source hygiene rule: {match.group(0)}")
+                    break
+    counts["public text files hygiene checked"] += checked
 
 
 def main() -> int:
@@ -291,6 +336,7 @@ def main() -> int:
         counts["headings"] += len(doc["headings"])
         counts["table rows"] += doc["table_rows"]
         counts["Mermaid diagrams"] += doc["mermaid"]
+    hygiene_public_sources()
     # zh-CN/test-foundation.md is the authoritative Chinese peer path, not a legacy file.
     legacy = ["architecture.md", "compatibility.md", "ffi.md", "import.md", "roadmap.md", "testing.md", "test-foundation.md"]
     for name in legacy:

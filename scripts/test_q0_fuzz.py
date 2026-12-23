@@ -2,7 +2,7 @@
 """Stdlib-only unit and synthetic-oracle tests for the Q0 config fuzz runner.
 
 Run with the caller-provided offline Cargo cache, for example:
-  CARGO_HOME=/Users/linksc/Desktop/Linksc/Code/01-active/.cargo-home \
+  CARGO_HOME="${CARGO_HOME:?set to an offline Cargo cache}" \
     python3 -m unittest -v scripts/test_q0_fuzz.py
 
 No production fault is injected or required. Synthetic fault responses come

@@ -82,6 +82,33 @@ class RepositoryPathGateTests(unittest.TestCase):
         self.assertTrue(any("missing root file: CONTRIBUTING.md" in error for error in check_docs.errors))
         self.assertTrue(any("escapes documentation root: docs/../../outside" in error for error in check_docs.errors))
 
+    def test_public_source_hygiene_covers_crate_readmes_and_scripts(self) -> None:
+        root = self.root / "public-sources"
+        files = {
+            "crates/demo/README.md": "Run cargo test --offline against http://127.0.0.1.\n",
+            "scripts/helper.py": ("Sample /Users/" + "demo-account-zw9/cache for a redactor test.\n"),
+            "scripts/helper.sh": "set -eu\n",
+        }
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        check_docs.hygiene_public_sources(root)
+        self.assertEqual(check_docs.errors, [])
+        self.assertEqual(check_docs.counts["public text files hygiene checked"], 3)
+        for rel, text in {
+            "crates/demo/README.md": "Leaked /" + "Users/real-account/work\n",
+            "scripts/helper.py": "Leaked /" + "Users/real-account/work\n",
+            "scripts/helper.sh": "worker " + check_docs.PRIVATE_MARKERS[1] + "\n",
+        }.items():
+            (root / rel).write_text(text, encoding="utf-8")
+            check_docs.errors.clear()
+            check_docs.counts.clear()
+            check_docs.hygiene_public_sources(root)
+            self.assertEqual(len(check_docs.errors), 1, check_docs.errors)
+            self.assertTrue(check_docs.errors[0].startswith(rel + ":"), check_docs.errors)
+            (root / rel).write_text(files[rel], encoding="utf-8")
+
     def test_fenced_examples_are_not_scanned(self) -> None:
         markdown = "Example:\n" + TICK * 3 + "text\ncrates/ghost/src/lib.rs\ninclude/yone.h\n" + TICK * 3 + "\nEnd."
         self.inspect(markdown)
