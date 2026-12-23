@@ -42,12 +42,14 @@ pub use error::{
     VlessError, WebSocketError,
 };
 pub use shadowsocks::{
-    derive_session_key, evp_bytes_to_key, ShadowsocksCipher, ShadowsocksConfig, ShadowsocksConnector,
-    ShadowsocksStream, SHADOWSOCKS_MAX_CHUNK_SIZE, SHADOWSOCKS_TAG_LEN,
+    derive_session_key, evp_bytes_to_key, ShadowsocksCipher, ShadowsocksConfig,
+    ShadowsocksConnector, ShadowsocksStream, SHADOWSOCKS_MAX_CHUNK_SIZE, SHADOWSOCKS_TAG_LEN,
 };
 pub use stream::{box_stream, AsyncStream, BoxStream};
-pub use tls::{TokioRustlsStream, TrustAnchors, TlsClient, TlsClientBuilder};
-pub use trojan::{build_trojan_request, establish as establish_trojan, TrojanConfig, TROJAN_CMD_TCP};
+pub use tls::{TlsClient, TlsClientBuilder, TokioRustlsStream, TrustAnchors};
+pub use trojan::{
+    build_trojan_request, establish as establish_trojan, TrojanConfig, TROJAN_CMD_TCP,
+};
 pub use vless::{
     build_vless_request, establish as establish_vless, read_vless_response, write_vless_request,
     Uuid, VlessConfig, VlessResponse, VLESS_CMD_TCP, VLESS_VERSION,

@@ -25,19 +25,33 @@ async fn start_tls_echo(
     expected_request: Vec<u8>,
     reply: Vec<u8>,
 ) -> (SocketAddr, JoinHandle<Result<(), String>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind loopback");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
     let addr = listener.local_addr().expect("local addr");
     let handle = tokio::spawn(async move {
-        let (tcp, _) = listener.accept().await.map_err(|e| format!("accept: {e}"))?;
-        let mut tls = acceptor.accept(tcp).await.map_err(|e| format!("server TLS accept: {e}"))?;
+        let (tcp, _) = listener
+            .accept()
+            .await
+            .map_err(|e| format!("accept: {e}"))?;
+        let mut tls = acceptor
+            .accept(tcp)
+            .await
+            .map_err(|e| format!("server TLS accept: {e}"))?;
         let mut buf = vec![0u8; expected_request.len()];
-        tls.read_exact(&mut buf).await.map_err(|e| format!("read request: {e}"))?;
+        tls.read_exact(&mut buf)
+            .await
+            .map_err(|e| format!("read request: {e}"))?;
         if buf != expected_request {
             return Err(format!("server got unexpected plaintext {buf:?}"));
         }
-        tls.write_all(&reply).await.map_err(|e| format!("write reply: {e}"))?;
+        tls.write_all(&reply)
+            .await
+            .map_err(|e| format!("write reply: {e}"))?;
         tls.flush().await.map_err(|e| format!("flush reply: {e}"))?;
-        tls.shutdown().await.map_err(|e| format!("shutdown TLS: {e}"))?;
+        tls.shutdown()
+            .await
+            .map_err(|e| format!("shutdown TLS: {e}"))?;
         Ok(())
     });
     (addr, handle)
@@ -52,7 +66,12 @@ where
 #[tokio::test]
 async fn strict_tls_tcp_echo_succeeds_with_custom_root_and_alpn() {
     let acceptor = localhost_acceptor(&[b"h2".as_slice(), b"http/1.1".as_slice()]);
-    let (addr, server) = start_tls_echo(acceptor, b"hello over tls".to_vec(), b"verified reply".to_vec()).await;
+    let (addr, server) = start_tls_echo(
+        acceptor,
+        b"hello over tls".to_vec(),
+        b"verified reply".to_vec(),
+    )
+    .await;
     let client = TlsClientBuilder::new("localhost")
         .expect("valid DNS name")
         .with_custom_root(CA_DER)
@@ -65,11 +84,20 @@ async fn strict_tls_tcp_echo_succeeds_with_custom_root_and_alpn() {
         .await
         .expect("TLS handshake timeout")
         .expect("trusted localhost certificate and ALPN must succeed");
-    assert_eq!(stream.get_ref().get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
-    stream.write_all(b"hello over tls").await.expect("write encrypted request");
+    assert_eq!(
+        stream.get_ref().get_ref().1.alpn_protocol(),
+        Some(b"h2".as_slice())
+    );
+    stream
+        .write_all(b"hello over tls")
+        .await
+        .expect("write encrypted request");
     stream.flush().await.expect("flush encrypted request");
     let mut reply = [0u8; 14];
-    stream.read_exact(&mut reply).await.expect("read encrypted reply");
+    stream
+        .read_exact(&mut reply)
+        .await
+        .expect("read encrypted reply");
     assert_eq!(&reply, b"verified reply");
     drop(stream);
     tokio::time::timeout(IO_TIMEOUT, server)
@@ -85,14 +113,23 @@ async fn tls_wraps_arbitrary_async_stream_and_validates_ip_san() {
     let (client_io, server_io) = tokio::io::duplex(4096);
     let acceptor = localhost_acceptor(&[]);
     let server = tokio::spawn(async move {
-        let mut tls = acceptor.accept(server_io).await.map_err(|e| format!("duplex TLS accept: {e}"))?;
+        let mut tls = acceptor
+            .accept(server_io)
+            .await
+            .map_err(|e| format!("duplex TLS accept: {e}"))?;
         let mut buf = [0u8; 4];
-        tls.read_exact(&mut buf).await.map_err(|e| format!("duplex read: {e}"))?;
+        tls.read_exact(&mut buf)
+            .await
+            .map_err(|e| format!("duplex read: {e}"))?;
         if &buf != b"dupx" {
             return Err("unexpected duplex request".to_string());
         }
-        tls.write_all(b"done").await.map_err(|e| format!("duplex write: {e}"))?;
-        tls.flush().await.map_err(|e| format!("duplex flush: {e}"))?;
+        tls.write_all(b"done")
+            .await
+            .map_err(|e| format!("duplex write: {e}"))?;
+        tls.flush()
+            .await
+            .map_err(|e| format!("duplex flush: {e}"))?;
         Ok::<(), String>(())
     });
     let client = TlsClientBuilder::new("localhost")
@@ -100,15 +137,22 @@ async fn tls_wraps_arbitrary_async_stream_and_validates_ip_san() {
         .with_custom_root(CA_DER)
         .build()
         .expect("build");
-    let mut stream: TokioRustlsStream<tokio::io::DuplexStream> = tokio::time::timeout(IO_TIMEOUT, client.connect(client_io))
-        .await
-        .expect("duplex handshake timeout")
-        .expect("TLS over arbitrary AsyncRead+AsyncWrite stream");
+    let mut stream: TokioRustlsStream<tokio::io::DuplexStream> =
+        tokio::time::timeout(IO_TIMEOUT, client.connect(client_io))
+            .await
+            .expect("duplex handshake timeout")
+            .expect("TLS over arbitrary AsyncRead+AsyncWrite stream");
     assert_static_stream(&stream);
-    stream.write_all(b"dupx").await.expect("write duplex plaintext");
+    stream
+        .write_all(b"dupx")
+        .await
+        .expect("write duplex plaintext");
     stream.flush().await.expect("flush duplex plaintext");
     let mut buf = [0u8; 4];
-    stream.read_exact(&mut buf).await.expect("read duplex reply");
+    stream
+        .read_exact(&mut buf)
+        .await
+        .expect("read duplex reply");
     assert_eq!(&buf, b"done");
     drop(stream);
     tokio::time::timeout(IO_TIMEOUT, server)
@@ -149,12 +193,22 @@ async fn explicit_server_name_override_is_still_strictly_verified() {
     let addr = listener.local_addr().expect("addr");
     let acceptor = localhost_acceptor(&[]);
     let server = tokio::spawn(async move {
-        let (tcp, _) = listener.accept().await.map_err(|e| format!("accept: {e}"))?;
-        let mut tls = acceptor.accept(tcp).await.map_err(|e| format!("accept TLS: {e}"))?;
+        let (tcp, _) = listener
+            .accept()
+            .await
+            .map_err(|e| format!("accept: {e}"))?;
+        let mut tls = acceptor
+            .accept(tcp)
+            .await
+            .map_err(|e| format!("accept TLS: {e}"))?;
         let sni = tls.get_ref().1.server_name().map(str::to_ascii_lowercase);
         let mut buf = [0u8; 6];
-        tls.read_exact(&mut buf).await.map_err(|e| format!("read: {e}"))?;
-        tls.write_all(b"ok").await.map_err(|e| format!("write: {e}"))?;
+        tls.read_exact(&mut buf)
+            .await
+            .map_err(|e| format!("read: {e}"))?;
+        tls.write_all(b"ok")
+            .await
+            .map_err(|e| format!("write: {e}"))?;
         tls.flush().await.map_err(|e| format!("flush: {e}"))?;
         Ok::<(Option<String>, [u8; 6]), String>((sni, buf))
     });
@@ -181,7 +235,11 @@ async fn explicit_server_name_override_is_still_strictly_verified() {
         .expect("server timeout")
         .expect("server panicked")
         .expect("server succeeded");
-    assert_eq!(sni.as_deref(), Some("proxy.test"), "SNI must use the explicit server_name, not the IP target");
+    assert_eq!(
+        sni.as_deref(),
+        Some("proxy.test"),
+        "SNI must use the explicit server_name, not the IP target"
+    );
     assert_eq!(&request, b"sni-ok");
 }
 
@@ -191,10 +249,19 @@ async fn rejected_handshake(acceptor: TlsAcceptor, client: TlsClient) -> TlsErro
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     let server = tokio::spawn(async move {
-        let (tcp, _) = listener.accept().await.map_err(|e| format!("accept TCP: {e}"))?;
-        let mut tls = acceptor.accept(tcp).await.map_err(|e| format!("server rejected TLS: {e}"))?;
+        let (tcp, _) = listener
+            .accept()
+            .await
+            .map_err(|e| format!("accept TCP: {e}"))?;
+        let mut tls = acceptor
+            .accept(tcp)
+            .await
+            .map_err(|e| format!("server rejected TLS: {e}"))?;
         let mut buf = [0u8; 32];
-        let n = tls.read(&mut buf).await.map_err(|e| format!("read after accept: {e}"))?;
+        let n = tls
+            .read(&mut buf)
+            .await
+            .map_err(|e| format!("read after accept: {e}"))?;
         Ok::<usize, String>(n)
     });
     let tcp = TcpStream::connect(addr).await.expect("connect");
@@ -209,12 +276,19 @@ async fn rejected_handshake(acceptor: TlsAcceptor, client: TlsClient) -> TlsErro
         TransportError::Tls(e) => e.code(),
         _ => err.code(),
     };
-    assert_eq!(err.to_string(), code, "Display must only be the stable code");
+    assert_eq!(
+        err.to_string(),
+        code,
+        "Display must only be the stable code"
+    );
     let server_result = tokio::time::timeout(IO_TIMEOUT, server)
         .await
         .expect("server did not reject failed handshake")
         .expect("server task panicked");
-    assert!(server_result.is_err(), "server completed TLS/app exchange despite client rejection: {server_result:?}");
+    assert!(
+        server_result.is_err(),
+        "server completed TLS/app exchange despite client rejection: {server_result:?}"
+    );
     tls_error(err)
 }
 

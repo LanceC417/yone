@@ -119,13 +119,18 @@ pub fn evp_bytes_to_key(password: &[u8], key_len: usize) -> Zeroizing<Vec<u8>> {
 
 /// Derive a per-direction session key: HKDF-SHA1(salt, master key, info
 /// `ss-subkey`).
-pub fn derive_session_key(cipher: ShadowsocksCipher, master_key: &[u8], salt: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+pub fn derive_session_key(
+    cipher: ShadowsocksCipher,
+    master_key: &[u8],
+    salt: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
     if master_key.len() != cipher.key_len() || salt.len() != cipher.key_len() {
         return Err(ShadowsocksError::CryptoFailure.into());
     }
     let hkdf = Hkdf::<Sha1>::new(Some(salt), master_key);
     let mut subkey = Zeroizing::new(vec![0u8; cipher.key_len()]);
-    hkdf.expand(HKDF_INFO, &mut subkey).map_err(|_| ShadowsocksError::CryptoFailure)?;
+    hkdf.expand(HKDF_INFO, &mut subkey)
+        .map_err(|_| ShadowsocksError::CryptoFailure)?;
     Ok(subkey)
 }
 
@@ -395,14 +400,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ShadowsocksStream<S> {
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for ShadowsocksStream<S> {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
         let this = self.as_mut().get_mut();
         if buf.remaining() == 0 {
             return Poll::Ready(Ok(()));
         }
         loop {
             if this.failed {
-                return Poll::Ready(Err(TransportError::Shadowsocks(ShadowsocksError::Closed).into_io()));
+                return Poll::Ready(Err(
+                    TransportError::Shadowsocks(ShadowsocksError::Closed).into_io()
+                ));
             }
             if this.plain_pos < this.plain.len() {
                 let start = this.plain_pos;
@@ -433,7 +444,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for ShadowsocksStream<S> {
                         Poll::Ready(Ok(true)) => {}
                     }
                     let salt = std::mem::take(&mut this.stage);
-                    let subkey = match derive_session_key(this.config.cipher, &this.config.master_key, &salt) {
+                    let subkey = match derive_session_key(
+                        this.config.cipher,
+                        &this.config.master_key,
+                        &salt,
+                    ) {
                         Ok(key) => key,
                         Err(err) => return this.fail(err),
                     };
@@ -465,7 +480,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for ShadowsocksStream<S> {
                     if length_plain.len() != 2 {
                         return this.fail(ShadowsocksError::InvalidLength.into());
                     }
-                    let payload_len = u16::from_be_bytes([length_plain[0], length_plain[1]]) as usize;
+                    let payload_len =
+                        u16::from_be_bytes([length_plain[0], length_plain[1]]) as usize;
                     if payload_len == 0 || payload_len > SHADOWSOCKS_MAX_CHUNK_SIZE {
                         return this.fail(ShadowsocksError::InvalidLength.into());
                     }
@@ -502,10 +518,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for ShadowsocksStream<S> {
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for ShadowsocksStream<S> {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
         let this = self.as_mut().get_mut();
         if this.failed || this.write_closed {
-            return Poll::Ready(Err(TransportError::Shadowsocks(ShadowsocksError::Closed).into_io()));
+            return Poll::Ready(Err(
+                TransportError::Shadowsocks(ShadowsocksError::Closed).into_io()
+            ));
         }
         if buf.is_empty() {
             return Poll::Ready(Ok(0));
@@ -559,7 +581,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for ShadowsocksStream<S> {
             first_chunk_plaintext(&this.target, &buf[..n])
         };
         let sealed = {
-            let state = this.write_cipher.as_mut().expect("write cipher initialized");
+            let state = this
+                .write_cipher
+                .as_mut()
+                .expect("write cipher initialized");
             match Self::seal_chunk(state, &plaintext) {
                 Ok(sealed) => sealed,
                 Err(err) => return this.fail(err),
@@ -587,7 +612,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for ShadowsocksStream<S> {
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.as_mut().get_mut();
         if this.failed {
-            return Poll::Ready(Err(TransportError::Shadowsocks(ShadowsocksError::Closed).into_io()));
+            return Poll::Ready(Err(
+                TransportError::Shadowsocks(ShadowsocksError::Closed).into_io()
+            ));
         }
         match this.poll_drain_out(cx) {
             Poll::Pending => return Poll::Pending,
@@ -603,7 +630,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for ShadowsocksStream<S> {
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.as_mut().get_mut();
         if this.failed {
-            return Poll::Ready(Err(TransportError::Shadowsocks(ShadowsocksError::Closed).into_io()));
+            return Poll::Ready(Err(
+                TransportError::Shadowsocks(ShadowsocksError::Closed).into_io()
+            ));
         }
         if this.write_closed {
             return Poll::Ready(Ok(()));
@@ -638,7 +667,11 @@ pub struct ShadowsocksConnector {
 
 impl ShadowsocksConnector {
     /// Create a connector to the Shadowsocks server at `server_host:server_port`.
-    pub fn new(server_host: impl AsRef<str>, server_port: u16, config: ShadowsocksConfig) -> Result<Self> {
+    pub fn new(
+        server_host: impl AsRef<str>,
+        server_port: u16,
+        config: ShadowsocksConfig,
+    ) -> Result<Self> {
         let server = TargetAddr::from_host(server_host.as_ref(), server_port)
             .map_err(|_| crate::error::ConfigError::InvalidHost)?;
         Ok(Self {
@@ -675,7 +708,13 @@ mod tests {
         // MD5("password") = 5f4dcc3b5aa765d61d8327deb882cf99
         let key = evp_bytes_to_key(b"password", 16);
         assert_eq!(key.len(), 16);
-        assert_eq!(key[..], [0x5f, 0x4d, 0xcc, 0x3b, 0x5a, 0xa7, 0x65, 0xd6, 0x1d, 0x83, 0x27, 0xde, 0xb8, 0x82, 0xcf, 0x99]);
+        assert_eq!(
+            key[..],
+            [
+                0x5f, 0x4d, 0xcc, 0x3b, 0x5a, 0xa7, 0x65, 0xd6, 0x1d, 0x83, 0x27, 0xde, 0xb8, 0x82,
+                0xcf, 0x99
+            ]
+        );
         let key32 = evp_bytes_to_key(b"password", 32);
         assert_eq!(key32.len(), 32);
         assert_eq!(&key32[..16], &key[..]);
@@ -686,14 +725,43 @@ mod tests {
 
     #[test]
     fn cipher_selection_is_strict() {
-        assert_eq!(ShadowsocksCipher::from_name("aes-128-gcm").unwrap().key_len(), 16);
-        assert_eq!(ShadowsocksCipher::from_name("aes-256-gcm").unwrap().key_len(), 32);
-        assert_eq!(ShadowsocksCipher::from_name("chacha20-ietf-poly1305").unwrap().key_len(), 32);
-        for bad in ["", "none", "plain", "aes-256-cfb", "rc4-md5", "AES-128-GCM", "chacha20-poly1305", "aes256gcm"] {
+        assert_eq!(
+            ShadowsocksCipher::from_name("aes-128-gcm")
+                .unwrap()
+                .key_len(),
+            16
+        );
+        assert_eq!(
+            ShadowsocksCipher::from_name("aes-256-gcm")
+                .unwrap()
+                .key_len(),
+            32
+        );
+        assert_eq!(
+            ShadowsocksCipher::from_name("chacha20-ietf-poly1305")
+                .unwrap()
+                .key_len(),
+            32
+        );
+        for bad in [
+            "",
+            "none",
+            "plain",
+            "aes-256-cfb",
+            "rc4-md5",
+            "AES-128-GCM",
+            "chacha20-poly1305",
+            "aes256gcm",
+        ] {
             let err = ShadowsocksCipher::from_name(bad).unwrap_err();
             assert_eq!(err.code(), "TRANSPORT_SS_UNSUPPORTED_CIPHER", "{bad}");
         }
-        assert_eq!(ShadowsocksConfig::new("aes-128-gcm", "").unwrap_err().code(), "TRANSPORT_SS_INVALID_PASSWORD");
+        assert_eq!(
+            ShadowsocksConfig::new("aes-128-gcm", "")
+                .unwrap_err()
+                .code(),
+            "TRANSPORT_SS_INVALID_PASSWORD"
+        );
     }
 
     #[test]
@@ -711,16 +779,22 @@ mod tests {
         let hk = Hkdf::<Sha1>::new(Some(&salt), &ikm);
         let mut expected = [0u8; 32];
         hk.expand(b"ss-subkey", &mut expected).unwrap();
-        assert_eq!(derive_session_key(ShadowsocksCipher::Aes256Gcm, &ikm, &salt).unwrap()[..], expected);
+        assert_eq!(
+            derive_session_key(ShadowsocksCipher::Aes256Gcm, &ikm, &salt).unwrap()[..],
+            expected
+        );
         assert!(derive_session_key(ShadowsocksCipher::Aes128Gcm, &master, &[0u8; 16]).is_err());
-        assert!(derive_session_key(ShadowsocksCipher::Aes256Gcm, &master[..16], &[0u8; 32]).is_err());
+        assert!(
+            derive_session_key(ShadowsocksCipher::Aes256Gcm, &master[..16], &[0u8; 32]).is_err()
+        );
     }
 
     #[test]
     fn aead_seal_open_roundtrip_and_nonce_increment() {
         let master = [3u8; 32];
         let salt = [9u8; 32];
-        let subkey = derive_session_key(ShadowsocksCipher::ChaCha20IetfPoly1305, &master, &salt).unwrap();
+        let subkey =
+            derive_session_key(ShadowsocksCipher::ChaCha20IetfPoly1305, &master, &salt).unwrap();
         let mut sealer = AeadState::new(ShadowsocksCipher::ChaCha20IetfPoly1305, &subkey).unwrap();
         let mut opener = AeadState::new(ShadowsocksCipher::ChaCha20IetfPoly1305, &subkey).unwrap();
         let c1 = sealer.seal(b"hello").unwrap();
@@ -733,10 +807,16 @@ mod tests {
         // Tampering fails and produces no plaintext.
         let mut tampered = c2.clone();
         tampered[0] ^= 1;
-        assert_eq!(opener.open(&tampered).unwrap_err().code(), "TRANSPORT_SS_AUTH_FAILED");
+        assert_eq!(
+            opener.open(&tampered).unwrap_err().code(),
+            "TRANSPORT_SS_AUTH_FAILED"
+        );
         assert_eq!(opener.nonce, 1, "failed open does not advance nonce");
         // Replay of c1 at nonce 1 fails authentication.
-        assert_eq!(opener.open(&c1).unwrap_err().code(), "TRANSPORT_SS_AUTH_FAILED");
+        assert_eq!(
+            opener.open(&c1).unwrap_err().code(),
+            "TRANSPORT_SS_AUTH_FAILED"
+        );
     }
 
     #[test]
@@ -745,8 +825,14 @@ mod tests {
         state.nonce = MAX_NONCE - 1;
         assert!(state.seal(b"x").is_ok());
         assert_eq!(state.nonce, MAX_NONCE);
-        assert_eq!(state.seal(b"x").unwrap_err().code(), "TRANSPORT_SS_NONCE_EXHAUSTED");
-        assert_eq!(state.open(&[0u8; 17]).unwrap_err().code(), "TRANSPORT_SS_NONCE_EXHAUSTED");
+        assert_eq!(
+            state.seal(b"x").unwrap_err().code(),
+            "TRANSPORT_SS_NONCE_EXHAUSTED"
+        );
+        assert_eq!(
+            state.open(&[0u8; 17]).unwrap_err().code(),
+            "TRANSPORT_SS_NONCE_EXHAUSTED"
+        );
     }
 
     #[test]

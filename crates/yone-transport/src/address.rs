@@ -138,7 +138,10 @@ pub(crate) fn validate_authority(authority: &str) -> bool {
     // For the authority we accept DNS names (lowercased) and IPv4; an unbracketed
     // IPv6 has already been split at ':' and rejected above.
     let parsed = parse_host(host_part);
-    matches!(parsed, Ok(ParsedHost::Ip(IpAddr::V4(_))) | Ok(ParsedHost::Domain(_)))
+    matches!(
+        parsed,
+        Ok(ParsedHost::Ip(IpAddr::V4(_))) | Ok(ParsedHost::Domain(_))
+    )
 }
 
 fn valid_port_text(text: &str) -> bool {
@@ -317,27 +320,62 @@ mod tests {
 
         let v6 = TargetAddr::from_host("[2001:db8::1]", 53).unwrap();
         assert_eq!(v6.host(), "2001:db8::1");
-        assert_eq!(v6.ip_addr(), Some(IpAddr::V6("2001:db8::1".parse().unwrap())));
+        assert_eq!(
+            v6.ip_addr(),
+            Some(IpAddr::V6("2001:db8::1".parse().unwrap()))
+        );
         assert_eq!(v6.to_string(), "[2001:db8::1]:53");
         assert_eq!(TargetAddr::from_host("2001:db8::1", 53).unwrap(), v6);
-        assert_eq!(TargetAddr::domain("example.com", 80).unwrap().host(), "example.com");
+        assert_eq!(
+            TargetAddr::domain("example.com", 80).unwrap().host(),
+            "example.com"
+        );
     }
 
     #[test]
     fn target_validation_rejects_unsafe_hosts() {
         let bad = [
-            "", " example.com", "example.com ", "example.com\r\nX: y", "exa mple.com",
-            "-bad.example", "bad-.example", "bad..example", ".example.com", "example.com.",
-            "under_score.example", "a/b.example", "user@example.com", "*.example.com",
-            "[example.com]", "[::1", "::1%eth0", "[fe80::1%25eth0]", "256.1.1.1",
-            "99999", "1.2.3", "例子.example",
+            "",
+            " example.com",
+            "example.com ",
+            "example.com\r\nX: y",
+            "exa mple.com",
+            "-bad.example",
+            "bad-.example",
+            "bad..example",
+            ".example.com",
+            "example.com.",
+            "under_score.example",
+            "a/b.example",
+            "user@example.com",
+            "*.example.com",
+            "[example.com]",
+            "[::1",
+            "::1%eth0",
+            "[fe80::1%25eth0]",
+            "256.1.1.1",
+            "99999",
+            "1.2.3",
+            "例子.example",
         ];
         for host in bad {
-            assert!(TargetAddr::from_host(host, 443).is_err(), "accepted {host:?}");
+            assert!(
+                TargetAddr::from_host(host, 443).is_err(),
+                "accepted {host:?}"
+            );
         }
         let long = format!("{}.com", "a".repeat(64));
         assert!(TargetAddr::from_host(&long, 443).is_err());
-        let too_long = format!("{}.com", ["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(63)].join("."));
+        let too_long = format!(
+            "{}.com",
+            [
+                "a".repeat(63),
+                "b".repeat(63),
+                "c".repeat(63),
+                "d".repeat(63)
+            ]
+            .join(".")
+        );
         assert!(too_long.len() > 253);
         assert!(TargetAddr::from_host(&too_long, 443).is_err());
         // Single-label hostnames and max-length labels are legal.
@@ -378,17 +416,39 @@ mod tests {
     #[test]
     fn authority_validation_is_strict() {
         for good in [
-            "example.com", "example.com:443", "example.com:80", "localhost:8080",
-            "127.0.0.1:443", "127.0.0.1", "[::1]", "[::1]:443", "[2001:db8::1]:65535",
+            "example.com",
+            "example.com:443",
+            "example.com:80",
+            "localhost:8080",
+            "127.0.0.1:443",
+            "127.0.0.1",
+            "[::1]",
+            "[::1]:443",
+            "[2001:db8::1]:65535",
         ] {
             assert!(validate_authority(good), "rejected {good:?}");
         }
         for bad in [
-            "", " example.com", "example.com ", "example.com:0", "example.com:65536",
-            "example.com:0443", "example.com:443:80", "example.com:", ":443",
-            "example.com\r\nInjected: yes", "example.com:443/path", "user@example.com",
-            "[::1", "::1:443", "[::1]:", "[::1]x", "[example.com]:443", "[127.0.0.1]:443",
-            "example.com:+443", "example.com:44a",
+            "",
+            " example.com",
+            "example.com ",
+            "example.com:0",
+            "example.com:65536",
+            "example.com:0443",
+            "example.com:443:80",
+            "example.com:",
+            ":443",
+            "example.com\r\nInjected: yes",
+            "example.com:443/path",
+            "user@example.com",
+            "[::1",
+            "::1:443",
+            "[::1]:",
+            "[::1]x",
+            "[example.com]:443",
+            "[127.0.0.1]:443",
+            "example.com:+443",
+            "example.com:44a",
         ] {
             assert!(!validate_authority(bad), "accepted {bad:?}");
         }

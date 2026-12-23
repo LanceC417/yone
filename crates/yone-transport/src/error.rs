@@ -323,7 +323,9 @@ impl WebSocketError {
             Self::HandshakeInvalidUpgrade => "TRANSPORT_WS_HANDSHAKE_INVALID_UPGRADE",
             Self::HandshakeInvalidConnection => "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION",
             Self::HandshakeUnsupportedExtension => "TRANSPORT_WS_HANDSHAKE_UNSUPPORTED_EXTENSION",
-            Self::HandshakeUnsupportedSubprotocol => "TRANSPORT_WS_HANDSHAKE_UNSUPPORTED_SUBPROTOCOL",
+            Self::HandshakeUnsupportedSubprotocol => {
+                "TRANSPORT_WS_HANDSHAKE_UNSUPPORTED_SUBPROTOCOL"
+            }
             Self::HandshakeTruncated => "TRANSPORT_WS_HANDSHAKE_TRUNCATED",
             Self::ReservedBits => "TRANSPORT_WS_RESERVED_BITS",
             Self::MaskedServerFrame => "TRANSPORT_WS_MASKED_SERVER_FRAME",

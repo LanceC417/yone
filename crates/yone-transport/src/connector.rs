@@ -60,7 +60,9 @@ impl OutboundProtocol {
     /// Final destination requested through the proxy protocol.
     pub fn target(&self) -> &TargetAddr {
         match self {
-            Self::Shadowsocks { target, .. } | Self::Trojan { target, .. } | Self::Vless { target, .. } => target,
+            Self::Shadowsocks { target, .. }
+            | Self::Trojan { target, .. }
+            | Self::Vless { target, .. } => target,
         }
     }
 
@@ -110,7 +112,11 @@ impl TransportConfig {
     /// WebPKI roots with `server_host` as SNI; Shadowsocks uses its native AEAD
     /// cipher directly over TCP. Invalid server host returns
     /// `TRANSPORT_INVALID_HOST`.
-    pub fn new(server_host: impl AsRef<str>, server_port: u16, protocol: OutboundProtocol) -> Result<Self> {
+    pub fn new(
+        server_host: impl AsRef<str>,
+        server_port: u16,
+        protocol: OutboundProtocol,
+    ) -> Result<Self> {
         let server = TargetAddr::from_host(server_host.as_ref(), server_port)
             .map_err(|_| ConfigError::InvalidHost)?;
         let tls = match protocol {

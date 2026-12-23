@@ -13,9 +13,9 @@ use std::task::{Context, Poll};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use subtle::ConstantTimeEq;
 use ring::rand::SystemRandom;
 use sha1::{Digest, Sha1};
+use subtle::ConstantTimeEq;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 
@@ -81,8 +81,8 @@ impl WebSocketConfig {
     /// Create a configuration whose Host header is derived from `host` and
     /// `port` (`host:port` for DNS/IPv4, `[ipv6]:port` for IPv6).
     pub fn for_host(path: impl AsRef<str>, host: &str, port: u16) -> Result<Self> {
-        let target = TargetAddr::from_host(host, port)
-            .map_err(|_| WebSocketError::InvalidHostHeader)?;
+        let target =
+            TargetAddr::from_host(host, port).map_err(|_| WebSocketError::InvalidHostHeader)?;
         let host_header = match target.ip_addr() {
             Some(std::net::IpAddr::V6(v6)) => format!("[{v6}]:{port}"),
             _ => format!("{}:{port}", target.host()),
@@ -160,7 +160,11 @@ impl WebSocketConfig {
 /// percent-encoded NUL/CR/LF (`%00`, `%0d`, `%0a`, case-insensitive). Queries
 /// after `?` are allowed but subject to the same character restrictions.
 fn validate_request_path(path: &str) -> std::result::Result<(), WebSocketError> {
-    if path.is_empty() || path.len() > MAX_PATH_LEN || !path.starts_with('/') || path.starts_with("//") {
+    if path.is_empty()
+        || path.len() > MAX_PATH_LEN
+        || !path.starts_with('/')
+        || path.starts_with("//")
+    {
         return Err(WebSocketError::InvalidPath);
     }
     let bytes = path.as_bytes();
@@ -192,7 +196,10 @@ fn generate_client_key() -> std::result::Result<String, WebSocketError> {
 }
 
 /// Validate a complete HTTP handshake response header (including CRLFCRLF).
-fn validate_handshake_response(raw: &[u8], sent_key: &str) -> std::result::Result<(), WebSocketError> {
+fn validate_handshake_response(
+    raw: &[u8],
+    sent_key: &str,
+) -> std::result::Result<(), WebSocketError> {
     if !raw.ends_with(b"\r\n\r\n") || !raw.is_ascii() {
         return Err(WebSocketError::HandshakeMalformed);
     }
@@ -204,7 +211,9 @@ fn validate_handshake_response(raw: &[u8], sent_key: &str) -> std::result::Resul
     if status_parts.next() != Some("HTTP/1.1") {
         return Err(WebSocketError::HandshakeMalformed);
     }
-    let code = status_parts.next().ok_or(WebSocketError::HandshakeMalformed)?;
+    let code = status_parts
+        .next()
+        .ok_or(WebSocketError::HandshakeMalformed)?;
     if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_digit()) {
         return Err(WebSocketError::HandshakeMalformed);
     }
@@ -212,7 +221,10 @@ fn validate_handshake_response(raw: &[u8], sent_key: &str) -> std::result::Resul
         return Err(WebSocketError::HandshakeRejected);
     }
     let reason = status_parts.next().unwrap_or("");
-    if !reason.bytes().all(|b| b == b'\t' || (0x20..=0x7E).contains(&b)) {
+    if !reason
+        .bytes()
+        .all(|b| b == b'\t' || (0x20..=0x7E).contains(&b))
+    {
         return Err(WebSocketError::HandshakeMalformed);
     }
 
@@ -223,12 +235,17 @@ fn validate_handshake_response(raw: &[u8], sent_key: &str) -> std::result::Resul
         if line.is_empty() || line.starts_with(' ') || line.starts_with('\t') {
             return Err(WebSocketError::HandshakeMalformed);
         }
-        let (name, value) = line.split_once(':').ok_or(WebSocketError::HandshakeMalformed)?;
+        let (name, value) = line
+            .split_once(':')
+            .ok_or(WebSocketError::HandshakeMalformed)?;
         if name.is_empty() || !name.bytes().all(is_http_token_char) {
             return Err(WebSocketError::HandshakeMalformed);
         }
         let value = value.trim_matches(|c| c == ' ' || c == '\t');
-        if !value.bytes().all(|b| b == b'\t' || (0x20..=0x7E).contains(&b)) {
+        if !value
+            .bytes()
+            .all(|b| b == b'\t' || (0x20..=0x7E).contains(&b))
+        {
             return Err(WebSocketError::HandshakeMalformed);
         }
         if name.eq_ignore_ascii_case("upgrade") {
@@ -281,7 +298,23 @@ fn validate_handshake_response(raw: &[u8], sent_key: &str) -> std::result::Resul
 
 fn is_http_token_char(b: u8) -> bool {
     b.is_ascii_alphanumeric()
-        || matches!(b, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
+        || matches!(
+            b,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'.'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'|'
+                | b'~'
+        )
 }
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {
@@ -476,7 +509,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
         request.extend_from_slice(config.path.as_bytes());
         request.extend_from_slice(b" HTTP/1.1\r\nHost: ");
         request.extend_from_slice(config.host_header.as_bytes());
-        request.extend_from_slice(b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ");
+        request.extend_from_slice(
+            b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ",
+        );
         request.extend_from_slice(key.as_bytes());
         request.extend_from_slice(b"\r\nSec-WebSocket-Version: 13\r\n\r\n");
         stream.write_all(&request).await?;
@@ -592,7 +627,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
         self.write_queue.extend_from_slice(bytes);
     }
 
-    fn enqueue_frame(&mut self, opcode: u8, payload: &[u8]) -> std::result::Result<(), WebSocketError> {
+    fn enqueue_frame(
+        &mut self,
+        opcode: u8,
+        payload: &[u8],
+    ) -> std::result::Result<(), WebSocketError> {
         let frame = encode_client_frame(opcode, payload, true)?;
         self.enqueue_wire(&frame);
         Ok(())
@@ -700,7 +739,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
                 }
                 _ => unreachable!(),
             };
-            let payload_len = usize::try_from(payload_len_u64).map_err(|_| WebSocketError::FrameTooLarge)?;
+            let payload_len =
+                usize::try_from(payload_len_u64).map_err(|_| WebSocketError::FrameTooLarge)?;
             if is_control && payload_len > 125 {
                 return Err(WebSocketError::FragmentedControlFrame);
             }
@@ -723,7 +763,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
         }
     }
 
-    fn handle_frame(&mut self, meta: FrameMeta, payload: &[u8]) -> std::result::Result<(), WebSocketError> {
+    fn handle_frame(
+        &mut self,
+        meta: FrameMeta,
+        payload: &[u8],
+    ) -> std::result::Result<(), WebSocketError> {
         match meta.opcode {
             0x0 => self.handle_continuation(meta.fin, payload),
             0x1 => self.handle_new_data(meta.fin, DataKind::Text, payload),
@@ -749,7 +793,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
         }
     }
 
-    fn handle_new_data(&mut self, fin: bool, kind: DataKind, payload: &[u8]) -> std::result::Result<(), WebSocketError> {
+    fn handle_new_data(
+        &mut self,
+        fin: bool,
+        kind: DataKind,
+        payload: &[u8],
+    ) -> std::result::Result<(), WebSocketError> {
         if self.fragmented.is_some() {
             return Err(WebSocketError::ExpectedContinuation);
         }
@@ -758,7 +807,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
         }
         if kind == DataKind::Text {
             let mut validator = Utf8Validator::new();
-            validator.feed(payload, fin).map_err(|_| WebSocketError::InvalidText)?;
+            validator
+                .feed(payload, fin)
+                .map_err(|_| WebSocketError::InvalidText)?;
             if !fin {
                 self.fragmented = Some(FragmentState {
                     kind,
@@ -777,7 +828,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
         Ok(())
     }
 
-    fn handle_continuation(&mut self, fin: bool, payload: &[u8]) -> std::result::Result<(), WebSocketError> {
+    fn handle_continuation(
+        &mut self,
+        fin: bool,
+        payload: &[u8],
+    ) -> std::result::Result<(), WebSocketError> {
         let Some(fragment) = self.fragmented.as_mut() else {
             return Err(WebSocketError::UnexpectedContinuation);
         };
@@ -789,7 +844,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
             return Err(WebSocketError::MessageTooLarge);
         }
         if fragment.kind == DataKind::Text {
-            fragment.utf8.feed(payload, fin).map_err(|_| WebSocketError::InvalidText)?;
+            fragment
+                .utf8
+                .feed(payload, fin)
+                .map_err(|_| WebSocketError::InvalidText)?;
         }
         fragment.total_len = total;
         self.push_out(payload);
@@ -801,7 +859,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WebSocketStream<S> {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
         let this = self.as_mut().get_mut();
         if buf.remaining() == 0 {
             return Poll::Ready(Ok(()));
@@ -849,7 +911,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WebSocketStream<S> {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Ok(0)) => {
                     this.failed = true;
-                    return Poll::Ready(Err(TransportError::from(WebSocketError::UnexpectedEof).into_io()));
+                    return Poll::Ready(Err(
+                        TransportError::from(WebSocketError::UnexpectedEof).into_io()
+                    ));
                 }
                 Poll::Ready(Ok(_)) => {}
                 Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
@@ -859,7 +923,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WebSocketStream<S> {
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for WebSocketStream<S> {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
         let this = self.as_mut().get_mut();
         if this.failed || this.close_sent || this.received_close || this.shutdown {
             return Poll::Ready(Err(closed_io()));
@@ -953,7 +1021,12 @@ fn closed_io() -> io::Error {
 }
 
 /// Encode one masked client frame with an explicit masking key.
-fn encode_client_frame_with_key(opcode: u8, payload: &[u8], fin: bool, mask_key: [u8; 4]) -> Vec<u8> {
+fn encode_client_frame_with_key(
+    opcode: u8,
+    payload: &[u8],
+    fin: bool,
+    mask_key: [u8; 4],
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 + 8 + 4 + payload.len());
     out.push((if fin { 0x80 } else { 0 }) | (opcode & 0x0F));
     let len = payload.len();
@@ -973,7 +1046,11 @@ fn encode_client_frame_with_key(opcode: u8, payload: &[u8], fin: bool, mask_key:
     out
 }
 
-fn encode_client_frame(opcode: u8, payload: &[u8], fin: bool) -> std::result::Result<Vec<u8>, WebSocketError> {
+fn encode_client_frame(
+    opcode: u8,
+    payload: &[u8],
+    fin: bool,
+) -> std::result::Result<Vec<u8>, WebSocketError> {
     let mut mask_key = [0u8; 4];
     let rng = SystemRandom::new();
     ring::rand::SecureRandom::fill(&rng, &mut mask_key).map_err(|_| WebSocketError::RngFailed)?;
@@ -1084,30 +1161,102 @@ mod tests {
         assert!(validate_handshake_response(&response(""), RFC_KEY).is_ok());
         let custom = b"HTTP/1.1 101\r\nupgrade: WebSocket\r\nconnection: keep-alive, UPGRADE\r\nSEC-WEBSOCKET-ACCEPT: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nServer: test\r\n\r\n";
         assert!(validate_handshake_response(custom, RFC_KEY).is_ok());
-        assert_eq!(validate_handshake_response(b"HTTP/1.1 200 OK\r\n\r\n", RFC_KEY).unwrap_err(), WebSocketError::HandshakeRejected);
-        assert_eq!(validate_handshake_response(b"HTTP/1.1 101 Switching Protocols\n\n", RFC_KEY).unwrap_err(), WebSocketError::HandshakeMalformed);
-        assert_eq!(validate_handshake_response(b"HTTP/1.0 101 Switching Protocols\r\n\r\n", RFC_KEY).unwrap_err(), WebSocketError::HandshakeMalformed);
-        let wrong_accept = String::from_utf8(response("")).unwrap().replace(RFC_ACCEPT, "AAAAAAAAAAAAAAAAAAAAAAAAAAA=");
-        assert_eq!(validate_handshake_response(wrong_accept.as_bytes(), RFC_KEY).unwrap_err(), WebSocketError::HandshakeInvalidAccept);
-        assert_eq!(validate_handshake_response(&response("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"), RFC_KEY).unwrap_err(), WebSocketError::HandshakeInvalidAccept);
+        assert_eq!(
+            validate_handshake_response(b"HTTP/1.1 200 OK\r\n\r\n", RFC_KEY).unwrap_err(),
+            WebSocketError::HandshakeRejected
+        );
+        assert_eq!(
+            validate_handshake_response(b"HTTP/1.1 101 Switching Protocols\n\n", RFC_KEY)
+                .unwrap_err(),
+            WebSocketError::HandshakeMalformed
+        );
+        assert_eq!(
+            validate_handshake_response(b"HTTP/1.0 101 Switching Protocols\r\n\r\n", RFC_KEY)
+                .unwrap_err(),
+            WebSocketError::HandshakeMalformed
+        );
+        let wrong_accept = String::from_utf8(response(""))
+            .unwrap()
+            .replace(RFC_ACCEPT, "AAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        assert_eq!(
+            validate_handshake_response(wrong_accept.as_bytes(), RFC_KEY).unwrap_err(),
+            WebSocketError::HandshakeInvalidAccept
+        );
+        assert_eq!(
+            validate_handshake_response(
+                &response("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"),
+                RFC_KEY
+            )
+            .unwrap_err(),
+            WebSocketError::HandshakeInvalidAccept
+        );
     }
 
     #[test]
     fn handshake_rejects_missing_or_ambiguous_headers() {
         let base = String::from_utf8(response("")).unwrap();
         let cases = [
-            (base.replace("Upgrade: websocket\r\n", ""), "TRANSPORT_WS_HANDSHAKE_INVALID_UPGRADE"),
-            (base.replace("Upgrade: websocket\r\n", "Upgrade: h2c\r\n"), "TRANSPORT_WS_HANDSHAKE_INVALID_UPGRADE"),
-            (base.replace("Upgrade: websocket\r\n", "Upgrade: websocket\r\nUpgrade: websocket\r\n"), "TRANSPORT_WS_HANDSHAKE_INVALID_UPGRADE"),
-            (base.replace("Connection: Upgrade\r\n", ""), "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION"),
-            (base.replace("Connection: Upgrade\r\n", "Connection: keep-alive\r\n"), "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION"),
-            (base.replace("Connection: Upgrade\r\n", "Connection: Upgrade, \r\n"), "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION"),
-            (base.replace("Connection: Upgrade\r\n", "Connection: Upgrade\r\nConnection: Upgrade\r\n"), "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION"),
-            (String::from_utf8(response("Sec-WebSocket-Extensions: permessage-deflate\r\n")).unwrap(), "TRANSPORT_WS_HANDSHAKE_UNSUPPORTED_EXTENSION"),
-            (String::from_utf8(response("Sec-WebSocket-Protocol: chat\r\n")).unwrap(), "TRANSPORT_WS_HANDSHAKE_UNSUPPORTED_SUBPROTOCOL"),
-            (base.replace("Upgrade: websocket", "Upgrade : websocket"), "TRANSPORT_WS_HANDSHAKE_MALFORMED"),
-            (base.replace("Connection: Upgrade\r\n", "Connection: Upgrade\r\n folded\r\n"), "TRANSPORT_WS_HANDSHAKE_MALFORMED"),
-            (base.replace("Upgrade: websocket\r\n", "Upgrade: websocket\r\nBad@Name: x\r\n"), "TRANSPORT_WS_HANDSHAKE_MALFORMED"),
+            (
+                base.replace("Upgrade: websocket\r\n", ""),
+                "TRANSPORT_WS_HANDSHAKE_INVALID_UPGRADE",
+            ),
+            (
+                base.replace("Upgrade: websocket\r\n", "Upgrade: h2c\r\n"),
+                "TRANSPORT_WS_HANDSHAKE_INVALID_UPGRADE",
+            ),
+            (
+                base.replace(
+                    "Upgrade: websocket\r\n",
+                    "Upgrade: websocket\r\nUpgrade: websocket\r\n",
+                ),
+                "TRANSPORT_WS_HANDSHAKE_INVALID_UPGRADE",
+            ),
+            (
+                base.replace("Connection: Upgrade\r\n", ""),
+                "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION",
+            ),
+            (
+                base.replace("Connection: Upgrade\r\n", "Connection: keep-alive\r\n"),
+                "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION",
+            ),
+            (
+                base.replace("Connection: Upgrade\r\n", "Connection: Upgrade, \r\n"),
+                "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION",
+            ),
+            (
+                base.replace(
+                    "Connection: Upgrade\r\n",
+                    "Connection: Upgrade\r\nConnection: Upgrade\r\n",
+                ),
+                "TRANSPORT_WS_HANDSHAKE_INVALID_CONNECTION",
+            ),
+            (
+                String::from_utf8(response("Sec-WebSocket-Extensions: permessage-deflate\r\n"))
+                    .unwrap(),
+                "TRANSPORT_WS_HANDSHAKE_UNSUPPORTED_EXTENSION",
+            ),
+            (
+                String::from_utf8(response("Sec-WebSocket-Protocol: chat\r\n")).unwrap(),
+                "TRANSPORT_WS_HANDSHAKE_UNSUPPORTED_SUBPROTOCOL",
+            ),
+            (
+                base.replace("Upgrade: websocket", "Upgrade : websocket"),
+                "TRANSPORT_WS_HANDSHAKE_MALFORMED",
+            ),
+            (
+                base.replace(
+                    "Connection: Upgrade\r\n",
+                    "Connection: Upgrade\r\n folded\r\n",
+                ),
+                "TRANSPORT_WS_HANDSHAKE_MALFORMED",
+            ),
+            (
+                base.replace(
+                    "Upgrade: websocket\r\n",
+                    "Upgrade: websocket\r\nBad@Name: x\r\n",
+                ),
+                "TRANSPORT_WS_HANDSHAKE_MALFORMED",
+            ),
         ];
         for (raw, expected) in cases {
             let err = validate_handshake_response(raw.as_bytes(), RFC_KEY).unwrap_err();
@@ -1118,13 +1267,33 @@ mod tests {
     #[test]
     fn path_and_host_validation() {
         for good in ["/", "/chat", "/chat?room=1&x=%20", "/a-b_c~d/", "/ws?q=a/b"] {
-            assert!(WebSocketConfig::new(good, "example.com:443").is_ok(), "rejected {good:?}");
+            assert!(
+                WebSocketConfig::new(good, "example.com:443").is_ok(),
+                "rejected {good:?}"
+            );
         }
         for bad in [
-            "", "chat", "//evil", "/a b", "/a\r\nX: y", "/a\t", "/a#frag", "/a\\b", "/%0d%0aX:y", "/ws?x=%0A",
-            "/ws?x=%00", "/café", "/\x7f",
+            "",
+            "chat",
+            "//evil",
+            "/a b",
+            "/a\r\nX: y",
+            "/a\t",
+            "/a#frag",
+            "/a\\b",
+            "/%0d%0aX:y",
+            "/ws?x=%0A",
+            "/ws?x=%00",
+            "/café",
+            "/\x7f",
         ] {
-            assert!(matches!(WebSocketConfig::new(bad, "example.com"), Err(TransportError::WebSocket(WebSocketError::InvalidPath))), "accepted {bad:?}");
+            assert!(
+                matches!(
+                    WebSocketConfig::new(bad, "example.com"),
+                    Err(TransportError::WebSocket(WebSocketError::InvalidPath))
+                ),
+                "accepted {bad:?}"
+            );
         }
         assert!(WebSocketConfig::new("/", "example.com\r\nX: y").is_err());
         assert!(WebSocketConfig::new("/", "example.com:0").is_err());
@@ -1140,12 +1309,28 @@ mod tests {
         assert_eq!(base.max_frame_size(), DEFAULT_MAX_FRAME_SIZE);
         assert_eq!(base.max_message_size(), DEFAULT_MAX_MESSAGE_SIZE);
         assert!(base.clone().with_max_frame_size(0).is_err());
-        assert!(base.clone().with_max_frame_size(MAX_FRAME_SIZE_LIMIT + 1).is_err());
-        assert!(base.clone().with_max_frame_size(16).unwrap().with_max_message_size(8).is_err());
-        let small = base.clone().with_max_frame_size(16).unwrap().with_max_message_size(16).unwrap();
+        assert!(base
+            .clone()
+            .with_max_frame_size(MAX_FRAME_SIZE_LIMIT + 1)
+            .is_err());
+        assert!(base
+            .clone()
+            .with_max_frame_size(16)
+            .unwrap()
+            .with_max_message_size(8)
+            .is_err());
+        let small = base
+            .clone()
+            .with_max_frame_size(16)
+            .unwrap()
+            .with_max_message_size(16)
+            .unwrap();
         assert_eq!(small.max_frame_size(), 16);
         assert!(base.clone().with_max_handshake_size(3).is_err());
-        assert!(base.clone().with_max_handshake_size(MAX_HANDSHAKE_SIZE_LIMIT + 1).is_err());
+        assert!(base
+            .clone()
+            .with_max_handshake_size(MAX_HANDSHAKE_SIZE_LIMIT + 1)
+            .is_err());
     }
 
     #[test]
@@ -1153,7 +1338,10 @@ mod tests {
         let key = [0x37, 0xfa, 0x21, 0x3d];
         // RFC 6455 section 5.7 masked "Hello" example.
         let frame = encode_client_frame_with_key(0x1, b"Hello", true, key);
-        assert_eq!(frame, vec![0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58]);
+        assert_eq!(
+            frame,
+            vec![0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58]
+        );
         // Empty masked frame still carries MASK bit and 4-byte key.
         let empty = encode_client_frame_with_key(0x2, b"", true, [1, 2, 3, 4]);
         assert_eq!(empty, vec![0x82, 0x80, 1, 2, 3, 4]);
@@ -1177,8 +1365,14 @@ mod tests {
     #[test]
     fn close_payload_validation() {
         assert_eq!(parse_close_payload(&[]).unwrap(), Vec::<u8>::new());
-        assert_eq!(parse_close_payload(&[0x03, 0xE8]).unwrap(), vec![0x03, 0xE8]);
-        assert_eq!(parse_close_payload(&[0x03, 0xE8, b'o', b'k']).unwrap(), vec![0x03, 0xE8]);
+        assert_eq!(
+            parse_close_payload(&[0x03, 0xE8]).unwrap(),
+            vec![0x03, 0xE8]
+        );
+        assert_eq!(
+            parse_close_payload(&[0x03, 0xE8, b'o', b'k']).unwrap(),
+            vec![0x03, 0xE8]
+        );
         assert!(parse_close_payload(&[0x03]).is_err());
         assert!(parse_close_payload(&[0x03, 0xED]).is_err()); // 1005 forbidden
         assert!(parse_close_payload(&[0x03, 0xEE]).is_err()); // 1006 forbidden
@@ -1186,7 +1380,10 @@ mod tests {
         assert!(parse_close_payload(&[0x00, 0x00]).is_err()); // 0 invalid
         assert!(parse_close_payload(&[0x13, 0x88]).is_err()); // 5000 invalid
         assert!(parse_close_payload(&[0x0B, 0xB8, 0xFF]).is_err()); // invalid UTF-8 reason
-        assert_eq!(parse_close_payload(&[0x0B, 0xB8, b'o', b'k']).unwrap(), vec![0x0B, 0xB8]);
+        assert_eq!(
+            parse_close_payload(&[0x0B, 0xB8, b'o', b'k']).unwrap(),
+            vec![0x0B, 0xB8]
+        );
     }
 
     #[test]
@@ -1205,7 +1402,14 @@ mod tests {
         let mut v = Utf8Validator::new();
         assert!(v.feed(&euro[..2], false).is_ok());
         assert!(v.feed(&[], true).is_err());
-        for bad in [&[0xC0u8, 0x80][..], &[0x80], &[0xE0, 0x80, 0x80], &[0xF4, 0x90, 0x80, 0x80], &[0xED, 0xA0, 0x80], &[0xFF]] {
+        for bad in [
+            &[0xC0u8, 0x80][..],
+            &[0x80],
+            &[0xE0, 0x80, 0x80],
+            &[0xF4, 0x90, 0x80, 0x80],
+            &[0xED, 0xA0, 0x80],
+            &[0xFF],
+        ] {
             let mut v = Utf8Validator::new();
             assert!(v.feed(bad, true).is_err(), "accepted {bad:?}");
         }

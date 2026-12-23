@@ -277,8 +277,15 @@ mod tests {
         invalid.push(SAMPLE.replacen('1', "１", 1)); // full-width digit
         for bad in invalid {
             let err = Uuid::parse_str(&bad).unwrap_err();
-            assert_eq!(err.code(), "TRANSPORT_VLESS_INVALID_UUID", "accepted {bad:?}");
-            assert_eq!(VlessConfig::new(&bad).unwrap_err().code(), "TRANSPORT_VLESS_INVALID_UUID");
+            assert_eq!(
+                err.code(),
+                "TRANSPORT_VLESS_INVALID_UUID",
+                "accepted {bad:?}"
+            );
+            assert_eq!(
+                VlessConfig::new(&bad).unwrap_err().code(),
+                "TRANSPORT_VLESS_INVALID_UUID"
+            );
         }
     }
 
@@ -306,7 +313,13 @@ mod tests {
         assert_eq!(req[0], 0);
         // VLESS IPv6 addresses are ATYP 3 followed directly by 16 raw octets.
         assert_eq!(&req[17..22], &[0, 1, 0x01, 0xbb, 3]);
-        assert_eq!(&req[22..], &"2001:db8::1".parse::<std::net::Ipv6Addr>().unwrap().octets());
+        assert_eq!(
+            &req[22..],
+            &"2001:db8::1"
+                .parse::<std::net::Ipv6Addr>()
+                .unwrap()
+                .octets()
+        );
         assert_eq!(req.len(), 1 + 16 + 1 + 1 + 2 + 1 + 16);
     }
 
@@ -317,13 +330,25 @@ mod tests {
         wire.extend_from_slice(b"hello payload");
         let mut cursor = std::io::Cursor::new(wire);
         let response = read_vless_response(&mut cursor).await.unwrap();
-        assert_eq!(response, VlessResponse { version: 0, addons_len: 3 });
+        assert_eq!(
+            response,
+            VlessResponse {
+                version: 0,
+                addons_len: 3
+            }
+        );
         let mut rest = Vec::new();
         cursor.read_to_end(&mut rest).await.unwrap();
         assert_eq!(rest, b"hello payload");
 
         let mut zero_addons = std::io::Cursor::new(vec![0u8, 0, b'x', b'y']);
-        assert_eq!(read_vless_response(&mut zero_addons).await.unwrap(), VlessResponse { version: 0, addons_len: 0 });
+        assert_eq!(
+            read_vless_response(&mut zero_addons).await.unwrap(),
+            VlessResponse {
+                version: 0,
+                addons_len: 0
+            }
+        );
         let mut rest = Vec::new();
         zero_addons.read_to_end(&mut rest).await.unwrap();
         assert_eq!(rest, b"xy");
@@ -332,12 +357,21 @@ mod tests {
     #[tokio::test]
     async fn response_rejects_bad_version_and_truncation() {
         let mut bad = std::io::Cursor::new(vec![1u8, 0]);
-        assert_eq!(read_vless_response(&mut bad).await.unwrap_err().code(), "TRANSPORT_VLESS_INVALID_RESPONSE_VERSION");
+        assert_eq!(
+            read_vless_response(&mut bad).await.unwrap_err().code(),
+            "TRANSPORT_VLESS_INVALID_RESPONSE_VERSION"
+        );
         let mut bad2 = std::io::Cursor::new(vec![2u8, 200]);
-        assert_eq!(read_vless_response(&mut bad2).await.unwrap_err().code(), "TRANSPORT_VLESS_INVALID_RESPONSE_VERSION");
+        assert_eq!(
+            read_vless_response(&mut bad2).await.unwrap_err().code(),
+            "TRANSPORT_VLESS_INVALID_RESPONSE_VERSION"
+        );
         for truncated in [vec![], vec![0u8], vec![0u8, 3, b'a', b'b'], vec![0u8, 200]] {
             let mut cursor = std::io::Cursor::new(truncated);
-            assert_eq!(read_vless_response(&mut cursor).await.unwrap_err().code(), "TRANSPORT_VLESS_TRUNCATED_RESPONSE");
+            assert_eq!(
+                read_vless_response(&mut cursor).await.unwrap_err().code(),
+                "TRANSPORT_VLESS_TRUNCATED_RESPONSE"
+            );
         }
     }
 
@@ -359,10 +393,15 @@ mod tests {
             let mut payload = vec![0u8; 4];
             server.read_exact(&mut payload).await.unwrap();
             assert_eq!(payload, b"ping");
-            server.write_all(&[0, 2, b'o', b'k', b'p', b'o', b'n', b'g']).await.unwrap();
+            server
+                .write_all(&[0, 2, b'o', b'k', b'p', b'o', b'n', b'g'])
+                .await
+                .unwrap();
             server.flush().await.unwrap();
         });
-        let mut stream = establish(client, &cfg, &target_clone, b"ping").await.unwrap();
+        let mut stream = establish(client, &cfg, &target_clone, b"ping")
+            .await
+            .unwrap();
         server_task.await.unwrap();
         let mut rest = Vec::new();
         stream.read_to_end(&mut rest).await.unwrap();

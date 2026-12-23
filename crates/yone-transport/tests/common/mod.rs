@@ -49,7 +49,10 @@ pub async fn read_http_head<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Vec<
     let mut buf = Vec::new();
     let mut byte = [0u8; 1];
     loop {
-        let n = stream.read(&mut byte).await.map_err(|e| format!("read header: {e}"))?;
+        let n = stream
+            .read(&mut byte)
+            .await
+            .map_err(|e| format!("read header: {e}"))?;
         if n == 0 {
             return Err("EOF while reading HTTP header".into());
         }
@@ -87,7 +90,9 @@ impl ClientHandshake {
         if values.len() == 1 {
             Ok(values[0])
         } else {
-            Err(format!("expected exactly one {name} header, got {values:?}"))
+            Err(format!(
+                "expected exactly one {name} header, got {values:?}"
+            ))
         }
     }
 }
@@ -117,11 +122,18 @@ pub fn parse_client_handshake(raw: &[u8]) -> Result<ClientHandshake, String> {
             return Err("unexpected empty header line".into());
         }
         let (name, value) = line.split_once(':').ok_or("header without colon")?;
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)) {
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+        {
             return Err(format!("invalid header name {name:?}"));
         }
         let value = value.trim_matches([' ', '\t']);
-        if !value.bytes().all(|b| b == b'\t' || (0x20..=0x7e).contains(&b)) {
+        if !value
+            .bytes()
+            .all(|b| b == b'\t' || (0x20..=0x7e).contains(&b))
+        {
             return Err(format!("invalid header value for {name}"));
         }
         headers.push((name.to_string(), value.to_string()));
@@ -135,18 +147,26 @@ pub fn parse_client_handshake(raw: &[u8]) -> Result<ClientHandshake, String> {
         raw: raw.to_vec(),
     };
     let key = handshake.single("sec-websocket-key")?.to_string();
-    let decoded = BASE64.decode(key.as_bytes()).map_err(|_| "Sec-WebSocket-Key is not base64")?;
+    let decoded = BASE64
+        .decode(key.as_bytes())
+        .map_err(|_| "Sec-WebSocket-Key is not base64")?;
     if decoded.len() != 16 {
         return Err("Sec-WebSocket-Key does not decode to 16 bytes".into());
     }
     if handshake.single("sec-websocket-version")? != "13" {
         return Err("Sec-WebSocket-Version must be 13".into());
     }
-    if !handshake.single("upgrade")?.eq_ignore_ascii_case("websocket") {
+    if !handshake
+        .single("upgrade")?
+        .eq_ignore_ascii_case("websocket")
+    {
         return Err("Upgrade must be websocket".into());
     }
     let connection = handshake.single("connection")?;
-    if !connection.split(',').any(|token| token.trim().eq_ignore_ascii_case("upgrade")) {
+    if !connection
+        .split(',')
+        .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
+    {
         return Err("Connection must contain Upgrade".into());
     }
     if handshake.single("host")?.is_empty() {
@@ -180,9 +200,15 @@ pub async fn accept_client_handshake<S: AsyncRead + AsyncWrite + Unpin>(
         accept_for_key(&request.key)
     );
     for chunk in response.as_bytes().chunks(3) {
-        stream.write_all(chunk).await.map_err(|e| format!("write 101: {e}"))?;
+        stream
+            .write_all(chunk)
+            .await
+            .map_err(|e| format!("write 101: {e}"))?;
     }
-    stream.flush().await.map_err(|e| format!("flush 101: {e}"))?;
+    stream
+        .flush()
+        .await
+        .map_err(|e| format!("flush 101: {e}"))?;
     Ok(request)
 }
 
@@ -213,9 +239,14 @@ pub struct ClientFrame {
 }
 
 /// Read and unmask a client-to-server frame, enforcing the RFC masking rule.
-pub async fn read_client_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<ClientFrame, String> {
+pub async fn read_client_frame<S: AsyncRead + Unpin>(
+    stream: &mut S,
+) -> Result<ClientFrame, String> {
     let mut head = [0u8; 2];
-    stream.read_exact(&mut head).await.map_err(|e| format!("read frame header: {e}"))?;
+    stream
+        .read_exact(&mut head)
+        .await
+        .map_err(|e| format!("read frame header: {e}"))?;
     if head[0] & 0x70 != 0 {
         return Err("client frame has reserved bits set".into());
     }
@@ -230,7 +261,10 @@ pub async fn read_client_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<C
         0..=125 => short_len as usize,
         126 => {
             let mut ext = [0u8; 2];
-            stream.read_exact(&mut ext).await.map_err(|e| format!("read 126 length: {e}"))?;
+            stream
+                .read_exact(&mut ext)
+                .await
+                .map_err(|e| format!("read 126 length: {e}"))?;
             let len = u16::from_be_bytes(ext) as usize;
             if len < 126 {
                 return Err("client used non-minimal 126 length".into());
@@ -239,7 +273,10 @@ pub async fn read_client_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<C
         }
         127 => {
             let mut ext = [0u8; 8];
-            stream.read_exact(&mut ext).await.map_err(|e| format!("read 127 length: {e}"))?;
+            stream
+                .read_exact(&mut ext)
+                .await
+                .map_err(|e| format!("read 127 length: {e}"))?;
             let len_u64 = u64::from_be_bytes(ext);
             if len_u64 & (1 << 63) != 0 {
                 return Err("client frame length has high bit set".into());
@@ -256,20 +293,37 @@ pub async fn read_client_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<C
         return Err(format!("unexpectedly large client frame: {len}"));
     }
     let mut mask = [0u8; 4];
-    stream.read_exact(&mut mask).await.map_err(|e| format!("read mask: {e}"))?;
+    stream
+        .read_exact(&mut mask)
+        .await
+        .map_err(|e| format!("read mask: {e}"))?;
     let mut payload = vec![0u8; len];
-    stream.read_exact(&mut payload).await.map_err(|e| format!("read payload: {e}"))?;
+    stream
+        .read_exact(&mut payload)
+        .await
+        .map_err(|e| format!("read payload: {e}"))?;
     for (i, byte) in payload.iter_mut().enumerate() {
         *byte ^= mask[i % 4];
     }
-    Ok(ClientFrame { fin, opcode, payload, mask })
+    Ok(ClientFrame {
+        fin,
+        opcode,
+        payload,
+        mask,
+    })
 }
 
 /// Read one complete WebSocket-framed application byte count from binary server frames.
-pub async fn send_server_binary<S: AsyncWrite + Unpin>(stream: &mut S, payload: &[u8]) -> Result<(), String> {
+pub async fn send_server_binary<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    payload: &[u8],
+) -> Result<(), String> {
     stream
         .write_all(&encode_server_frame(true, 0x2, payload))
         .await
         .map_err(|e| format!("write binary frame: {e}"))?;
-    stream.flush().await.map_err(|e| format!("flush binary frame: {e}"))
+    stream
+        .flush()
+        .await
+        .map_err(|e| format!("flush binary frame: {e}"))
 }

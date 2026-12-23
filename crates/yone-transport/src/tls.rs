@@ -9,8 +9,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use rustls::CertificateError;
 use rustls::pki_types::{CertificateDer, ServerName};
+use rustls::CertificateError;
 use rustls::{AlertDescription, ClientConfig, Error as RustlsError, RootCertStore};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
@@ -158,7 +158,10 @@ impl TlsClientBuilder {
             return Err(TlsError::InvalidAlpnProtocol.into());
         }
         let roots = build_root_store(&self.anchors)?;
-        #[allow(deprecated, reason = "ring provider avoids an aws-lc native dependency")]
+        #[allow(
+            deprecated,
+            reason = "ring provider avoids an aws-lc native dependency"
+        )]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -201,10 +204,10 @@ fn parse_server_name(raw: &str) -> std::result::Result<ServerName<'static>, TlsE
     }
     // Reject non-canonical DNS (underscores, wildcards, whitespace, non-ASCII,
     // dangling dots) before handing the name to rustls for final validation.
-    if unbracketed.parse::<std::net::IpAddr>().is_err() {
-        if unbracketed.contains(':') || !crate::address::is_valid_dns_name(unbracketed) {
-            return Err(TlsError::InvalidServerName);
-        }
+    if unbracketed.parse::<std::net::IpAddr>().is_err()
+        && (unbracketed.contains(':') || !crate::address::is_valid_dns_name(unbracketed))
+    {
+        return Err(TlsError::InvalidServerName);
     }
     ServerName::try_from(unbracketed.to_owned()).map_err(|_| TlsError::InvalidServerName)
 }
@@ -391,9 +394,18 @@ mod tests {
         assert!(TlsClientBuilder::new("::1").is_ok());
         assert!(TlsClientBuilder::new("[::1]").is_ok());
         for bad in [
-            "", " example.com", "example.com\r\n", "*.example.com", "user@example.com",
-            "example.com.", "[example.com]", "[127.0.0.1]", "::1%eth0", "256.0.0.1",
-            "bad_host.example", "a/b",
+            "",
+            " example.com",
+            "example.com\r\n",
+            "*.example.com",
+            "user@example.com",
+            "example.com.",
+            "[example.com]",
+            "[127.0.0.1]",
+            "::1%eth0",
+            "256.0.0.1",
+            "bad_host.example",
+            "a/b",
         ] {
             assert!(TlsClientBuilder::new(bad).is_err(), "accepted {bad:?}");
         }
@@ -405,7 +417,10 @@ mod tests {
             .unwrap()
             .alpn_protocols(["http/1.1".as_bytes(), b"h2"])
             .is_ok());
-        assert!(TlsClientBuilder::new("example.com").unwrap().alpn_protocols([b"".as_slice()]).is_err());
+        assert!(TlsClientBuilder::new("example.com")
+            .unwrap()
+            .alpn_protocols([b"".as_slice()])
+            .is_err());
         assert!(TlsClientBuilder::new("example.com")
             .unwrap()
             .alpn_protocols([vec![b'x'; 256]])
@@ -415,17 +430,41 @@ mod tests {
     #[test]
     fn empty_and_invalid_custom_roots_are_rejected() {
         let builder = TlsClientBuilder::new("example.com").unwrap();
-        assert_eq!(TlsClientBuilder::new("example.com").unwrap().trust_anchors(TrustAnchors::Custom(vec![])).build().unwrap_err().code(), "TRANSPORT_TLS_NO_TRUST_ANCHORS");
-        assert_eq!(builder.with_custom_root([0u8; 8]).build().unwrap_err().code(), "TRANSPORT_TLS_INVALID_TRUST_ANCHOR");
+        assert_eq!(
+            TlsClientBuilder::new("example.com")
+                .unwrap()
+                .trust_anchors(TrustAnchors::Custom(vec![]))
+                .build()
+                .unwrap_err()
+                .code(),
+            "TRANSPORT_TLS_NO_TRUST_ANCHORS"
+        );
+        assert_eq!(
+            builder
+                .with_custom_root([0u8; 8])
+                .build()
+                .unwrap_err()
+                .code(),
+            "TRANSPORT_TLS_INVALID_TRUST_ANCHOR"
+        );
     }
 
     #[test]
     fn default_and_platform_builders_do_not_panic() {
-        let webpki = TlsClientBuilder::new("example.com").unwrap().alpn_protocols(["h2" ]).unwrap().build().unwrap();
+        let webpki = TlsClientBuilder::new("example.com")
+            .unwrap()
+            .alpn_protocols(["h2"])
+            .unwrap()
+            .build()
+            .unwrap();
         assert!(format!("{webpki:?}").contains("TlsClient"));
         // Platform roots exist on desktop macOS/Linux; if a bare environment has
         // none, the builder must fail explicitly rather than accept anything.
-        match TlsClientBuilder::new("example.com").unwrap().with_platform_roots().build() {
+        match TlsClientBuilder::new("example.com")
+            .unwrap()
+            .with_platform_roots()
+            .build()
+        {
             Ok(_) => {}
             Err(err) => assert_eq!(err.code(), "TRANSPORT_TLS_PLATFORM_ROOTS_UNAVAILABLE"),
         }
@@ -437,21 +476,39 @@ mod tests {
             io::ErrorKind::InvalidData,
             RustlsError::InvalidCertificate(CertificateError::NotValidForName),
         );
-        assert_eq!(classify_connect_error(mismatch).code(), "TRANSPORT_TLS_HOSTNAME_MISMATCH");
+        assert_eq!(
+            classify_connect_error(mismatch).code(),
+            "TRANSPORT_TLS_HOSTNAME_MISMATCH"
+        );
         let bad = io::Error::new(
             io::ErrorKind::InvalidData,
             RustlsError::InvalidCertificate(CertificateError::UnknownIssuer),
         );
-        assert_eq!(classify_connect_error(bad).code(), "TRANSPORT_TLS_CERTIFICATE_INVALID");
+        assert_eq!(
+            classify_connect_error(bad).code(),
+            "TRANSPORT_TLS_CERTIFICATE_INVALID"
+        );
         let alert = io::Error::new(
             io::ErrorKind::InvalidData,
             RustlsError::AlertReceived(AlertDescription::UnknownCA),
         );
-        assert_eq!(classify_connect_error(alert).code(), "TRANSPORT_TLS_CERTIFICATE_INVALID");
-        let alpn = io::Error::new(io::ErrorKind::InvalidData, RustlsError::NoApplicationProtocol);
-        assert_eq!(classify_connect_error(alpn).code(), "TRANSPORT_TLS_ALPN_FAILED");
+        assert_eq!(
+            classify_connect_error(alert).code(),
+            "TRANSPORT_TLS_CERTIFICATE_INVALID"
+        );
+        let alpn = io::Error::new(
+            io::ErrorKind::InvalidData,
+            RustlsError::NoApplicationProtocol,
+        );
+        assert_eq!(
+            classify_connect_error(alpn).code(),
+            "TRANSPORT_TLS_ALPN_FAILED"
+        );
         let reset = io::Error::from(io::ErrorKind::ConnectionReset);
         assert_eq!(classify_connect_error(reset).code(), "TRANSPORT_IO_ERROR");
-        assert_eq!(TransportError::Tls(TlsError::CertificateInvalid).to_string(), "TRANSPORT_TLS_CERTIFICATE_INVALID");
+        assert_eq!(
+            TransportError::Tls(TlsError::CertificateInvalid).to_string(),
+            "TRANSPORT_TLS_CERTIFICATE_INVALID"
+        );
     }
 }

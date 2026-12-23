@@ -31,7 +31,11 @@ fn sha224_hex(password: &[u8]) -> Zeroizing<Vec<u8>> {
 /// The address is encoded as ATYP + address + big-endian port (exactly as in
 /// SOCKS5/SIP004). An empty password is rejected. No extra bytes or padding are
 /// inserted; `initial_payload` is appended verbatim and may be empty.
-pub fn build_trojan_request(password: &str, target: &TargetAddr, initial_payload: &[u8]) -> Result<Vec<u8>> {
+pub fn build_trojan_request(
+    password: &str,
+    target: &TargetAddr,
+    initial_payload: &[u8],
+) -> Result<Vec<u8>> {
     if password.is_empty() {
         return Err(TrojanError::InvalidPassword.into());
     }
@@ -121,10 +125,16 @@ mod tests {
         // NIST SHA-224("abc") = 23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7
         let abc = sha224_hex(b"abc");
         assert_eq!(abc.len(), 56);
-        assert_eq!(&abc[..], b"23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7");
+        assert_eq!(
+            &abc[..],
+            b"23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"
+        );
         // SHA-224("password") = d63dc919e201d7bc4c825630d2cf25fdc93d4b2f0d46706d29038d01
         let pwd = sha224_hex(b"password");
-        assert_eq!(&pwd[..], b"d63dc919e201d7bc4c825630d2cf25fdc93d4b2f0d46706d29038d01");
+        assert_eq!(
+            &pwd[..],
+            b"d63dc919e201d7bc4c825630d2cf25fdc93d4b2f0d46706d29038d01"
+        );
     }
 
     #[test]
@@ -160,7 +170,12 @@ mod tests {
         let mut expected6 = Vec::new();
         expected6.extend_from_slice(hash.as_bytes());
         expected6.extend_from_slice(b"\r\n\x01\x04");
-        expected6.extend_from_slice(&"2001:db8::1".parse::<std::net::Ipv6Addr>().unwrap().octets());
+        expected6.extend_from_slice(
+            &"2001:db8::1"
+                .parse::<std::net::Ipv6Addr>()
+                .unwrap()
+                .octets(),
+        );
         expected6.extend_from_slice(&8443u16.to_be_bytes());
         expected6.extend_from_slice(b"\r\n");
         assert_eq!(req6, expected6);
@@ -170,11 +185,20 @@ mod tests {
     fn config_matches_pure_builder_and_redacts_password() {
         let cfg = TrojanConfig::new("password").unwrap();
         let target = TargetAddr::domain("example.com", 80).unwrap();
-        assert_eq!(cfg.request(&target, b"xyz"), build_trojan_request("password", &target, b"xyz").unwrap());
+        assert_eq!(
+            cfg.request(&target, b"xyz"),
+            build_trojan_request("password", &target, b"xyz").unwrap()
+        );
         let debug = format!("{cfg:?}");
         assert!(!debug.contains("d63dc919"));
         assert!(debug.contains("redacted"));
-        assert_eq!(TrojanConfig::new("").unwrap_err().code(), "TRANSPORT_TROJAN_INVALID_PASSWORD");
-        assert_eq!(build_trojan_request("", &target, b"").unwrap_err().code(), "TRANSPORT_TROJAN_INVALID_PASSWORD");
+        assert_eq!(
+            TrojanConfig::new("").unwrap_err().code(),
+            "TRANSPORT_TROJAN_INVALID_PASSWORD"
+        );
+        assert_eq!(
+            build_trojan_request("", &target, b"").unwrap_err().code(),
+            "TRANSPORT_TROJAN_INVALID_PASSWORD"
+        );
     }
 }
