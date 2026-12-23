@@ -3,11 +3,12 @@
 //! The legacy fields keep their original meaning. The full-only breakdowns
 //! are additive diagnostics keyed by configured node/group name or by the
 //! protocol kind from the core model; no addresses, headers or secrets are
-//! recorded.
+//! recorded. Every update and every snapshot is committed under one mutex, so
+//! accepted == active + terminal outcomes is a stable invariant of a snapshot,
+//! not an accident of atomic ordering.
 use crate::StatsSnapshot;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -44,12 +45,12 @@ pub struct FullGroupStats {
 }
 
 /// Serialized legacy fields are flattened at the top level; Rust callers can
-/// read the unchanged legacy record through `stats.legacy`.
+/// read the unchanged legacy record through stats.legacy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FullStatsSnapshot {
     #[serde(flatten)]
     pub legacy: StatsSnapshot,
-    /// Subset of `rejected`: REJECT-DROP sessions (always closed silently).
+    /// Subset of rejected: REJECT-DROP sessions (always closed silently).
     pub reject_drop: u64,
     pub by_node: BTreeMap<String, FullNodeStats>,
     pub by_protocol: BTreeMap<String, FullProtocolStats>,
@@ -58,7 +59,7 @@ pub struct FullStatsSnapshot {
 
 impl FullStatsSnapshot {
     /// Accepted sessions equal active plus every terminal outcome, including
-    /// REJECT-DROP (which is a subset of `rejected`, not another terminal).
+    /// REJECT-DROP (which is a subset of rejected, not another terminal).
     pub fn is_conserved(&self) -> bool {
         let l = &self.legacy;
         l.accepted
@@ -73,58 +74,64 @@ impl FullStatsSnapshot {
 }
 
 #[derive(Debug, Default)]
+struct StatsState {
+    accepted: u64,
+    active: u64,
+    direct: u64,
+    proxied: u64,
+    rejected: u64,
+    reject_drop: u64,
+    unsupported: u64,
+    failed: u64,
+    named_failed: u64,
+    cancelled: u64,
+    bytes_up: u64,
+    bytes_down: u64,
+    handshake_bytes_up: u64,
+    handshake_bytes_down: u64,
+    nodes: BTreeMap<String, FullNodeStats>,
+    protocols: BTreeMap<String, FullProtocolStats>,
+    groups: BTreeMap<String, FullGroupStats>,
+}
+
+#[derive(Debug, Default)]
 pub(crate) struct FullStats {
-    accepted: AtomicU64,
-    active: AtomicU64,
-    direct: AtomicU64,
-    proxied: AtomicU64,
-    rejected: AtomicU64,
-    reject_drop: AtomicU64,
-    unsupported: AtomicU64,
-    failed: AtomicU64,
-    named_failed: AtomicU64,
-    cancelled: AtomicU64,
-    bytes_up: AtomicU64,
-    bytes_down: AtomicU64,
-    handshake_bytes_up: AtomicU64,
-    handshake_bytes_down: AtomicU64,
-    nodes: Mutex<BTreeMap<String, FullNodeStats>>,
-    protocols: Mutex<BTreeMap<String, FullProtocolStats>>,
-    groups: Mutex<BTreeMap<String, FullGroupStats>>,
+    state: Mutex<StatsState>,
 }
 
 impl FullStats {
-    fn map<'a, T>(m: &'a Mutex<BTreeMap<String, T>>) -> MutexGuard<'a, BTreeMap<String, T>> {
-        m.lock().unwrap_or_else(|e| e.into_inner())
+    fn lock(&self) -> MutexGuard<'_, StatsState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn accept(&self) {
-        self.accepted.fetch_add(1, Ordering::Relaxed);
-        self.active.fetch_add(1, Ordering::Relaxed);
+        let mut state = self.lock();
+        state.accepted = state.accepted.saturating_add(1);
+        state.active = state.active.saturating_add(1);
     }
 
     pub(crate) fn snapshot(&self) -> FullStatsSnapshot {
-        let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        let state = self.lock();
         FullStatsSnapshot {
             legacy: StatsSnapshot {
-                accepted: g(&self.accepted),
-                active: g(&self.active),
-                direct: g(&self.direct),
-                proxied: g(&self.proxied),
-                rejected: g(&self.rejected),
-                unsupported: g(&self.unsupported),
-                failed: g(&self.failed),
-                named_failed: g(&self.named_failed),
-                cancelled: g(&self.cancelled),
-                bytes_up: g(&self.bytes_up),
-                bytes_down: g(&self.bytes_down),
-                handshake_bytes_up: g(&self.handshake_bytes_up),
-                handshake_bytes_down: g(&self.handshake_bytes_down),
+                accepted: state.accepted,
+                active: state.active,
+                direct: state.direct,
+                proxied: state.proxied,
+                rejected: state.rejected,
+                unsupported: state.unsupported,
+                failed: state.failed,
+                named_failed: state.named_failed,
+                cancelled: state.cancelled,
+                bytes_up: state.bytes_up,
+                bytes_down: state.bytes_down,
+                handshake_bytes_up: state.handshake_bytes_up,
+                handshake_bytes_down: state.handshake_bytes_down,
             },
-            reject_drop: g(&self.reject_drop),
-            by_node: Self::map(&self.nodes).clone(),
-            by_protocol: Self::map(&self.protocols).clone(),
-            by_group: Self::map(&self.groups).clone(),
+            reject_drop: state.reject_drop,
+            by_node: state.nodes.clone(),
+            by_protocol: state.protocols.clone(),
+            by_group: state.groups.clone(),
         }
     }
 }
@@ -192,11 +199,11 @@ impl SessionGuard {
 
 impl Drop for SessionGuard {
     fn drop(&mut self) {
-        let s = &self.stats;
-        s.handshake_bytes_up
-            .fetch_add(self.handshake_up, Ordering::Relaxed);
-        s.handshake_bytes_down
-            .fetch_add(self.handshake_down, Ordering::Relaxed);
+        let mut state = self.stats.lock();
+        state.handshake_bytes_up = state.handshake_bytes_up.saturating_add(self.handshake_up);
+        state.handshake_bytes_down = state
+            .handshake_bytes_down
+            .saturating_add(self.handshake_down);
         let end = match self.end {
             Some(end) => end,
             None if std::thread::panicking() => {
@@ -207,133 +214,168 @@ impl Drop for SessionGuard {
                 }
             }
             None => {
-                s.cancelled.fetch_add(1, Ordering::Relaxed);
-                self.attribute_cancelled();
-                // Public active is the quiescence signal: publish all terminal
-                // attribution for this session before decrementing it.
-                s.active.fetch_sub(1, Ordering::Release);
+                state.cancelled = state.cancelled.saturating_add(1);
+                attribute(&mut state, self, "cancelled", 0, 0);
+                state.active = state.active.saturating_sub(1);
                 return;
             }
         };
-        let (end_name, bytes) = match end {
+        match end {
             SessionEnd::Direct { up, down } => {
-                s.direct.fetch_add(1, Ordering::Relaxed);
-                s.bytes_up.fetch_add(up, Ordering::Relaxed);
-                s.bytes_down.fetch_add(down, Ordering::Relaxed);
-                ("direct", (up, down))
+                state.direct = state.direct.saturating_add(1);
+                state.bytes_up = state.bytes_up.saturating_add(up);
+                state.bytes_down = state.bytes_down.saturating_add(down);
+                attribute(&mut state, self, "direct", up, down);
             }
             SessionEnd::Proxied { up, down } => {
-                s.proxied.fetch_add(1, Ordering::Relaxed);
-                s.bytes_up.fetch_add(up, Ordering::Relaxed);
-                s.bytes_down.fetch_add(down, Ordering::Relaxed);
-                ("succeeded", (up, down))
+                state.proxied = state.proxied.saturating_add(1);
+                state.bytes_up = state.bytes_up.saturating_add(up);
+                state.bytes_down = state.bytes_down.saturating_add(down);
+                attribute(&mut state, self, "succeeded", up, down);
             }
             SessionEnd::Rejected { drop } => {
-                s.rejected.fetch_add(1, Ordering::Relaxed);
+                state.rejected = state.rejected.saturating_add(1);
                 if drop {
-                    s.reject_drop.fetch_add(1, Ordering::Relaxed);
+                    state.reject_drop = state.reject_drop.saturating_add(1);
                 }
-                s.active.fetch_sub(1, Ordering::Release);
-                return;
             }
             SessionEnd::Unsupported => {
-                s.unsupported.fetch_add(1, Ordering::Relaxed);
-                ("unsupported", (0, 0))
+                state.unsupported = state.unsupported.saturating_add(1);
+                attribute(&mut state, self, "unsupported", 0, 0);
             }
             SessionEnd::Failed => {
-                s.failed.fetch_add(1, Ordering::Relaxed);
-                ("failed", (0, 0))
+                state.failed = state.failed.saturating_add(1);
+                attribute(&mut state, self, "failed", 0, 0);
             }
             SessionEnd::NamedFailed => {
-                s.failed.fetch_add(1, Ordering::Relaxed);
-                s.named_failed.fetch_add(1, Ordering::Relaxed);
-                ("failed", (0, 0))
+                state.failed = state.failed.saturating_add(1);
+                state.named_failed = state.named_failed.saturating_add(1);
+                attribute(&mut state, self, "failed", 0, 0);
             }
-        };
-        self.attribute(end_name, bytes);
-        s.active.fetch_sub(1, Ordering::Release);
+        }
+        // Publish every terminal counter and breakdown before releasing the
+        // single state lock. Observers therefore never see partial commits.
+        state.active = state.active.saturating_sub(1);
     }
 }
 
-impl SessionGuard {
-    fn attribute_cancelled(&self) {
-        self.attribute("cancelled", (0, 0));
+trait Bucket {
+    fn counters(
+        &mut self,
+    ) -> (
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+    );
+}
+
+impl Bucket for FullNodeStats {
+    fn counters(
+        &mut self,
+    ) -> (
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+    ) {
+        (
+            &mut self.sessions,
+            &mut self.succeeded,
+            &mut self.failed,
+            &mut self.unsupported,
+            &mut self.cancelled,
+            &mut self.bytes_up,
+            &mut self.bytes_down,
+        )
     }
-    fn attribute(&self, field: &str, (up, down): (u64, u64)) {
-        if let Some(name) = &self.node {
-            let mut map = FullStats::map(&self.stats.nodes);
-            let e = map.entry(name.clone()).or_default();
-            Self::bump(e, field, up, down);
-        }
-        if let Some(proto) = self.protocol {
-            let mut map = FullStats::map(&self.stats.protocols);
-            let e = map.entry(proto.to_owned()).or_default();
-            match field {
-                "failed" => {
-                    e.sessions += 1;
-                    e.failed += 1;
-                }
-                "unsupported" => {
-                    e.sessions += 1;
-                    e.unsupported += 1;
-                }
-                "cancelled" => {
-                    e.sessions += 1;
-                    e.cancelled += 1;
-                }
-                _ => {
-                    e.sessions += 1;
-                    e.succeeded += 1;
-                    e.bytes_up += up;
-                    e.bytes_down += down;
-                }
-            }
-        }
-        if let Some(group) = &self.group {
-            let mut map = FullStats::map(&self.stats.groups);
-            let e = map.entry(group.clone()).or_default();
-            match field {
-                "failed" => {
-                    e.sessions += 1;
-                    e.failed += 1;
-                }
-                "unsupported" => {
-                    e.sessions += 1;
-                    e.unsupported += 1;
-                }
-                "cancelled" => {
-                    e.sessions += 1;
-                    e.cancelled += 1;
-                }
-                _ => {
-                    e.sessions += 1;
-                    e.succeeded += 1;
-                    e.bytes_up += up;
-                    e.bytes_down += down;
-                }
-            }
+}
+
+impl Bucket for FullProtocolStats {
+    fn counters(
+        &mut self,
+    ) -> (
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+    ) {
+        (
+            &mut self.sessions,
+            &mut self.succeeded,
+            &mut self.failed,
+            &mut self.unsupported,
+            &mut self.cancelled,
+            &mut self.bytes_up,
+            &mut self.bytes_down,
+        )
+    }
+}
+
+impl Bucket for FullGroupStats {
+    fn counters(
+        &mut self,
+    ) -> (
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+        &mut u64,
+    ) {
+        (
+            &mut self.sessions,
+            &mut self.succeeded,
+            &mut self.failed,
+            &mut self.unsupported,
+            &mut self.cancelled,
+            &mut self.bytes_up,
+            &mut self.bytes_down,
+        )
+    }
+}
+
+fn bump<B: Bucket + Default>(
+    map: &mut BTreeMap<String, B>,
+    key: &str,
+    field: &str,
+    up: u64,
+    down: u64,
+) {
+    let entry = map.entry(key.to_owned()).or_default();
+    let (sessions, succeeded, failed, unsupported, cancelled, bytes_up, bytes_down) =
+        entry.counters();
+    *sessions = sessions.saturating_add(1);
+    match field {
+        "failed" => *failed = failed.saturating_add(1),
+        "unsupported" => *unsupported = unsupported.saturating_add(1),
+        "cancelled" => *cancelled = cancelled.saturating_add(1),
+        _ => {
+            *succeeded = succeeded.saturating_add(1);
+            *bytes_up = bytes_up.saturating_add(up);
+            *bytes_down = bytes_down.saturating_add(down);
         }
     }
-    fn bump(e: &mut FullNodeStats, field: &str, up: u64, down: u64) {
-        match field {
-            "failed" => {
-                e.sessions += 1;
-                e.failed += 1;
-            }
-            "unsupported" => {
-                e.sessions += 1;
-                e.unsupported += 1;
-            }
-            "cancelled" => {
-                e.sessions += 1;
-                e.cancelled += 1;
-            }
-            _ => {
-                e.sessions += 1;
-                e.succeeded += 1;
-                e.bytes_up += up;
-                e.bytes_down += down;
-            }
-        }
+}
+
+fn attribute(state: &mut StatsState, guard: &SessionGuard, field: &str, up: u64, down: u64) {
+    if let Some(name) = &guard.node {
+        bump(&mut state.nodes, name, field, up, down);
+    }
+    if let Some(proto) = guard.protocol {
+        bump(&mut state.protocols, proto, field, up, down);
+    }
+    if let Some(group) = &guard.group {
+        bump(&mut state.groups, group, field, up, down);
     }
 }

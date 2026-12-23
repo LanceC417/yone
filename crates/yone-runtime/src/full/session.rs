@@ -4,6 +4,7 @@
 //! decide_context -> resolve_context_plan -> validated manual group selection.
 //! Unsupported plan kinds or protocols terminate before any upstream dial and
 //! never degrade to DIRECT. Secrets never appear in replies, errors or stats.
+use super::context::ensure_context_resolved;
 use super::stats::{FullStats, SessionEnd, SessionGuard};
 use super::upstream::{open_named, UpstreamError};
 use crate::{
@@ -11,7 +12,7 @@ use crate::{
     DIAL_TIMEOUT, HANDSHAKE_TIMEOUT,
 };
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -27,7 +28,7 @@ const ESTABLISHED_REPLY: &[u8] =
 enum ResolvedRoute {
     Direct,
     Reject { drop: bool },
-    Named(ProxyNode),
+    Named(Box<ProxyNode>),
 }
 
 #[derive(Clone, Copy)]
@@ -44,7 +45,8 @@ fn map_route_error(code: &str) -> RouteFailure {
         | "UNSUPPORTED_TRANSPORT"
         | "UNSUPPORTED_RULE"
         | "UNSUPPORTED_DNS"
-        | "UNSUPPORTED_NETWORK" => RouteFailure::Unsupported,
+        | "UNSUPPORTED_NETWORK"
+        | "ROUTE_CONTEXT_UNAVAILABLE" => RouteFailure::Unsupported,
         _ => RouteFailure::Failed,
     }
 }
@@ -55,16 +57,21 @@ fn map_route_error(code: &str) -> RouteFailure {
 fn resolve_route(
     config: &Config,
     selections: &BTreeMap<String, String>,
+    peer: SocketAddr,
+    inbound: &'static str,
     host: &str,
     port: u16,
     guard: &mut SessionGuard,
 ) -> Result<ResolvedRoute, RouteFailure> {
     let ctx = RouteContext::new(host, port)
         .with_network(Network::Tcp)
-        .with_inbound("mixed");
+        .with_inbound(inbound)
+        .with_source_ip(peer.ip())
+        .with_source_port(peer.port());
     let decision = config
         .decide_context(&ctx)
         .map_err(|e| map_route_error(&e.code))?;
+    ensure_context_resolved(config, &ctx, &decision.host).map_err(|e| map_route_error(&e.code))?;
     if decision.action == ProfileAction::Pass {
         return Err(RouteFailure::Unsupported);
     }
@@ -74,6 +81,11 @@ fn resolve_route(
             if group.kind() != GroupKind::Select {
                 return Err(RouteFailure::Unsupported);
             }
+        } else if let Some(node) = config.proxy_node(&decision.target) {
+            // Attribute even an early core planner rejection (for example an
+            // outbound type disabled by the compiled core) to the selected
+            // node. This is observability only and performs no dial.
+            guard.set_node(node.name(), node.kind());
         }
     }
     let input = GroupInput {
@@ -92,7 +104,7 @@ fn resolve_route(
             if !node.is_executable() {
                 return Err(RouteFailure::Unsupported);
             }
-            Ok(ResolvedRoute::Named(node))
+            Ok(ResolvedRoute::Named(Box::new(node)))
         }
         ProfileRoutePlan::Group(group_plan) => {
             guard.set_group(&group_plan.group);
@@ -128,9 +140,20 @@ fn resolve_route(
             if !node.is_executable() {
                 return Err(RouteFailure::Unsupported);
             }
-            Ok(ResolvedRoute::Named(node.clone()))
+            Ok(ResolvedRoute::Named(Box::new(node.clone())))
         }
     }
+}
+
+fn resolve_http_route(
+    config: &Config,
+    selections: &BTreeMap<String, String>,
+    peer: SocketAddr,
+    host: &str,
+    port: u16,
+    guard: &mut SessionGuard,
+) -> Result<ResolvedRoute, RouteFailure> {
+    resolve_route(config, selections, peer, "http", host, port, guard)
 }
 
 async fn timed_read_exact<S: AsyncRead + Unpin + ?Sized>(
@@ -154,18 +177,38 @@ async fn write_all_timed<S: AsyncWrite + Unpin + ?Sized>(
         .ok_or(())
 }
 
+/// Write a protocol-control reply while counting exactly the bytes accepted
+/// by the socket. A partial write followed by an error is still observable.
+async fn write_tracked<S: AsyncWrite + Unpin + ?Sized>(
+    stream: &mut S,
+    bytes: &[u8],
+    guard: &mut SessionGuard,
+    down: bool,
+) -> Result<(), ()> {
+    let mut offset = 0usize;
+    while offset < bytes.len() {
+        let written =
+            match tokio::time::timeout(HANDSHAKE_TIMEOUT, stream.write(&bytes[offset..])).await {
+                Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return Err(()),
+                Ok(Ok(n)) => n,
+            };
+        offset = offset.saturating_add(written);
+        if down {
+            guard.handshake_down(written);
+        } else {
+            guard.handshake_up(written);
+        }
+    }
+    Ok(())
+}
+
 async fn send_socks<S: AsyncWrite + Unpin + ?Sized>(
     stream: &mut S,
     code: u8,
     guard: &mut SessionGuard,
 ) -> bool {
     let reply = socks_reply(code);
-    if write_all_timed(stream, &reply).await.is_ok() {
-        guard.handshake_down(reply.len());
-        true
-    } else {
-        false
-    }
+    write_tracked(stream, &reply, guard, true).await.is_ok()
 }
 
 async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
@@ -180,14 +223,12 @@ async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    if write_all_timed(stream, head.as_bytes()).await.is_err() {
-        return false;
-    }
-    if write_all_timed(stream, body.as_bytes()).await.is_err() {
-        return false;
-    }
-    guard.handshake_down(head.len() + body.len());
-    true
+    write_tracked(stream, head.as_bytes(), guard, true)
+        .await
+        .is_ok()
+        && write_tracked(stream, body.as_bytes(), guard, true)
+            .await
+            .is_ok()
 }
 
 async fn dial_direct(host: &str, port: u16) -> Result<TcpStream, ()> {
@@ -271,6 +312,7 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
 
 pub(crate) async fn handle_session(
     mut client: TcpStream,
+    peer: SocketAddr,
     config: Arc<Config>,
     selections: BTreeMap<String, String>,
     stats: Arc<FullStats>,
@@ -283,15 +325,24 @@ pub(crate) async fn handle_session(
     }
     guard.handshake_up(1);
     let end = if first[0] == 0x05 {
-        handle_socks5(&mut client, &config, &selections, &mut guard).await
+        handle_socks5(&mut client, peer, &config, &selections, &mut guard).await
     } else {
-        handle_http(&mut client, first[0], &config, &selections, &mut guard).await
+        handle_http(
+            &mut client,
+            peer,
+            first[0],
+            &config,
+            &selections,
+            &mut guard,
+        )
+        .await
     };
     guard.finish(end);
 }
 
 async fn handle_socks5(
     client: &mut TcpStream,
+    peer: SocketAddr,
     config: &Config,
     selections: &BTreeMap<String, String>,
     guard: &mut SessionGuard,
@@ -309,14 +360,12 @@ async fn handle_socks5(
         guard.handshake_up(methods.len());
     }
     if !methods.contains(&0u8) {
-        let _ = write_all_timed(client, &[5, 0xff]).await;
-        guard.handshake_down(2);
+        let _ = write_tracked(client, &[5, 0xff], guard, true).await;
         return SessionEnd::Unsupported;
     }
-    if write_all_timed(client, &[5, 0]).await.is_err() {
+    if write_tracked(client, &[5, 0], guard, true).await.is_err() {
         return SessionEnd::Failed;
     }
-    guard.handshake_down(2);
     let mut request = [0u8; 4];
     if timed_read_exact(client, &mut request).await.is_err() {
         return SessionEnd::Failed;
@@ -390,7 +439,7 @@ async fn handle_socks5(
     }
     guard.handshake_up(2);
     let port = u16::from_be_bytes(port_raw);
-    let route = match resolve_route(config, selections, &host, port, guard) {
+    let route = match resolve_route(config, selections, peer, "socks5", &host, port, guard) {
         Ok(route) => route,
         Err(RouteFailure::Unsupported) => {
             let _ = send_socks(client, 1, guard).await;
@@ -446,6 +495,7 @@ async fn handle_socks5(
 
 async fn handle_http(
     client: &mut TcpStream,
+    peer: SocketAddr,
     first: u8,
     config: &Config,
     selections: &BTreeMap<String, String>,
@@ -494,7 +544,7 @@ async fn handle_http(
             .await;
             return SessionEnd::Failed;
         };
-        let route = match resolve_route(config, selections, &host, port, guard) {
+        let route = match resolve_http_route(config, selections, peer, &host, port, guard) {
             Ok(route) => route,
             Err(RouteFailure::Unsupported) => {
                 let _ = send_http_error(
@@ -526,7 +576,7 @@ async fn handle_http(
                         send_http_error(client, 403, "Forbidden", "blocked by REJECT rule", guard)
                             .await;
                 }
-                return SessionEnd::Rejected { drop };
+                SessionEnd::Rejected { drop }
             }
             ResolvedRoute::Direct => {
                 let Ok(upstream) = dial_direct(&host, port).await else {
@@ -540,10 +590,12 @@ async fn handle_http(
                     .await;
                     return SessionEnd::Failed;
                 };
-                if write_all_timed(client, ESTABLISHED_REPLY).await.is_err() {
+                if write_tracked(client, ESTABLISHED_REPLY, guard, true)
+                    .await
+                    .is_err()
+                {
                     return SessionEnd::Failed;
                 }
-                guard.handshake_down(ESTABLISHED_REPLY.len());
                 match relay(client, upstream, &leftover, &[]).await {
                     Ok((up, down)) => SessionEnd::Direct { up, down },
                     Err(()) => SessionEnd::Failed,
@@ -568,10 +620,12 @@ async fn handle_http(
                         };
                     }
                 };
-                if write_all_timed(client, ESTABLISHED_REPLY).await.is_err() {
+                if write_tracked(client, ESTABLISHED_REPLY, guard, true)
+                    .await
+                    .is_err()
+                {
                     return SessionEnd::NamedFailed;
                 }
-                guard.handshake_down(ESTABLISHED_REPLY.len());
                 match relay(client, tunnel.stream, &leftover, &tunnel.prefetched).await {
                     Ok((up, down)) => SessionEnd::Proxied { up, down },
                     Err(()) => SessionEnd::NamedFailed,
@@ -616,7 +670,7 @@ async fn handle_http(
             .await;
             return SessionEnd::Failed;
         }
-        let Ok((host, port, Some(path), replacement_host)) = target_from_http(&request) else {
+        let Ok((host, port, Some(mut path), replacement_host)) = target_from_http(&request) else {
             let _ = send_http_error(
                 client,
                 400,
@@ -627,7 +681,26 @@ async fn handle_http(
             .await;
             return SessionEnd::Failed;
         };
-        let route = match resolve_route(config, selections, &host, port, guard) {
+        // RFC 9110 origin-form excludes a fragment. Legacy target_from_http
+        // already strips it from absolute-form; strip it from origin-form too
+        // so the upstream request line never carries client fragment bytes.
+        if replacement_host.is_none() {
+            if let Some(fragment) = path.find('#') {
+                path.truncate(fragment);
+            }
+            if !path.starts_with('/') {
+                let _ = send_http_error(
+                    client,
+                    400,
+                    "Bad Request",
+                    "invalid plain HTTP origin-form path",
+                    guard,
+                )
+                .await;
+                return SessionEnd::Failed;
+            }
+        }
+        let route = match resolve_http_route(config, selections, peer, &host, port, guard) {
             Ok(route) => route,
             Err(RouteFailure::Unsupported) => {
                 let _ = send_http_error(

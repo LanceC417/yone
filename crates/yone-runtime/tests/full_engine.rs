@@ -310,6 +310,7 @@ async fn reject_pass_vmess_and_unsupported_transports_fail_closed_without_dialin
             "  - DOMAIN,blocked.invalid,REJECT\n",
             "  - DOMAIN,drop.invalid,REJECT-DROP\n",
             "  - DOMAIN,pass.invalid,PASS\n",
+            "  - DOMAIN,pass.invalid,REJECT\n",
             "  - DOMAIN,vmess.invalid,vmess-node\n",
             "  - DOMAIN,ss.invalid,ss-bad\n",
             "  - DOMAIN,trojan.invalid,trojan-ws\n",
@@ -1073,4 +1074,594 @@ async fn named_socks5_upstream_auth_plain_and_failures_never_direct() {
     let _ = timeout(IO, engine.stop()).await.unwrap();
     open.close();
     authed.close();
+}
+
+// ---- Policy explanation, concrete context, manual selection and reload ----
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explain_and_real_sessions_use_only_available_context_facts() {
+    let echo = spawn_echo().await;
+
+    let common_engine = engine_from(&yaml("", "", "  - MATCH,DIRECT\n"));
+    let common = common_engine.explain("Example.COM", 80).unwrap();
+    assert_eq!(common["host"], "example.com");
+    assert_eq!(common["inbound"], "http|socks5");
+    assert_eq!(
+        common["inbound_candidates"],
+        serde_json::json!(["http", "socks5"])
+    );
+    assert_eq!(common["executable"], true);
+    assert_eq!(common["action"], "DIRECT");
+    assert_eq!(common["reason"], serde_json::Value::Null);
+    assert_eq!(common["plan"]["kind"], "direct");
+
+    // Source port is unknown to explain(), but every real loopback session
+    // supplies its concrete peer port. The same rule must be executable there.
+    let source_rules = "  - SRC-PORT,1-65535,DIRECT\n  - MATCH,REJECT\n";
+    let (source_engine, source_proxy) = started(&yaml("", "", source_rules)).await;
+    let source_explain = source_engine.explain("example.com", 80).unwrap();
+    assert_eq!(source_explain["executable"], false);
+    assert_eq!(source_explain["reason"], "ROUTE_CONTEXT_UNAVAILABLE");
+    assert_eq!(
+        source_explain["unavailable_fields"],
+        serde_json::json!(["source_port"])
+    );
+    assert_eq!(source_explain["context_rule_index"], 1);
+    // Core reports its provisional later-rule decision; executable=false and
+    // ROUTE_CONTEXT_UNAVAILABLE make clear the earlier unknown rule was skipped.
+    assert_eq!(source_explain["action"], "REJECT");
+    let (mut tunnel, head) =
+        http_connect(source_proxy, &format!("127.0.0.1:{}", echo.addr.port())).await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    let payload = b"source-port-fact-allows-direct";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    assert_eq!(echoed, payload);
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    let stats = wait_stats(&source_engine, "source port direct", |s| {
+        s.legacy.direct == 1
+    })
+    .await;
+    assert_eq!(stats.by_node.len(), 0);
+    assert_eq!(
+        echo.hits.load(Ordering::SeqCst),
+        1,
+        "exactly one real source-port DIRECT dial"
+    );
+    let _ = timeout(IO, source_engine.stop()).await.unwrap();
+
+    // IN-USER is unavailable for loopback sessions. The first rule is
+    // Unknown; later MATCH,DIRECT must not become an implicit fallback.
+    let hits_before = echo.hits.load(Ordering::SeqCst);
+    let (unknown_engine, unknown_proxy) = started(&yaml(
+        "",
+        "",
+        "  - IN-USER,alice,DIRECT\n  - MATCH,DIRECT\n",
+    ))
+    .await;
+    let unknown_explain = unknown_engine.explain("example.com", 80).unwrap();
+    assert_eq!(unknown_explain["reason"], "ROUTE_CONTEXT_UNAVAILABLE");
+    assert_eq!(
+        unknown_explain["unavailable_fields"],
+        serde_json::json!(["username"])
+    );
+    assert_eq!(unknown_explain["executable"], false);
+    let (unknown_stream, head) =
+        http_connect(unknown_proxy, &format!("127.0.0.1:{}", echo.addr.port())).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 502 "),
+        "unknown context must not route: {}",
+        String::from_utf8_lossy(&head)
+    );
+    drop(unknown_stream);
+    let stats = wait_stats(&unknown_engine, "unknown context refused", |s| {
+        s.legacy.unsupported == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(
+        echo.hits.load(Ordering::SeqCst),
+        hits_before,
+        "unavailable context dialed upstream"
+    );
+    assert_eq!(stats.by_node.len(), 0);
+    let _ = timeout(IO, unknown_engine.stop()).await.unwrap();
+
+    // IN-TYPE is genuinely different for the two real mixed-listener protocols.
+    let (inbound_engine, inbound_proxy) =
+        started(&yaml("", "", "  - IN-TYPE,HTTP,DIRECT\n  - MATCH,REJECT\n")).await;
+    let inbound_explain = inbound_engine.explain("example.com", 80).unwrap();
+    assert_eq!(inbound_explain["reason"], "ROUTE_CONTEXT_UNAVAILABLE");
+    assert_eq!(
+        inbound_explain["unavailable_fields"],
+        serde_json::json!(["inbound"])
+    );
+    assert_eq!(inbound_explain["inbound"], "http|socks5");
+    assert_eq!(inbound_explain["executable"], false);
+    assert_eq!(inbound_explain["action"], serde_json::Value::Null);
+    assert_eq!(inbound_explain["plan"], serde_json::Value::Null);
+
+    let (mut http_tunnel, head) =
+        http_connect(inbound_proxy, &format!("127.0.0.1:{}", echo.addr.port())).await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    let payload = b"http-inbound-is-direct";
+    timeout(IO, http_tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut http_tunnel, &mut echoed).await;
+    assert_eq!(echoed, payload);
+    let _ = http_tunnel.shutdown().await;
+    drop(http_tunnel);
+    let (_socks_failed, reply) = socks_connect(inbound_proxy, "127.0.0.1", echo.addr.port()).await;
+    assert_eq!(
+        reply[1], 2,
+        "SOCKS5 inbound must see REJECT, not HTTP's DIRECT"
+    );
+    let stats = wait_stats(&inbound_engine, "inbound-dependent routes", |s| {
+        s.legacy.direct == 1 && s.legacy.rejected == 1
+    })
+    .await;
+    assert_eq!(stats.by_node.len(), 0);
+    let _ = timeout(IO, inbound_engine.stop()).await.unwrap();
+    echo.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn manual_selection_switches_live_sessions_are_pinned_and_reload_is_atomic() {
+    let echo = spawn_echo().await;
+    let alpha = spawn_http_proxy(None).await;
+    let beta = spawn_http_proxy(None).await;
+    let proxies = format!(
+        concat!(
+            "proxies:\n",
+            "  - {{name: alpha, type: http, server: 127.0.0.1, port: {ap}}}\n",
+            "  - {{name: beta, type: http, server: 127.0.0.1, port: {bp}}}\n"
+        ),
+        ap = alpha.addr.port(),
+        bp = beta.addr.port()
+    );
+    let groups = "proxy-groups:\n  - {name: manual, type: select, proxies: [beta, alpha]}\n";
+    let source = yaml(&proxies, groups, "  - MATCH,manual\n");
+    let (engine, proxy) = started(&source).await;
+    assert_eq!(engine.group_selection("manual"), None);
+
+    let receipt = engine.set_group_selection("manual", "beta").unwrap();
+    assert_eq!(
+        (
+            receipt.group.as_str(),
+            receipt.previous,
+            receipt.selected.as_str(),
+            receipt.generation
+        ),
+        ("manual", None, "beta", 1)
+    );
+
+    let (mut beta_tunnel, head) = http_connect(proxy, "first.invalid:443").await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    let payload = b"first-live-beta";
+    timeout(IO, beta_tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut beta_tunnel, &mut echoed).await;
+    assert_eq!(echoed, payload);
+
+    // Keep a second beta tunnel open across a live switch. It must remain on
+    // the old pinned snapshot and keep carrying bytes afterward.
+    let (mut pinned_beta, head) = http_connect(proxy, "pinned.invalid:443").await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    let switched = engine.set_group_selection("manual", "alpha").unwrap();
+    assert_eq!(switched.previous.as_deref(), Some("beta"));
+    assert_eq!(switched.selected, "alpha");
+    assert_eq!(engine.group_selection("manual").as_deref(), Some("alpha"));
+
+    let (mut alpha_tunnel, head) = http_connect(proxy, "new.invalid:443").await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    let alpha_payload = b"new-live-alpha";
+    timeout(IO, alpha_tunnel.write_all(alpha_payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut alpha_echo = vec![0u8; alpha_payload.len()];
+    read_exact_timed(&mut alpha_tunnel, &mut alpha_echo).await;
+    assert_eq!(alpha_echo, alpha_payload);
+    let pinned_payload = b"still-on-pinned-beta";
+    timeout(IO, pinned_beta.write_all(pinned_payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut pinned_echo = vec![0u8; pinned_payload.len()];
+    read_exact_timed(&mut pinned_beta, &mut pinned_echo).await;
+    assert_eq!(pinned_echo, pinned_payload);
+
+    // Failed control-plane changes leave generation, selection and new routes intact.
+    let missing_group = engine.set_group_selection("absent", "alpha").unwrap_err();
+    assert_eq!(missing_group.code, "GROUP_NOT_FOUND");
+    let missing_member = engine.set_group_selection("manual", "absent").unwrap_err();
+    assert!(
+        missing_member.code == "UNKNOWN_GROUP_MEMBER"
+            || missing_member.code == "UNSUPPORTED_OUTBOUND_TYPE",
+        "unexpected code {}",
+        missing_member.code
+    );
+    assert_eq!(engine.group_selection("manual").as_deref(), Some("alpha"));
+    assert_eq!(engine.status().generation, 1);
+
+    let invalid = engine.reload_config("yone-profile: [broken").unwrap_err();
+    assert_eq!(invalid.code, "RELOAD_INVALID_CONFIG");
+    let immutable_source = source.replace("mixed-port: 0", "mixed-port: 1");
+    let immutable = engine.reload_config(&immutable_source).unwrap_err();
+    assert_eq!(immutable.code, "RELOAD_IMMUTABLE_FIELD");
+    assert_eq!(engine.status().generation, 1);
+    assert_eq!(engine.group_selection("manual").as_deref(), Some("alpha"));
+    assert_eq!(
+        engine.status().mixed_address.as_deref(),
+        Some(proxy.to_string().as_str())
+    );
+
+    // Publish a complete replacement that routes directly. Retained selection
+    // stays valid because the group remains defined; a new session uses direct.
+    let direct_source = yaml(&proxies, groups, "  - MATCH,DIRECT\n");
+    let reload = engine.reload_config(&direct_source).unwrap();
+    assert_eq!((reload.previous_generation, reload.generation), (1, 2));
+    assert_eq!(engine.status().generation, 2);
+    assert_eq!(engine.group_selection("manual").as_deref(), Some("alpha"));
+    let direct_json = engine.explain("new.invalid", 443).unwrap();
+    assert_eq!(direct_json["generation"], 2);
+    assert_eq!(direct_json["action"], "DIRECT");
+    let mut direct_client = tokio::time::timeout(IO, TcpStream::connect(proxy))
+        .await
+        .unwrap()
+        .unwrap();
+    let request = format!(
+        "GET http://127.0.0.1:{}/after-reload HTTP/1.1\r\nHost: ignored.invalid\r\n\r\n",
+        echo.addr.port()
+    );
+    timeout(IO, direct_client.write_all(request.as_bytes()))
+        .await
+        .unwrap()
+        .unwrap();
+    let _ = direct_client.shutdown().await;
+    let response = read_to_end_timed(&mut direct_client).await;
+    let text = String::from_utf8_lossy(&response);
+    assert!(
+        text.starts_with("GET /after-reload HTTP/1.1\r\n"),
+        "origin relayed: {text:?}"
+    );
+    drop(direct_client);
+
+    // A valid candidate without the group prunes its now-stale selection.
+    let pruned_source = yaml(&proxies, "", "  - MATCH,DIRECT\n");
+    let pruned = engine.reload_config(&pruned_source).unwrap();
+    assert_eq!((pruned.previous_generation, pruned.generation), (2, 3));
+    assert_eq!(engine.group_selection("manual"), None);
+    assert!(engine.group_selections().is_empty());
+
+    let _ = beta_tunnel.shutdown().await;
+    let _ = pinned_beta.shutdown().await;
+    let _ = alpha_tunnel.shutdown().await;
+    drop(beta_tunnel);
+    drop(pinned_beta);
+    drop(alpha_tunnel);
+    let stats = wait_stats(&engine, "manual switches and direct reload", |s| {
+        s.legacy.proxied == 3 && s.legacy.direct == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.named_failed, 0);
+    assert_eq!(stats.by_node["beta"].succeeded, 2);
+    assert_eq!(stats.by_node["alpha"].succeeded, 1);
+    assert_eq!(
+        beta.seen.lock().unwrap().len(),
+        2,
+        "pinned connection never moved to alpha"
+    );
+    assert_eq!(
+        alpha.seen.lock().unwrap().len(),
+        1,
+        "new switch used alpha only once"
+    );
+    let _ = timeout(IO, engine.stop()).await.unwrap();
+    alpha.close();
+    beta.close();
+    echo.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn strict_tls_refuses_h2_alpn_before_dial_and_origin_fragments_are_removed() {
+    let echo = spawn_echo().await;
+    let proxy_port = echo.addr.port();
+    let proxies = format!("proxies:\n  - {{name: tls-h2, type: http, server: 127.0.0.1, port: {proxy_port}, tls: true, alpn: [h2]}}\n");
+    let (engine, proxy) = started(&yaml(&proxies, "", "  - MATCH,tls-h2\n")).await;
+    let explanation = engine.explain("alpn.invalid", 443).unwrap();
+    assert_eq!(explanation["executable"], false);
+    assert_eq!(explanation["reason"], "TLS_ALPN_UNSUPPORTED");
+    let (stream, head) = http_connect(proxy, "alpn.invalid:443").await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 502 "),
+        "h2 ALPN must fail before TLS: {}",
+        String::from_utf8_lossy(&head)
+    );
+    drop(stream);
+    let stats = wait_stats(&engine, "ALPN h2 refused before dial", |s| {
+        s.legacy.unsupported == 1
+    })
+    .await;
+    assert_eq!(stats.by_node["tls-h2"].unsupported, 1);
+    assert_eq!(stats.by_node["tls-h2"].failed, 0);
+    assert_eq!(
+        echo.hits.load(Ordering::SeqCst),
+        0,
+        "unsupported ALPN opened a socket"
+    );
+    let _ = timeout(IO, engine.stop()).await.unwrap();
+
+    let (direct_engine, direct_proxy) = started(&yaml("", "", "  - MATCH,DIRECT\n")).await;
+    let mut client = timeout(IO, TcpStream::connect(direct_proxy))
+        .await
+        .unwrap()
+        .unwrap();
+    let request = format!(
+        "GET /origin/path?x=1#fragment-must-not-leak HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Keep: yes\r\n\r\n",
+        echo.addr.port()
+    );
+    timeout(IO, client.write_all(request.as_bytes()))
+        .await
+        .unwrap()
+        .unwrap();
+    let _ = client.shutdown().await;
+    let response = read_to_end_timed(&mut client).await;
+    let text = String::from_utf8_lossy(&response);
+    assert!(
+        text.starts_with("GET /origin/path?x=1 HTTP/1.1\r\n"),
+        "rewritten origin request: {text:?}"
+    );
+    assert!(text.ends_with("\r\n\r\n"));
+    assert!(
+        !text.contains("fragment-must-not-leak") && !text.contains("#"),
+        "fragment leaked: {text:?}"
+    );
+    assert!(text.to_ascii_lowercase().contains("connection: close"));
+    assert!(text.to_ascii_lowercase().contains("x-keep: yes"));
+    assert!(!text.to_ascii_lowercase().contains("ignored.invalid"));
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 1);
+    drop(client);
+    let stats = wait_stats(&direct_engine, "plain origin rewrite direct", |s| {
+        s.legacy.direct == 1
+    })
+    .await;
+    assert!(stats.legacy.bytes_up > 0 && stats.legacy.bytes_up == stats.legacy.bytes_down);
+    let _ = timeout(IO, direct_engine.stop()).await.unwrap();
+    echo.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_stop_drains_and_restart_waits_for_old_sessions() {
+    let echo = spawn_echo().await;
+    let (engine, proxy) = started(&yaml("", "", "  - MATCH,DIRECT\n")).await;
+    let stalled = timeout(IO, TcpStream::connect(proxy))
+        .await
+        .unwrap()
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + SAFETY;
+    loop {
+        let snapshot = engine.stats();
+        if snapshot.legacy.active == 1 {
+            assert!(snapshot.is_conserved());
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "stalled session never became active: {snapshot:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    // Poll stop briefly, then cancel/drop its future. Shutdown has been
+    // signalled; dropping StopCleanup must detach the owner, not falsely mark
+    // the engine stopped before its tracked session is aborted and accounted.
+    let cancelled = timeout(Duration::from_millis(1), engine.stop()).await;
+    match cancelled {
+        Err(_) => {
+            let during = engine.status();
+            assert!(
+                during.state == "stopping" || during.state == "stopped",
+                "cancelled stop resurrected: {during:?}"
+            );
+            if during.state == "stopped" {
+                assert_eq!(during.stats.legacy.active, 0);
+                assert_eq!(during.stats.legacy.cancelled, 1);
+                assert!(during.stats.is_conserved());
+            }
+        }
+        Ok(done) => {
+            assert_eq!(done.state, "stopped");
+            assert_eq!(done.stats.legacy.active, 0);
+        }
+    }
+    let stopped = timeout(IO, engine.stop())
+        .await
+        .expect("final stop after cancellation timed out");
+    assert_eq!(stopped.state, "stopped");
+    assert!(stopped.mixed_address.is_none());
+    assert_eq!(stopped.stats.legacy.accepted, 1);
+    assert_eq!(stopped.stats.legacy.active, 0);
+    assert_eq!(stopped.stats.legacy.cancelled, 1);
+    assert!(stopped.stats.is_conserved());
+    drop(stalled);
+
+    // Restart on a fresh ephemeral port; old session accounting remains stable.
+    let restarted = timeout(IO, engine.start())
+        .await
+        .expect("restart timed out")
+        .expect("restart failed");
+    assert_eq!(restarted.state, "running");
+    assert_eq!(restarted.stats.legacy.active, 0);
+    assert!(restarted.mixed_address.is_some());
+    let (mut tunnel, head) = http_connect(
+        restarted.mixed_address.as_deref().unwrap().parse().unwrap(),
+        &format!("127.0.0.1:{}", echo.addr.port()),
+    )
+    .await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    let payload = b"restarted-owner-serves";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    assert_eq!(echoed, payload);
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    let deadline = tokio::time::Instant::now() + SAFETY;
+    loop {
+        let snapshot = engine.stats();
+        if snapshot.legacy.direct == 1 && snapshot.legacy.active == 0 {
+            assert!(snapshot.is_conserved());
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "restart session not accounted: {snapshot:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(3)).await;
+    }
+    let final_status = timeout(IO, engine.stop()).await.unwrap();
+    assert_eq!(final_status.state, "stopped");
+    assert_eq!(final_status.stats.legacy.active, 0);
+    assert!(final_status.stats.is_conserved());
+    assert_eq!(final_status.stats.legacy.direct, 1);
+    echo.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_dns_or_identity_facts_fail_closed_while_supplied_context_facts_route() {
+    let echo = spawn_echo().await;
+    let port = echo.addr.port();
+
+    // A domain can need DNS to evaluate IP-CIDR. Core skips an unknown rule,
+    // which would fall into DIRECT here; the runtime must refuse instead of
+    // treating resolution failure as rule success.
+    let dns_rules = "  - IP-CIDR,127.0.0.0/8,DIRECT\n  - MATCH,DIRECT\n";
+    let (dns_engine, dns_proxy) = started(&yaml("", "", dns_rules)).await;
+    let gap = dns_engine.explain("localhost", port).unwrap();
+    assert_eq!(gap["executable"], false);
+    assert_eq!(gap["reason"], "ROUTE_CONTEXT_UNAVAILABLE");
+    assert_eq!(
+        gap["unavailable_fields"],
+        serde_json::json!(["resolved_ips"])
+    );
+    assert_eq!(gap["context_rule_index"], 1);
+    let (stream, head) = http_connect(dns_proxy, &format!("localhost:{port}")).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 502 "),
+        "unavailable DNS fact must fail closed: {}",
+        String::from_utf8_lossy(&head)
+    );
+    drop(stream);
+    let stats = wait_stats(&dns_engine, "missing DNS fact refused", |s| {
+        s.legacy.unsupported == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.accepted, 1);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 0);
+    let _ = timeout(IO, dns_engine.stop()).await.unwrap();
+
+    // The literal destination IP is an available fact for the same rule; no
+    // DNS lookup is needed and a real tunnel must forward application bytes.
+    let (ip_engine, ip_proxy) = started(&yaml("", "", dns_rules)).await;
+    let known = ip_engine.explain("127.0.0.1", port).unwrap();
+    assert_eq!(known["executable"], true);
+    assert_eq!(known["reason"], serde_json::Value::Null);
+    assert_eq!(known["action"], "DIRECT");
+    assert_eq!(known["plan"]["kind"], "direct");
+    let (mut tunnel, head) = http_connect(ip_proxy, &format!("127.0.0.1:{port}")).await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    let payload = b"literal-ip-rule-context";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = [0u8; 23];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    assert_eq!(&echoed, payload);
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    let stats = wait_stats(&ip_engine, "literal IP context routed direct", |s| {
+        s.legacy.direct == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.bytes_up, payload.len() as u64);
+    assert_eq!(stats.legacy.bytes_down, payload.len() as u64);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 1);
+    let _ = timeout(IO, ip_engine.stop()).await.unwrap();
+
+    // UID is absent from this unprivileged multi-user runtime. Although the
+    // first rule could reject uid 1000 and the fallback is DIRECT, a session
+    // must not guess the UID or skip its rule.
+    let uid_rules = "  - UID,1000,REJECT\n  - MATCH,DIRECT\n";
+    let (uid_engine, uid_proxy) = started(&yaml("", "", uid_rules)).await;
+    let gap = uid_engine.explain("127.0.0.1", port).unwrap();
+    assert_eq!(gap["executable"], false);
+    assert_eq!(gap["reason"], "ROUTE_CONTEXT_UNAVAILABLE");
+    assert_eq!(gap["unavailable_fields"], serde_json::json!(["uid"]));
+    assert_eq!(gap["context_rule_index"], 1);
+    let (stream, head) = http_connect(uid_proxy, &format!("127.0.0.1:{port}")).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 502 "),
+        "missing UID must fail closed: {}",
+        String::from_utf8_lossy(&head)
+    );
+    drop(stream);
+    let stats = wait_stats(&uid_engine, "missing UID refused", |s| {
+        s.legacy.unsupported == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.by_node.len(), 0);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 1, "no UID-guess dial");
+    let _ = timeout(IO, uid_engine.stop()).await.unwrap();
+
+    // Peer address and TCP network are supplied for real inbound sessions.
+    // explain() has no peer and must report that gap, without preventing the
+    // concrete HTTP session from executing the AND rule.
+    let peer_rules = "  - AND,((SRC-IP-CIDR,127.0.0.0/8),(NETWORK,tcp)),DIRECT\n  - MATCH,REJECT\n";
+    let (peer_engine, peer_proxy) = started(&yaml("", "", peer_rules)).await;
+    let gap = peer_engine.explain("127.0.0.1", port).unwrap();
+    assert_eq!(gap["executable"], false);
+    assert_eq!(gap["reason"], "ROUTE_CONTEXT_UNAVAILABLE");
+    assert_eq!(gap["unavailable_fields"], serde_json::json!(["source_ip"]));
+    assert_eq!(gap["context_rule_index"], 1);
+    let (mut tunnel, head) = http_connect(peer_proxy, &format!("127.0.0.1:{port}")).await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    let payload = b"loopback-peer-network-facts";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = [0u8; 27];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    assert_eq!(&echoed, payload);
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    let stats = wait_stats(&peer_engine, "real peer facts route direct", |s| {
+        s.legacy.direct == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(stats.legacy.unsupported, 0);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 2);
+    let _ = timeout(IO, peer_engine.stop()).await.unwrap();
+    echo.close();
 }

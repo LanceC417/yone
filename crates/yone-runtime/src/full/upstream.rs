@@ -42,6 +42,12 @@ fn tls_fail(error: yone_transport::TransportError) -> UpstreamError {
 }
 
 fn strict_tls(server: &str, opts: &TlsOptions) -> Result<TlsClient, UpstreamError> {
+    // This runtime only speaks HTTP/1.x proxy control and opaque stream
+    // relay. Do not negotiate h2 (or any other protocol) we cannot frame:
+    // reject the profile before opening a socket. Empty ALPN is unchanged.
+    if opts.alpn.iter().any(|protocol| protocol != "http/1.1") {
+        return Err(UpstreamError::Unsupported("TLS_ALPN_UNSUPPORTED"));
+    }
     let mut builder = TlsClientBuilder::new(server).map_err(tls_fail)?;
     if let Some(sni) = opts.sni.as_deref() {
         builder = builder.server_name(sni).map_err(tls_fail)?;

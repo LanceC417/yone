@@ -5,6 +5,7 @@
 //! DIRECT, REJECT, REJECT-DROP, and manually selected single-hop named HTTP,
 //! SOCKS5, Shadowsocks, Trojan or VLESS nodes. It never falls back to DIRECT
 //! for an unsupported route or transport.
+mod context;
 mod session;
 mod stats;
 mod upstream;
@@ -13,6 +14,7 @@ pub use stats::{FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnaps
 
 use crate::{ReloadReceipt, RuntimeError};
 use serde::Serialize;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::SocketAddr;
@@ -20,16 +22,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::oneshot;
 use tokio::task::{JoinHandle, JoinSet};
-use yone_core::{Config, GroupKind};
+use yone_core::{
+    Config, GroupInput, GroupKind, GroupPlan, Network, ProfileAction, ProfileRoutePlan,
+    RouteContext,
+};
 
+use context::first_context_gap;
 use stats::FullStats;
 use upstream::preflight_named;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FullStatus {
-    /// "running" while accepting, otherwise "stopped".
+    /// "running" while accepting, "stopping" while shutdown drains tracked
+    /// sessions, and "stopped" only after every tracked session has exited.
     pub state: String,
-    /// Actual bound listener address while accepting; None when stopped.
+    /// Actual bound listener address while accepting; None when stopping or stopped.
     pub mixed_address: Option<String>,
     /// Routing snapshot generation currently published for new accepts.
     pub generation: u64,
@@ -96,13 +103,15 @@ impl Inner {
     }
 }
 
-/// Owns an in-flight stop cleanup. Normal completion awaits the accept task;
-/// cancellation aborts it and delegates reaping/final state publication to a
-/// small spawned finalizer so lifecycle state cannot remain stuck stopping.
+/// A stop waiter owns only a handle to the accept/drain task. Dropping this
+/// waiter (for example by cancelling an enclosing request) detaches that
+/// handle without aborting the task: the task itself always aborts and drains
+/// every session before publishing the stopped state.
 struct StopCleanup {
     inner: Arc<Inner>,
     run_id: u64,
     handle: Option<JoinHandle<()>>,
+    completed: bool,
 }
 
 impl StopCleanup {
@@ -112,26 +121,18 @@ impl StopCleanup {
         }
         self.handle = None;
         self.inner.finish_run(self.run_id);
+        self.completed = true;
     }
 }
 
 impl Drop for StopCleanup {
     fn drop(&mut self) {
-        let Some(handle) = self.handle.take() else {
-            return;
-        };
-        handle.abort();
-        let inner = self.inner.clone();
-        let run_id = self.run_id;
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                let mut handle = handle;
-                let _ = (&mut handle).await;
-                inner.finish_run(run_id);
-            });
-        } else {
-            inner.finish_run(run_id);
-        }
+        // Dropping a JoinHandle detaches the task without cancelling it.
+        // The owning task keeps the listener shutdown sender already notified,
+        // aborts and awaits every tracked session, then calls finish_run. No
+        // executor context or detached reaper is needed here, so cancellation
+        // can never publish stopped early or strand the run in stopping.
+        debug_assert!(!self.completed || self.handle.is_none());
     }
 }
 
@@ -297,7 +298,8 @@ impl FullEngine {
             Some(running) if !running.stopping => {
                 ("running".to_owned(), Some(running.addr.to_string()))
             }
-            _ => ("stopped".to_owned(), None),
+            Some(_) => ("stopping".to_owned(), None),
+            None => ("stopped".to_owned(), None),
         };
         FullStatus {
             state,
@@ -403,12 +405,21 @@ impl FullEngine {
             control.next_run_id = control.next_run_id.wrapping_add(1);
             id
         };
+        let sessions = Arc::new(tokio::sync::Mutex::new(JoinSet::new()));
         let task_inner = self.inner.clone();
+        let task_sessions = sessions.clone();
         let handle = tokio::spawn(async move {
             if armed_rx.await.is_err() {
                 return;
             }
-            accept_loop(listener, shutdown_rx, task_inner.clone()).await;
+            accept_loop(
+                listener,
+                shutdown_rx,
+                task_inner.clone(),
+                task_sessions.clone(),
+            )
+            .await;
+            cleanup_sessions(&task_sessions).await;
             task_inner.finish_run(run_id);
         });
         let armed = {
@@ -481,11 +492,13 @@ impl FullEngine {
                             inner: self.inner.clone(),
                             run_id,
                             handle: Some(handle),
+                            completed: false,
                         }
                         .wait()
                         .await;
                     } else {
-                        self.inner.finish_run(run_id);
+                        // Only a task that already finished can lack a handle.
+                        // It published its completion itself after draining.
                     }
                 }
                 Action::Wait(mut done) => {
@@ -495,6 +508,209 @@ impl FullEngine {
         }
     }
 
+    /// Side-effect-free explanation of how the currently published snapshot
+    /// routes one TCP destination on the loopback mixed inbound. Takes only a
+    /// momentary locked clone; performs no DNS, socket I/O, health probes or
+    /// logging. The mixed listener admits two concrete session protocols,
+    /// HTTP and SOCKS5, so both candidate contexts are evaluated. If they
+    /// produce the same decision, plan and executability, that common result
+    /// is returned with `inbound: "http|socks5"` and
+    /// `inbound_candidates: ["http", "socks5"]`; it never claims the session
+    /// context was literally "mixed". If IN-TYPE (or any consequence of it)
+    /// makes the outcomes differ, result fields are withheld and an explicit
+    /// ROUTE_CONTEXT_UNAVAILABLE explanation with `unavailable_fields:
+    /// ["inbound"]` is returned instead. Other absent facts such as source
+    /// address/port, username, uid,
+    /// process and resolved_ips are intentionally absent. Core evaluation
+    /// errors (invalid host/port, no matching rule) are returned as structured
+    /// RouteError values. A rule that needs absent facts, automatic/relay or
+    /// nested groups, unsupported protocols and unsupported transport options
+    /// return Ok with executable=false and a stable reason code.
+    pub fn explain(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<serde_json::Value, yone_core::RouteError> {
+        let (config, selections, generation) = {
+            let control = self.inner.lock();
+            (
+                control.published.config.clone(),
+                control.published.selections.clone(),
+                control.published.generation,
+            )
+        };
+        let http = explain_candidate(&config, &selections, generation, host, port, "http");
+        let socks5 = explain_candidate(&config, &selections, generation, host, port, "socks5");
+        match (http, socks5) {
+            (Ok(mut http), Ok(socks5)) => {
+                let mut comparable_http = http.clone();
+                let mut comparable_socks5 = socks5.clone();
+                for candidate in [&mut comparable_http, &mut comparable_socks5] {
+                    candidate
+                        .as_object_mut()
+                        .expect("structured explanation")
+                        .remove("inbound");
+                }
+                if comparable_http == comparable_socks5 {
+                    http["inbound"] = json!("http|socks5");
+                    http["inbound_candidates"] = json!(["http", "socks5"]);
+                    Ok(http)
+                } else {
+                    Ok(unavailable_inbound(generation, &http))
+                }
+            }
+            // A plan can fail on one protocol and succeed on the other even
+            // for otherwise valid input. Inbound determines the outcome.
+            (Ok(explanation), Err(_)) | (Err(_), Ok(explanation)) => {
+                Ok(unavailable_inbound(generation, &explanation))
+            }
+            // Context validation and no-match errors are inbound-independent.
+            (Err(error), Err(_)) => Err(error),
+        }
+    }
+}
+
+fn explain_candidate(
+    config: &Config,
+    selections: &BTreeMap<String, String>,
+    generation: u64,
+    host: &str,
+    port: u16,
+    inbound: &str,
+) -> Result<serde_json::Value, yone_core::RouteError> {
+    let ctx = RouteContext::new(host, port)
+        .with_network(Network::Tcp)
+        .with_inbound(inbound);
+    let decision = config.decide_context(&ctx)?;
+    let mut out = json!({
+        "generation": generation,
+        "host": decision.host,
+        "port": decision.port,
+        "network": "tcp",
+        "inbound": inbound,
+        "action": decision.action.as_str(),
+        "target": decision.target,
+        "rule_index": decision.rule_index,
+        "passed_rules": decision.passed_rules,
+        "executable": false,
+        "reason": Value::Null,
+        "message": Value::Null,
+        "plan": Value::Null,
+        "group": Value::Null,
+        "group_kind": Value::Null,
+        "selection": Value::Null,
+        "node": Value::Null,
+        "protocol": Value::Null,
+    });
+
+    if let Some((rule_index, fields)) = first_context_gap(config, &ctx, &decision.host) {
+        out["message"] = json!(format!(
+            "rule {rule_index} depends on unavailable route context: {}",
+            fields.join(", ")
+        ));
+        out["context_rule_index"] = json!(rule_index);
+        out["unavailable_fields"] = json!(fields);
+        return Ok(finish_explanation(out, "ROUTE_CONTEXT_UNAVAILABLE"));
+    }
+    if decision.action == ProfileAction::Pass {
+        return Ok(finish_explanation(out, "PROFILE_ACTION_PASS_UNSUPPORTED"));
+    }
+    if decision.action == ProfileAction::NamedProxy {
+        if let Some(group) = config.proxy_group(&decision.target) {
+            out["group"] = json!(group.name());
+            out["group_kind"] = json!(group.kind().as_str());
+            if group.kind() != GroupKind::Select {
+                out["plan"] = json!({
+                    "kind": "group",
+                    "group": group.name(),
+                    "group_kind": group.kind().as_str(),
+                    "dial_upstream": false,
+                });
+                return Ok(finish_explanation(out, "GROUP_KIND_UNSUPPORTED"));
+            }
+        }
+    }
+    let input = GroupInput {
+        node_health: BTreeMap::new(),
+        selections: selections.clone(),
+    };
+    let plan = match config.resolve_context_plan(&ctx, &decision, &input) {
+        Ok(plan) => plan,
+        Err(error) => {
+            out["plan"] = json!({"kind": "unavailable", "dial_upstream": false});
+            out["message"] = json!(error.message);
+            out["reason"] = json!(error.code);
+            return Ok(out);
+        }
+    };
+    match plan {
+        ProfileRoutePlan::Direct => {
+            out["plan"] = json!({"kind": "direct", "dial_upstream": true});
+            out["executable"] = json!(true);
+            Ok(out)
+        }
+        ProfileRoutePlan::Reject => {
+            out["plan"] = json!({"kind": "reject", "drops": false, "dial_upstream": false});
+            out["executable"] = json!(true);
+            Ok(out)
+        }
+        ProfileRoutePlan::RejectDrop => {
+            out["plan"] = json!({"kind": "reject_drop", "drops": true, "dial_upstream": false});
+            out["executable"] = json!(true);
+            Ok(out)
+        }
+        ProfileRoutePlan::NamedProxy(node) => {
+            out["node"] = json!(node.name());
+            out["protocol"] = json!(node.kind());
+            out["plan"] = json!({
+                "kind": "named_proxy",
+                "node": node.name(),
+                "protocol": node.kind(),
+                "dial_upstream": true,
+            });
+            if !node.is_executable() {
+                return Ok(finish_explanation(out, "UNSUPPORTED_OUTBOUND_TYPE"));
+            }
+            match preflight_named(&node) {
+                Ok(()) => {
+                    out["executable"] = json!(true);
+                    Ok(out)
+                }
+                Err(error) => Ok(finish_explanation(out, error.code())),
+            }
+        }
+        ProfileRoutePlan::Group(group_plan) => explain_group(out, config, &input, &group_plan),
+    }
+}
+
+fn unavailable_inbound(generation: u64, known: &Value) -> Value {
+    let mut out = json!({
+        "generation": generation,
+        "host": known["host"],
+        "port": known["port"],
+        "network": "tcp",
+        "inbound": "http|socks5",
+        "inbound_candidates": ["http", "socks5"],
+        "action": Value::Null,
+        "target": Value::Null,
+        "rule_index": Value::Null,
+        "passed_rules": Value::Null,
+        "executable": false,
+        "reason": Value::Null,
+        "message": "the HTTP and SOCKS5 mixed-listener contexts produce different route decisions; IN-TYPE facts are not available to this two-argument explanation",
+        "plan": Value::Null,
+        "group": Value::Null,
+        "group_kind": Value::Null,
+        "selection": Value::Null,
+        "node": Value::Null,
+        "protocol": Value::Null,
+        "unavailable_fields": ["inbound"],
+    });
+    out = finish_explanation(out, "ROUTE_CONTEXT_UNAVAILABLE");
+    out
+}
+
+impl FullEngine {
     /// Atomically parse, validate and publish a complete replacement config.
     /// Existing sessions keep their pinned snapshot and selections. Bind
     /// address, mixed port and log level are immutable while running. Stale
@@ -576,12 +792,100 @@ impl FullEngine {
     }
 }
 
+fn finish_explanation(mut out: Value, reason: &str) -> Value {
+    out["reason"] = json!(reason);
+    out["executable"] = json!(false);
+    if out["message"].is_null() {
+        let message = match reason {
+            "ROUTE_CONTEXT_UNAVAILABLE" =>
+                "a matching rule depends on route facts that cannot be established for this request",
+            "PROFILE_ACTION_PASS_UNSUPPORTED" =>
+                "a terminal PASS decision has no executable outbound",
+            "GROUP_KIND_UNSUPPORTED" =>
+                "only a manually selected select group is executable; health-tested, fallback, load-balance and relay plans are refused",
+            "GROUP_NESTING_UNSUPPORTED" =>
+                "nested group selection is not executable by this runtime",
+            "GROUP_PLAN_UNSUPPORTED" =>
+                "the resolved group plan does not select one directly declared member",
+            "UNSUPPORTED_OUTBOUND_TYPE" =>
+                "the selected outbound protocol is not executable by this runtime",
+            _ => "the resolved named outbound is not executable by this runtime",
+        };
+        out["message"] = json!(message);
+    }
+    out
+}
+
+fn explain_group(
+    mut out: Value,
+    config: &Config,
+    input: &GroupInput,
+    plan: &GroupPlan,
+) -> Result<Value, yone_core::RouteError> {
+    let group_name = plan.group.clone();
+    let configured = config.proxy_group(&group_name);
+    let explicit_selection = input.selections.get(&group_name).cloned();
+    let chosen = explicit_selection
+        .clone()
+        .or_else(|| configured.and_then(|group| group.proxies().first().cloned()));
+    let planned_node = plan.selected().map(|node| node.name().to_owned());
+    let nodes: Vec<&str> = plan.nodes.iter().map(|node| node.name()).collect();
+    out["group"] = json!(group_name);
+    out["group_kind"] = json!(plan.kind.as_str());
+    out["selection"] = chosen.as_ref().map(|s| json!(s)).unwrap_or(Value::Null);
+    out["plan"] = json!({
+        "kind": "group",
+        "group": group_name,
+        "group_kind": plan.kind.as_str(),
+        "nodes": nodes,
+        "planned_node": planned_node,
+        "dial_upstream": false,
+    });
+    if plan.kind != GroupKind::Select {
+        return Ok(finish_explanation(out, "GROUP_KIND_UNSUPPORTED"));
+    }
+    let Some(chosen) = chosen.as_deref() else {
+        return Ok(finish_explanation(out, "GROUP_NESTING_UNSUPPORTED"));
+    };
+    let Some(node) = config.proxy_node(chosen) else {
+        return Ok(finish_explanation(out, "GROUP_NESTING_UNSUPPORTED"));
+    };
+    out["node"] = json!(node.name());
+    out["protocol"] = json!(node.kind());
+    let Some(planned) = plan.selected() else {
+        return Ok(finish_explanation(out, "GROUP_PLAN_UNSUPPORTED"));
+    };
+    if plan.nodes.len() != 1 || planned.name() != node.name() {
+        return Ok(finish_explanation(out, "GROUP_PLAN_UNSUPPORTED"));
+    }
+    out["plan"]["planned_node"] = json!(node.name());
+    out["plan"]["dial_upstream"] = json!(true);
+    if !node.is_executable() {
+        return Ok(finish_explanation(out, "UNSUPPORTED_OUTBOUND_TYPE"));
+    }
+    match preflight_named(node) {
+        Ok(()) => {
+            out["executable"] = json!(true);
+            Ok(out)
+        }
+        Err(error) => Ok(finish_explanation(out, error.code())),
+    }
+}
+
+/// Abort every tracked session and wait for each task to finish unwinding.
+/// Idempotent: completed tasks were reaped or the JoinSet is already empty.
+async fn cleanup_sessions(sessions: &tokio::sync::Mutex<JoinSet<()>>) {
+    let mut sessions = sessions.lock().await;
+    sessions.abort_all();
+    while sessions.join_next().await.is_some() {}
+}
+
 async fn accept_loop(
     listener: tokio::net::TcpListener,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
     inner: Arc<Inner>,
+    sessions: Arc<tokio::sync::Mutex<JoinSet<()>>>,
 ) {
-    let mut sessions: JoinSet<()> = JoinSet::new();
     loop {
         tokio::select! {
             biased;
@@ -590,12 +894,9 @@ async fn accept_loop(
                     break;
                 }
             }
-            completed = sessions.join_next(), if !sessions.is_empty() => {
-                drop(completed);
-            }
             accepted = listener.accept() => {
                 match accepted {
-                    Ok((stream, _peer)) => {
+                    Ok((stream, peer)) => {
                         // Pin current immutable published config and manual
                         // selections at accept. Old sessions keep their Arc
                         // and map across any later reload or selection switch.
@@ -606,8 +907,11 @@ async fn accept_loop(
                                 control.published.selections.clone(),
                             )
                         };
+                        let mut sessions = sessions.lock().await;
+                        while sessions.try_join_next().is_some() {}
                         sessions.spawn(session::handle_session(
                             stream,
+                            peer,
                             config,
                             selections,
                             inner.stats.clone(),
@@ -625,8 +929,6 @@ async fn accept_loop(
     }
     drop(listener);
     drop(shutdown);
-    // Cancellation is the terminal lifetime event for in-flight sessions;
-    // SessionGuard::drop accounts exactly one cancelled outcome per task.
-    sessions.abort_all();
-    while sessions.join_next().await.is_some() {}
+    // The owning lifecycle task or its cancellation reaper drains the shared
+    // session tracker before publishing finish_run/stopped.
 }
