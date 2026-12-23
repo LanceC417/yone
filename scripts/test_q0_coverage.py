@@ -38,6 +38,10 @@ class CoverageAggregationTests(unittest.TestCase):
                     entry("/virtual/yone/crates/yone-core/src/lib.rs", (9, 10), (2, 3), (5, 6)),
                     entry("/virtual/yone/crates/yone-runtime/src/../src/env.rs", (5, 10), (1, 2), (3, 4)),
                     entry("/virtual/yone/crates/yone-ffi/src/lib.rs", (0, 2), (0, 1), (0, 1)),
+                    entry("/virtual/yone/crates/yone-cli/src/main.rs", (2, 4), (1, 2), (2, 3)),
+                    entry("/virtual/yone/crates/yone-dns/src/lib.rs", (3, 5), (1, 1), (2, 2)),
+                    entry("/virtual/yone/crates/yone-import/src/lib.rs", (4, 6), (1, 2), (2, 3)),
+                    entry("/virtual/yone/crates/yone-transport/src/lib.rs", (5, 7), (1, 2), (3, 4)),
                     entry("/virtual/yone/crates/yone-testkit/src/lib.rs", (4, 5), (1, 1), (2, 2)),
                     entry("/virtual/yone/crates/yone-core/tests/rules.rs", (99, 100), (9, 9), (1, 1)),
                     entry("/virtual/yone/crates/yone-testkit/tests/q.rs", (99, 100), (9, 9), (1, 1)),
@@ -53,14 +57,19 @@ class CoverageAggregationTests(unittest.TestCase):
         self.assertEqual(scopes["core"]["file_count"], 1)
         self.assertEqual(scopes["runtime"]["file_count"], 1)
         self.assertEqual(scopes["ffi"]["file_count"], 1)
+        self.assertEqual(scopes["cli"]["file_count"], 1)
+        self.assertEqual(scopes["dns"]["file_count"], 1)
+        self.assertEqual(scopes["import"]["file_count"], 1)
+        self.assertEqual(scopes["transport"]["file_count"], 1)
         self.assertEqual(scopes["testkit_dev"]["file_count"], 1)
-        self.assertEqual(scopes["production"]["file_count"], 3)
-        self.assertEqual(scopes["production"]["included_scopes"], ["core", "runtime", "ffi"])
+        self.assertEqual(scopes["production"]["file_count"], 7)
+        self.assertEqual(scopes["production"]["included_scopes"], ["core", "runtime", "ffi", "cli", "dns", "import", "transport"])
         self.assertEqual(scopes["runtime"]["files"][0]["path"], "crates/yone-runtime/src/env.rs")
         production = scopes["production"]["summary"]
-        self.assertEqual((production["lines"]["covered"], production["lines"]["count"], production["lines"]["percent"]), (14, 22, 63.64))
-        self.assertEqual((production["functions"]["covered"], production["functions"]["count"], production["functions"]["percent"]), (3, 6, 50.0))
-        self.assertEqual((production["regions"]["covered"], production["regions"]["count"], production["regions"]["percent"]), (8, 11, 72.73))
+        self.assertEqual((production["lines"]["covered"], production["lines"]["count"], production["lines"]["percent"]), (28, 44, 63.64))
+        self.assertEqual((production["functions"]["covered"], production["functions"]["count"], production["functions"]["percent"]), (7, 13, 53.85))
+        self.assertEqual((production["regions"]["covered"], production["regions"]["count"], production["regions"]["percent"]), (17, 23, 73.91))
+        self.assertEqual(scopes["transport"]["summary"]["lines"]["percent"], 71.43)
         self.assertEqual(scopes["testkit_dev"]["summary"]["lines"]["percent"], 80.0)
 
     def test_zero_covered_is_zero_but_no_branch_counters_is_unavailable(self) -> None:
@@ -68,7 +77,7 @@ class CoverageAggregationTests(unittest.TestCase):
         ffi = scopes["ffi"]["summary"]
         self.assertTrue(ffi["lines"]["available"])
         self.assertEqual(ffi["lines"]["percent"], 0.0)
-        for scope in ("core", "runtime", "ffi", "production", "testkit_dev"):
+        for scope in (*q0_coverage.SOURCE_SCOPES, "production"):
             branches = scopes[scope]["summary"]["branches"]
             self.assertFalse(branches["available"])
             self.assertIsNone(branches["percent"])
@@ -131,7 +140,14 @@ class CoverageAggregationTests(unittest.TestCase):
                 self.assertEqual(summary[metric]["percent"], expected, (name, metric))
             self.assertFalse(summary["branches"]["available"], name)
             self.assertIsNone(summary["branches"]["percent"], name)
+        # The checked-in record predates the four added scope mappings. Its
+        # historical aggregate stays as recorded and is not relabelled current.
         self.assertEqual(report["scopes"]["production"]["included_scopes"], ["core", "runtime", "ffi"])
+        self.assertEqual(report["limitations"][0], q0_coverage.LIMITATIONS[0])
+        self.assertEqual(report["limitations"][2:], q0_coverage.LIMITATIONS[2:])
+        self.assertIn("production scope is a raw src-tree aggregate for core, runtime and ffi", report["limitations"][1])
+        self.assertIn("production scope is a raw src-tree aggregate for core, runtime, ffi, cli, dns, import and transport", q0_coverage.LIMITATIONS[1])
+        self.assertNotEqual(report["limitations"], q0_coverage.LIMITATIONS)
 
 
 class CoverageToolchainTests(unittest.TestCase):

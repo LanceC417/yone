@@ -8,30 +8,30 @@
       "cargo test --offline --locked -p yone-runtime --lib --tests --no-fail-fast",
       "cargo test --offline --locked -p yone-ffi --lib --tests --no-fail-fast"
     ],
-    "target_origin": "caller_selected_CARGO_TARGET_DIR",
+    "target_origin": "owned_workspace_target",
     "isolation": "owned temporary source workspace and independent Cargo target; original source restored by temporary-directory cleanup",
     "note": "no timestamp, temporary path or elapsed time is recorded; each package baseline and each mutant is compiled and tested once without retries"
   },
   "baseline": {
-    "tests_passed": 199,
+    "tests_passed": 296,
     "tests_failed": 0,
     "suites": [
       {
         "crate": "yone-core",
         "path": "crates/yone-core/src/lib.rs",
-        "tests_passed": 76,
+        "tests_passed": 117,
         "tests_failed": 0
       },
       {
         "crate": "yone-runtime",
         "path": "crates/yone-runtime/src/outbound.rs",
-        "tests_passed": 85,
+        "tests_passed": 134,
         "tests_failed": 0
       },
       {
         "crate": "yone-ffi",
         "path": "crates/yone-ffi/src/lib.rs",
-        "tests_passed": 38,
+        "tests_passed": 45,
         "tests_failed": 0
       }
     ]
@@ -40,19 +40,19 @@
     {
       "crate": "yone-core",
       "path": "crates/yone-core/src/lib.rs",
-      "baseline_tests": 76,
+      "baseline_tests": 117,
       "selected_mutants": 34
     },
     {
       "crate": "yone-runtime",
       "path": "crates/yone-runtime/src/outbound.rs",
-      "baseline_tests": 85,
+      "baseline_tests": 134,
       "selected_mutants": 9
     },
     {
       "crate": "yone-ffi",
       "path": "crates/yone-ffi/src/lib.rs",
-      "baseline_tests": 38,
+      "baseline_tests": 45,
       "selected_mutants": 8
     }
   ],

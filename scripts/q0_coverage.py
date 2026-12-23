@@ -30,6 +30,10 @@ SOURCE_SCOPES = {
     "core": ("crates/yone-core/src", "production"),
     "runtime": ("crates/yone-runtime/src", "production"),
     "ffi": ("crates/yone-ffi/src", "production"),
+    "cli": ("crates/yone-cli/src", "production"),
+    "dns": ("crates/yone-dns/src", "production"),
+    "import": ("crates/yone-import/src", "production"),
+    "transport": ("crates/yone-transport/src", "production"),
     "testkit_dev": ("crates/yone-testkit/src", "development_only"),
 }
 METRICS = ("lines", "functions", "regions", "branches")
@@ -40,7 +44,7 @@ UNVERIFIED = [
 ]
 LIMITATIONS = [
     "Line, region and function percentages are summed covered/count rows from llvm-cov export for crates/*/src files only. These raw src trees include inline #[cfg(test)] modules and unit-test helpers; no production-only extraction is performed. Separate tests/ directories, dependencies and build scripts are excluded.",
-    "The production scope is a raw src-tree aggregate for core, runtime and ffi; it is not a production-only coverage claim because inline tests remain included. testkit_dev is reported separately as development_only.",
+    "The production scope is a raw src-tree aggregate for core, runtime, ffi, cli, dns, import and transport; it is not a production-only coverage claim because inline tests remain included. testkit_dev is reported separately as development_only.",
     "Branch counters are unavailable in this stable invocation; zero available branch counters is not 100% or 0% branch coverage.",
     "Coverage of executed tests does not establish oracle quality, mutation detection, conformance completeness or absence of defects.",
 ]
@@ -371,7 +375,7 @@ def main() -> int:
         write_atomic(destination, rendered)
         scopes = report["scopes"]
         parts = []
-        for name in ("core", "runtime", "ffi", "production", "testkit_dev"):
+        for name in (*SOURCE_SCOPES, "production"):
             percent = scopes[name]["summary"]["lines"]["percent"]
             parts.append("{}_lines={}%".format(name, percent))
         print("Q0 coverage baseline: " + " ".join(parts) + " (raw src including inline tests; branch counters unavailable; baseline only, thresholds unverified)")

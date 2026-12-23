@@ -27,7 +27,7 @@ SCHEMA = "yone.q0.mutation-campaign.v2"
 GENERATED_BY = "scripts/q0_mutation.py"
 SOURCE_PATH = Path("crates/yone-core/src/lib.rs")
 TEST_TIMEOUT_SECONDS = 120
-EXPECTED_BASELINE_TESTS = 76
+EXPECTED_BASELINE_TESTS = 117
 ALLOWED_OUTCOMES = ("killed", "survived", "invalid_compile", "error")
 
 
@@ -267,7 +267,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        100..=199 => Ok(()),",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     Mutant(
         "runtime-http-redirect-accepted",
@@ -276,7 +276,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        300..=399 => Ok(()),",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     Mutant(
         "runtime-http-prefetch-dropped",
@@ -285,7 +285,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "            let prefetched = Vec::new();",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     Mutant(
         "runtime-http-response-head-not-counted",
@@ -294,7 +294,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "                // Count every received handshake byte immediately, so a later\n                // timeout/cancellation dropping this future loses nothing.\n                meter.add_down(0);",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     Mutant(
         "runtime-http-upload-bytes-not-counted",
@@ -303,7 +303,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "                meter.add_up(0);",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     Mutant(
         "runtime-http-head-cap-boundary-shifted",
@@ -312,7 +312,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        if buffer.len() > MAX_HTTP_RESPONSE_HEAD {",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     Mutant(
         "runtime-socks-auth-downgrade-accepted",
@@ -321,7 +321,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        0x00 => {},",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     Mutant(
         "runtime-socks-reserved-byte-ignored",
@@ -330,7 +330,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "    if reply_head[2] == 0xff {",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     Mutant(
         "runtime-socks-unknown-reply-generalized",
@@ -339,7 +339,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        _ => OutboundErrorKind::Socks5ReplyGeneralFailure,",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=85,
+        baseline_tests=134,
     ),
     # Selected FFI request-shape, redaction and C boundary mutants.
     Mutant(
@@ -349,7 +349,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "                            if false {\n                                return Err(de::Error::duplicate_field(\"method\"));\n                            }",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=38,
+        baseline_tests=45,
     ),
     Mutant(
         "ffi-duplicate-params-last-wins",
@@ -358,7 +358,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "                            if false {\n                                return Err(de::Error::duplicate_field(\"params\"));\n                            }",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=38,
+        baseline_tests=45,
     ),
     Mutant(
         "ffi-unknown-request-field-ignored",
@@ -367,7 +367,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "                        _ => {\n                            let _: Value = map.next_value()?;\n                        }",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=38,
+        baseline_tests=45,
     ),
     Mutant(
         "ffi-duplicate-param-key-last-wins",
@@ -376,7 +376,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "                    if false {\n                        duplicate = true;\n                    }",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=38,
+        baseline_tests=45,
     ),
     Mutant(
         "ffi-create-unknown-fields-ignored",
@@ -385,7 +385,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "struct CreateParams {",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=38,
+        baseline_tests=45,
     ),
     Mutant(
         "ffi-request-size-cap-disabled",
@@ -394,7 +394,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "    if false {",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=38,
+        baseline_tests=45,
     ),
     Mutant(
         "ffi-plain-error-invents-rule-index",
@@ -403,7 +403,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        if let (Some(index), Some(object)) = (self.rule_index.or(Some(0)), error.as_object_mut()) {",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=38,
+        baseline_tests=45,
     ),
     Mutant(
         "ffi-invalid-param-message-leaks-serde-detail",
@@ -412,7 +412,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "    serde_json::from_value(Value::Object(fields))\n        .map_err(|error| ApiError::new(\"INVALID_PARAMS\", error.to_string()))",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=38,
+        baseline_tests=45,
     ),
 )
 

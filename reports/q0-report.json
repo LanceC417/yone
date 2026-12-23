@@ -19,12 +19,12 @@
       "id": "workspace-rust-tests",
       "status": "pass",
       "totals": {
-        "passed": 306,
+        "passed": 556,
         "failed": 0,
         "ignored": 0,
         "measured": 0,
         "filtered_out": 0,
-        "executed": 306
+        "executed": 556
       },
       "parse_errors": [],
       "packages": [
@@ -37,6 +37,60 @@
               "id": "yone-core::unit:src/lib.rs",
               "status": "pass",
               "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/full_v2_adversarial.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/full_v2_dns.rs",
+              "status": "pass",
+              "passed": 7,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/full_v2_groups.rs",
+              "status": "pass",
+              "passed": 7,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/full_v2_proxies.rs",
+              "status": "pass",
+              "passed": 6,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/full_v2_rules.rs",
+              "status": "pass",
+              "passed": 15,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/legacy_migration.rs",
+              "status": "pass",
+              "passed": 3,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -125,7 +179,7 @@
             }
           ],
           "totals": {
-            "passed": 76,
+            "passed": 117,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -141,7 +195,61 @@
             {
               "id": "yone-runtime::unit:src/lib.rs",
               "status": "pass",
-              "passed": 19,
+              "passed": 21,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_auto_groups.rs",
+              "status": "pass",
+              "passed": 11,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_engine.rs",
+              "status": "pass",
+              "passed": 9,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_tls_trust.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_transports.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/import_apply.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/legacy_migration.rs",
+              "status": "pass",
+              "passed": 2,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -169,6 +277,15 @@
               "id": "yone-runtime::integration:tests/qf09_tokio_http_relay.rs",
               "status": "pass",
               "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/runtime_dns.rs",
+              "status": "pass",
+              "passed": 11,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -293,7 +410,205 @@
             }
           ],
           "totals": {
-            "passed": 85,
+            "passed": 134,
+            "failed": 0,
+            "ignored": 0,
+            "measured": 0,
+            "filtered_out": 0
+          },
+          "parse_errors": []
+        },
+        {
+          "name": "yone-dns",
+          "status": "pass",
+          "exit_code": 0,
+          "suites": [
+            {
+              "id": "yone-dns::unit:src/lib.rs",
+              "status": "pass",
+              "passed": 13,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-dns::integration:tests/encrypted.rs",
+              "status": "pass",
+              "passed": 6,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-dns::integration:tests/fake_ip.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-dns::integration:tests/network.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-dns::integration:tests/resolver_mock.rs",
+              "status": "pass",
+              "passed": 6,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-dns::doc:yone_dns",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            }
+          ],
+          "totals": {
+            "passed": 35,
+            "failed": 0,
+            "ignored": 0,
+            "measured": 0,
+            "filtered_out": 0
+          },
+          "parse_errors": []
+        },
+        {
+          "name": "yone-import",
+          "status": "pass",
+          "exit_code": 0,
+          "suites": [
+            {
+              "id": "yone-import::unit:src/lib.rs",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-import::integration:tests/errors.rs",
+              "status": "pass",
+              "passed": 10,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-import::integration:tests/formats.rs",
+              "status": "pass",
+              "passed": 10,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-import::integration:tests/uris.rs",
+              "status": "pass",
+              "passed": 13,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-import::doc:yone_import",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            }
+          ],
+          "totals": {
+            "passed": 33,
+            "failed": 0,
+            "ignored": 0,
+            "measured": 0,
+            "filtered_out": 0
+          },
+          "parse_errors": []
+        },
+        {
+          "name": "yone-transport",
+          "status": "pass",
+          "exit_code": 0,
+          "suites": [
+            {
+              "id": "yone-transport::unit:src/lib.rs",
+              "status": "pass",
+              "passed": 33,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-transport::integration:tests/protocols.rs",
+              "status": "pass",
+              "passed": 12,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-transport::integration:tests/shadowsocks.rs",
+              "status": "pass",
+              "passed": 11,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-transport::integration:tests/tls.rs",
+              "status": "pass",
+              "passed": 7,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-transport::integration:tests/websocket.rs",
+              "status": "pass",
+              "passed": 9,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-transport::doc:yone_transport",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            }
+          ],
+          "totals": {
+            "passed": 72,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -309,7 +624,7 @@
             {
               "id": "yone-ffi::unit:src/lib.rs",
               "status": "pass",
-              "passed": 6,
+              "passed": 9,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -319,6 +634,15 @@
               "id": "yone-ffi::integration:tests/ffi_contract.rs",
               "status": "pass",
               "passed": 20,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/host_full_v2.rs",
+              "status": "pass",
+              "passed": 4,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -398,7 +722,7 @@
             }
           ],
           "totals": {
-            "passed": 38,
+            "passed": 45,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -663,6 +987,48 @@
             "filtered_out": 0
           },
           "parse_errors": []
+        },
+        {
+          "name": "yone-cli",
+          "status": "pass",
+          "exit_code": 0,
+          "suites": [
+            {
+              "id": "yone-cli::unit:src/lib.rs",
+              "status": "pass",
+              "passed": 11,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-cli::unit:src/main.rs",
+              "status": "pass",
+              "passed": 2,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-cli::doc:yone_cli",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            }
+          ],
+          "totals": {
+            "passed": 13,
+            "failed": 0,
+            "ignored": 0,
+            "measured": 0,
+            "filtered_out": 0
+          },
+          "parse_errors": []
         }
       ],
       "evidence_origin": "current_run"
@@ -671,19 +1037,19 @@
       "id": "documentation-structure",
       "status": "pass",
       "counts": {
-        "paired documents": 43,
-        "explicit language switches": 86,
-        "stable IDs per pair": 224,
-        "local links": 394,
-        "repository paths checked": 412,
-        "root file references checked": 44,
-        "headings": 740,
-        "table rows": 986,
+        "paired documents": 44,
+        "explicit language switches": 88,
+        "stable IDs per pair": 229,
+        "local links": 358,
+        "repository paths checked": 426,
+        "root file references checked": 48,
+        "headings": 792,
+        "table rows": 1056,
         "Mermaid diagrams": 20,
-        "public C header references checked": 8,
         "documented path placeholders": 8,
+        "public C header references checked": 6,
         "external links (not fetched)": 2,
-        "anchored links checked": 8
+        "anchored links checked": 4
       },
       "scope": "structural and public-context checks only; semantic and translation quality are not machine-proven",
       "evidence_origin": "current_run"
@@ -691,7 +1057,7 @@
     {
       "id": "report-generator-self-tests",
       "status": "pass",
-      "tests_run": 25,
+      "tests_run": 26,
       "evidence_origin": "current_run"
     },
     {
@@ -787,25 +1153,25 @@
       "id": "bounded-selected-workspace-mutation-smoke",
       "status": "pass",
       "exit_code": 0,
-      "baseline_tests_passed": 199,
+      "baseline_tests_passed": 296,
       "baseline_tests_failed": 0,
       "baselines": [
         {
           "crate": "yone-core",
           "path": "crates/yone-core/src/lib.rs",
-          "tests_passed": 76,
+          "tests_passed": 117,
           "tests_failed": 0
         },
         {
           "crate": "yone-runtime",
           "path": "crates/yone-runtime/src/outbound.rs",
-          "tests_passed": 85,
+          "tests_passed": 134,
           "tests_failed": 0
         },
         {
           "crate": "yone-ffi",
           "path": "crates/yone-ffi/src/lib.rs",
-          "tests_passed": 38,
+          "tests_passed": 45,
           "tests_failed": 0
         }
       ],
@@ -818,21 +1184,21 @@
       "all_selected_killed": true,
       "by_crate": {
         "yone-core": {
-          "baseline_tests": 76,
+          "baseline_tests": 117,
           "selected_mutants": 34,
           "killed": 34,
           "survived": 0,
           "invalid_compile": 0
         },
         "yone-runtime": {
-          "baseline_tests": 85,
+          "baseline_tests": 134,
           "selected_mutants": 9,
           "killed": 9,
           "survived": 0,
           "invalid_compile": 0
         },
         "yone-ffi": {
-          "baseline_tests": 38,
+          "baseline_tests": 45,
           "selected_mutants": 8,
           "killed": 8,
           "survived": 0,
@@ -853,6 +1219,97 @@
       "recorded_sha256": "90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd",
       "sha256": "90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd",
       "sha256_matches_recorded": true,
+      "source_inventory_drift": {
+        "core": {
+          "not_in_export": [
+            "crates/yone-core/src/full/dns.rs",
+            "crates/yone-core/src/full/group.rs",
+            "crates/yone-core/src/full/migrate.rs",
+            "crates/yone-core/src/full/mod.rs",
+            "crates/yone-core/src/full/proxy.rs",
+            "crates/yone-core/src/full/regex.rs",
+            "crates/yone-core/src/full/rule.rs"
+          ],
+          "not_on_disk": [],
+          "recorded_file_count": 2,
+          "current_disk_file_count": 9
+        },
+        "runtime": {
+          "not_in_export": [
+            "crates/yone-runtime/src/full/context.rs",
+            "crates/yone-runtime/src/full/dns.rs",
+            "crates/yone-runtime/src/full/health.rs",
+            "crates/yone-runtime/src/full/import_apply.rs",
+            "crates/yone-runtime/src/full/migrate.rs",
+            "crates/yone-runtime/src/full/mod.rs",
+            "crates/yone-runtime/src/full/session.rs",
+            "crates/yone-runtime/src/full/stats.rs",
+            "crates/yone-runtime/src/full/upstream.rs",
+            "crates/yone-runtime/src/host.rs"
+          ],
+          "not_on_disk": [],
+          "recorded_file_count": 6,
+          "current_disk_file_count": 16
+        },
+        "cli": {
+          "not_in_export": [
+            "crates/yone-cli/src/control.rs",
+            "crates/yone-cli/src/lib.rs",
+            "crates/yone-cli/src/main.rs",
+            "crates/yone-cli/src/operator.rs"
+          ],
+          "not_on_disk": [],
+          "recorded_file_count": 0,
+          "current_disk_file_count": 4
+        },
+        "dns": {
+          "not_in_export": [
+            "crates/yone-dns/src/cache.rs",
+            "crates/yone-dns/src/config.rs",
+            "crates/yone-dns/src/error.rs",
+            "crates/yone-dns/src/fake_ip.rs",
+            "crates/yone-dns/src/lib.rs",
+            "crates/yone-dns/src/resolver.rs",
+            "crates/yone-dns/src/transport.rs",
+            "crates/yone-dns/src/wire.rs"
+          ],
+          "not_on_disk": [],
+          "recorded_file_count": 0,
+          "current_disk_file_count": 8
+        },
+        "import": {
+          "not_in_export": [
+            "crates/yone-import/src/base64.rs",
+            "crates/yone-import/src/error.rs",
+            "crates/yone-import/src/lib.rs",
+            "crates/yone-import/src/model.rs",
+            "crates/yone-import/src/sip008.rs",
+            "crates/yone-import/src/structured.rs",
+            "crates/yone-import/src/uri.rs",
+            "crates/yone-import/src/yaml.rs"
+          ],
+          "not_on_disk": [],
+          "recorded_file_count": 0,
+          "current_disk_file_count": 8
+        },
+        "transport": {
+          "not_in_export": [
+            "crates/yone-transport/src/address.rs",
+            "crates/yone-transport/src/connector.rs",
+            "crates/yone-transport/src/error.rs",
+            "crates/yone-transport/src/lib.rs",
+            "crates/yone-transport/src/shadowsocks.rs",
+            "crates/yone-transport/src/stream.rs",
+            "crates/yone-transport/src/tls.rs",
+            "crates/yone-transport/src/trojan.rs",
+            "crates/yone-transport/src/vless.rs",
+            "crates/yone-transport/src/websocket.rs"
+          ],
+          "not_on_disk": [],
+          "recorded_file_count": 0,
+          "current_disk_file_count": 10
+        }
+      },
       "recomputed": {
         "scopes": {
           "core": {
@@ -989,8 +1446,12 @@
         "file_count": 17,
         "production_file_count": 9
       },
-      "status": "pass",
-      "reason": "checked-in locally measured raw-src coverage record matches its digest, self-consistent toolchain, recomputes consistently and its source inventory matches the current workspace; q0_report.py does not rerun coverage and this is not a production-only claim"
+      "status": "unverified",
+      "caveats": [
+        "coverage record limitations differ from the current raw-src-scope runner; the recorded metrics are not a new coverage run or a production-only baseline",
+        "source inventory drift after recorded measurement (recorded scopes omit current cli, dns, import, transport): core: not_in_export=['crates/yone-core/src/full/dns.rs', 'crates/yone-core/src/full/group.rs', 'crates/yone-core/src/full/migrate.rs', 'crates/yone-core/src/full/mod.rs', 'crates/yone-core/src/full/proxy.rs', 'crates/yone-core/src/full/regex.rs', 'crates/yone-core/src/full/rule.rs'], not_on_disk=[]; runtime: not_in_export=['crates/yone-runtime/src/full/context.rs', 'crates/yone-runtime/src/full/dns.rs', 'crates/yone-runtime/src/full/health.rs', 'crates/yone-runtime/src/full/import_apply.rs', 'crates/yone-runtime/src/full/migrate.rs', 'crates/yone-runtime/src/full/mod.rs', 'crates/yone-runtime/src/full/session.rs', 'crates/yone-runtime/src/full/stats.rs', 'crates/yone-runtime/src/full/upstream.rs', 'crates/yone-runtime/src/host.rs'], not_on_disk=[]; cli: not_in_export=['crates/yone-cli/src/control.rs', 'crates/yone-cli/src/lib.rs', 'crates/yone-cli/src/main.rs', 'crates/yone-cli/src/operator.rs'], not_on_disk=[]; dns: not_in_export=['crates/yone-dns/src/cache.rs', 'crates/yone-dns/src/config.rs', 'crates/yone-dns/src/error.rs', 'crates/yone-dns/src/fake_ip.rs', 'crates/yone-dns/src/lib.rs', 'crates/yone-dns/src/resolver.rs', 'crates/yone-dns/src/transport.rs', 'crates/yone-dns/src/wire.rs'], not_on_disk=[]; import: not_in_export=['crates/yone-import/src/base64.rs', 'crates/yone-import/src/error.rs', 'crates/yone-import/src/lib.rs', 'crates/yone-import/src/model.rs', 'crates/yone-import/src/sip008.rs', 'crates/yone-import/src/structured.rs', 'crates/yone-import/src/uri.rs', 'crates/yone-import/src/yaml.rs'], not_on_disk=[]; transport: not_in_export=['crates/yone-transport/src/address.rs', 'crates/yone-transport/src/connector.rs', 'crates/yone-transport/src/error.rs', 'crates/yone-transport/src/lib.rs', 'crates/yone-transport/src/shadowsocks.rs', 'crates/yone-transport/src/stream.rs', 'crates/yone-transport/src/tls.rs', 'crates/yone-transport/src/trojan.rs', 'crates/yone-transport/src/vless.rs', 'crates/yone-transport/src/websocket.rs'], not_on_disk=[]; recorded inventory has 17 files, current disk has 64; this path inventory check does not remeasure changed existing files and the recorded coverage is not current evidence for added or removed files"
+      ],
+      "reason": "checked-in coverage record is not a valid current baseline: coverage record limitations differ from the current raw-src-scope runner; the recorded metrics are not a new coverage run or a production-only baseline; source inventory drift after recorded measurement (recorded scopes omit current cli, dns, import, transport): core: not_in_export=['crates/yone-core/src/full/dns.rs', 'crates/yone-core/src/full/group.rs', 'crates/yone-core/src/full/migrate.rs', 'crates/yone-core/src/full/mod.rs', 'crates/yone-core/src/full/proxy.rs', 'crates/yone-core/src/full/regex.rs', 'crates/yone-core/src/full/rule.rs'], not_on_disk=[]; runtime: not_in_export=['crates/yone-runtime/src/full/context.rs', 'crates/yone-runtime/src/full/dns.rs', 'crates/yone-runtime/src/full/health.rs', 'crates/yone-runtime/src/full/import_apply.rs', 'crates/yone-runtime/src/full/migrate.rs', 'crates/yone-runtime/src/full/mod.rs', 'crates/yone-runtime/src/full/session.rs', 'crates/yone-runtime/src/full/stats.rs', 'crates/yone-runtime/src/full/upstream.rs', 'crates/yone-runtime/src/host.rs'], not_on_disk=[]; cli: not_in_export=['crates/yone-cli/src/control.rs', 'crates/yone-cli/src/lib.rs', 'crates/yone-cli/src/main.rs', 'crates/yone-cli/src/operator.rs'], not_on_disk=[]; dns: not_in_export=['crates/yone-dns/src/cache.rs', 'crates/yone-dns/src/config.rs', 'crates/yone-dns/src/error.rs', 'crates/yone-dns/src/fake_ip.rs', 'crates/yone-dns/src/lib.rs', 'crates/yone-dns/src/resolver.rs', 'crates/yone-dns/src/transport.rs', 'crates/yone-dns/src/wire.rs'], not_on_disk=[]; import: not_in_export=['crates/yone-import/src/base64.rs', 'crates/yone-import/src/error.rs', 'crates/yone-import/src/lib.rs', 'crates/yone-import/src/model.rs', 'crates/yone-import/src/sip008.rs', 'crates/yone-import/src/structured.rs', 'crates/yone-import/src/uri.rs', 'crates/yone-import/src/yaml.rs'], not_on_disk=[]; transport: not_in_export=['crates/yone-transport/src/address.rs', 'crates/yone-transport/src/connector.rs', 'crates/yone-transport/src/error.rs', 'crates/yone-transport/src/lib.rs', 'crates/yone-transport/src/shadowsocks.rs', 'crates/yone-transport/src/stream.rs', 'crates/yone-transport/src/tls.rs', 'crates/yone-transport/src/trojan.rs', 'crates/yone-transport/src/vless.rs', 'crates/yone-transport/src/websocket.rs'], not_on_disk=[]; recorded inventory has 17 files, current disk has 64; this path inventory check does not remeasure changed existing files and the recorded coverage is not current evidence for added or removed files"
     }
   ],
   "evidence_model": {
@@ -1051,12 +1512,12 @@
     {
       "id": "coverage-line-branch",
       "status": "unverified",
-      "reason": "A fresh local raw-src coverage baseline for this delivery is checked in at reports/q0-coverage.json, measured by scripts/q0_coverage.py under exact MSRV Rust/Cargo 1.85.0 with matching rustup llvm-tools LLVM 19.1.7. The strict runner exited 0 with no LLVM diagnostics. This host's active Rust 1.95.0 / LLVM 22.1.2 with matching isolated llvm-tools also ran but was refused because llvm-cov export emitted warning: 94 functions have mismatched data despite exit 0; that warning was not ignored and no report from that run was accepted. Current scopes: core src 1535/1554 lines (98.78%), runtime src 3162/3438 (91.97%), ffi src 645/680 (94.85%), production src aggregate 5342/5672 (94.18%) and dev-only testkit src 1683/1785 (94.29%); functions core 150/151, runtime 251/265, ffi 54/66, production aggregate 455/482, testkit dev 213/239. The report includes the new preview.rs, outbound.rs and inline snapshot_tests.rs source; the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, so these numbers are not production-only. reports/q0-coverage.json SHA-256 90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd. q0_report.py audits that previously captured local measurement but does not rerun coverage; branch coverage remains unmeasured (no branch counters are emitted), and thresholds, critical-path/trajectory coverage and production-only metrics remain unverified."
+      "reason": "The checked-in reports/q0-coverage.json is an older local raw-src coverage baseline, not a fresh run for this delivery. It records one instrumented local measurement with Rust/Cargo 1.85.0 and matching LLVM 19.1.7 tools: core src 1535/1554 lines (98.78%), runtime src 3162/3438 (91.97%), ffi src 645/680 (94.85%), recorded production aggregate 5342/5672 (94.18%) and dev-only testkit src 1683/1785 (94.29%); functions core 150/151, runtime 251/265, ffi 54/66, recorded production aggregate 455/482, testkit dev 213/239. That record predates the current eight-crate workspace: it has no cli, dns, import or transport scope and later source files are absent from its inventory. reports/q0-coverage.json SHA-256 90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd. q0_report.py audits the stored digest, self-consistency and metrics only; it does not rerun coverage and its gate is unverified because the recorded limitations scopes are stale and the source inventory has drifted. No accepted current coverage baseline was measured for this delivery. The recorded raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, so these historical numbers are not production-only or current evidence; branch coverage remains unmeasured, and current thresholds, critical-path/trajectory coverage and production-only metrics remain unverified."
     },
     {
       "id": "mutation-fault-detection",
       "status": "unverified",
-      "reason": "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (76 core, 85 runtime and 38 FFI baseline tests; 199 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."
+      "reason": "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (117 core, 134 runtime and 45 FFI baseline tests; 296 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."
     },
     {
       "id": "release-ci-and-clean-host",

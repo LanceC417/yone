@@ -121,8 +121,8 @@ UNVERIFIED = [
     ("qf06-persistent-fuzz-and-minimizer", "A local bounded parser fuzz runner/ddmin and an independent seeded configuration/decision semantic oracle exist (64 configs, 7729 recorded requests). The persistent-corpus runner replays 11 checked-in recipe-only entries and runs eight derived batches of 512 parser probes (4096 generated, 4107 checks overall in the recorded smoke), with recipe regeneration, state/artifact validation and 18 self-tests. No continuous or long-horizon campaign, broader semantic corpus or measured trace coverage exists."),
     ("qf08-wrapper-logs-panic-crash-output", "Randomized core sentinels, a runtime observation Debug/JSON rejection scenario, two Engine wrapper Debug tests using fresh OS-random 48-character secrets (development and default production environments, before/after start, only control/resource metadata admitted) and a 24-round randomized real C ABI error/success response audit exclude tested secrets; three real C ABI nested-Tokio-host calls exercise generic panic containment and destroy restore. The latest real C ABI request-shape handling (ADR-0013) no longer reflects unknown methods, malformed envelopes or invalid typed parameters through serde or error text; a 24-round real-export OS-random sentinel regression and a control test preserving ordinary business names passed 30 consecutive full runs. Separately, two ADR-0014 runtime regressions verify strict pre-dial HTTP request validation and rejection diagnostics, not logging/tracing, raw panic/stderr payloads, OS crash dumps or the host native bridge; those remain unverified. The two later ADR-0016 absolute-form Host-forwarding regressions and two ADR-0017 Connection-option forwarding/rejection regressions do not change the FFI messages, logging, tracing or redaction boundaries."),
     ("qf09-remote-interop-and-persistent-fuzz", "Bounded offline parser, persistent-corpus recipe replay, and independent semantic configuration/decision campaigns plus testkit-only faults run locally. Six earlier actual-runtime tests exercise malformed HTTP/SOCKS input and bind failures; two later real-TokioEnv regressions reject eleven malformed or ambiguous plain-HTTP forms with exact 400 before origin dial, refuse three unsupported body forms without dialing and forward one ordinary GET once, with failed/direct byte accounting. Two later real-TokioEnv regressions (ADR-0016) verify absolute-form forwarding derives and replaces or inserts Host from the dialed target authority without transmitting a conflicting client Host. Two later real-TokioEnv regressions (ADR-0017) remove Connection-nominated custom fields across multiple headers, including case-insensitive ordinary names, before forwarding; five invalid or routing-sensitive Connection option cases return exact 400 before dialing. The live loopback smoke drives the production runtime via the standalone example with independently implemented Python origin/raw-echo/HTTP-proxy/SOCKS5 clients (four cases); no independent remote HTTP/SOCKS/SS/VMess/VLESS/Trojan/WireGuard/TLS peer, broad interoperability matrix or continuous fuzzing exists."),
-    ("coverage-line-branch", "A fresh local raw-src coverage baseline for this delivery is checked in at reports/q0-coverage.json, measured by scripts/q0_coverage.py under exact MSRV Rust/Cargo 1.85.0 with matching rustup llvm-tools LLVM 19.1.7. The strict runner exited 0 with no LLVM diagnostics. This host's active Rust 1.95.0 / LLVM 22.1.2 with matching isolated llvm-tools also ran but was refused because llvm-cov export emitted warning: 94 functions have mismatched data despite exit 0; that warning was not ignored and no report from that run was accepted. Current scopes: core src 1535/1554 lines (98.78%), runtime src 3162/3438 (91.97%), ffi src 645/680 (94.85%), production src aggregate 5342/5672 (94.18%) and dev-only testkit src 1683/1785 (94.29%); functions core 150/151, runtime 251/265, ffi 54/66, production aggregate 455/482, testkit dev 213/239. The report includes the new preview.rs, outbound.rs and inline snapshot_tests.rs source; the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, so these numbers are not production-only. reports/q0-coverage.json SHA-256 90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd. q0_report.py audits that previously captured local measurement but does not rerun coverage; branch coverage remains unmeasured (no branch counters are emitted), and thresholds, critical-path/trajectory coverage and production-only metrics remain unverified."),
-    ("mutation-fault-detection", "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (76 core, 85 runtime and 38 FFI baseline tests; 199 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."),
+    ("coverage-line-branch", "The checked-in reports/q0-coverage.json is an older local raw-src coverage baseline, not a fresh run for this delivery. It records one instrumented local measurement with Rust/Cargo 1.85.0 and matching LLVM 19.1.7 tools: core src 1535/1554 lines (98.78%), runtime src 3162/3438 (91.97%), ffi src 645/680 (94.85%), recorded production aggregate 5342/5672 (94.18%) and dev-only testkit src 1683/1785 (94.29%); functions core 150/151, runtime 251/265, ffi 54/66, recorded production aggregate 455/482, testkit dev 213/239. That record predates the current eight-crate workspace: it has no cli, dns, import or transport scope and later source files are absent from its inventory. reports/q0-coverage.json SHA-256 90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd. q0_report.py audits the stored digest, self-consistency and metrics only; it does not rerun coverage and its gate is unverified because the recorded limitations scopes are stale and the source inventory has drifted. No accepted current coverage baseline was measured for this delivery. The recorded raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, so these historical numbers are not production-only or current evidence; branch coverage remains unmeasured, and current thresholds, critical-path/trajectory coverage and production-only metrics remain unverified."),
+    ("mutation-fault-detection", "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (117 core, 134 runtime and 45 FFI baseline tests; 296 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."),
     ("release-ci-and-clean-host", "This report records commands on one local host; no project release CI, clean-host build matrix or external real-device rerun is claimed."),
     ("real-device-external-host", "The earlier HarmonyOS device checks belong to a temporary external host integration and are historical evidence, not rerun or generalized by this local Rust workspace."),
 ]
@@ -448,7 +448,11 @@ def mutation_smoke_gate(env: dict[str, str]) -> dict:
     checked_in = ROOT / "reports" / "mutation-smoke.json"
     with tempfile.TemporaryDirectory(prefix="yone-q0-mutation-") as temporary:
         path = Path(temporary) / "smoke.json"
-        rc, output = run_combined([sys.executable, "-B", str(script), "--output", str(path)], env)
+        # The nested campaign stages its own workspace and target. Never inherit
+        # an outer test target: that would falsify its owned-target provenance.
+        nested_env = dict(env)
+        nested_env.pop("CARGO_TARGET_DIR", None)
+        rc, output = run_combined([sys.executable, "-B", str(script), "--output", str(path)], nested_env)
         try:
             report = json.loads(path.read_text(encoding="utf-8"))
             checked_in_report = json.loads(checked_in.read_text(encoding="utf-8"))
@@ -989,21 +993,21 @@ def coverage_audit_gate(root: Path = ROOT, recorded_sha256: str = COVERAGE_RECOR
         issues.append("coverage report scopes is not an object")
     else:
         expected_scopes = set(q0_coverage.SOURCE_SCOPES) | {"production"}
-        if set(scopes) != expected_scopes:
-            issues.append("coverage report scope names differ from the expected workspace scopes")
+        extra_scopes = sorted(set(scopes) - expected_scopes)
+        missing_scopes = sorted(expected_scopes - set(scopes))
+        if extra_scopes:
+            issues.append("coverage report contains unknown workspace scopes: " + ", ".join(extra_scopes))
         normalized_by_scope: dict[str, list[dict]] = {}
         ready = True
         for scope, (prefix, kind) in q0_coverage.SOURCE_SCOPES.items():
             if scope not in scopes:
-                issues.append(f"scope {scope} is missing from the coverage report")
-                ready = False
                 continue
             normalized, complete = _audit_coverage_scope(scope, scopes[scope], kind, prefix, root, issues)
             normalized_by_scope[scope] = normalized
             ready = ready and complete
             if isinstance(scopes[scope], dict):
                 recomputed["scopes"][scope] = scopes[scope].get("summary")
-        production_scopes = [scope for scope, (_prefix, kind) in q0_coverage.SOURCE_SCOPES.items() if kind == "production"]
+        production_scopes = [scope for scope, (_prefix, kind) in q0_coverage.SOURCE_SCOPES.items() if kind == "production" and scope in normalized_by_scope]
         production = scopes.get("production")
         if not isinstance(production, dict):
             issues.append("scope production is missing or malformed")
@@ -1019,7 +1023,7 @@ def coverage_audit_gate(root: Path = ROOT, recorded_sha256: str = COVERAGE_RECOR
             if type(production.get("file_count")) is not int or production.get("file_count") != len(production_files):
                 issues.append("production scope file_count does not equal the summed production scope file rows")
             production_inputs_complete = all(
-                scope in normalized_by_scope and isinstance(scopes.get(scope), dict)
+                isinstance(scopes.get(scope), dict)
                 and isinstance(scopes[scope].get("files"), list)
                 and len(normalized_by_scope[scope]) == len(scopes[scope]["files"])
                 for scope in production_scopes
@@ -1029,11 +1033,46 @@ def coverage_audit_gate(root: Path = ROOT, recorded_sha256: str = COVERAGE_RECOR
             else:
                 production_summary = q0_coverage.aggregate_files(production_files)
                 if production.get("summary") != production_summary:
-                    issues.append("production scope summary does not equal counters recomputed from core/runtime/ffi files")
+                    issues.append("production scope summary does not equal counters recomputed from " + "/".join(production_scopes) + " files")
                 recomputed["scopes"]["production"] = production_summary
         recomputed["file_count"] = sum(len(entries) for entries in normalized_by_scope.values())
         recomputed["production_file_count"] = sum(len(normalized_by_scope.get(scope, [])) for scope in production_scopes)
-        if ready:
+        if ready and missing_scopes:
+            # A valid older record predates newly measured scopes (for example
+            # a workspace crate added after that local run). Present rows and
+            # the recorded aggregate were checked above. Absent current files
+            # are temporal inventory drift, never a fresh pass.
+            try:
+                current_inventory = q0_coverage.source_inventory(root)
+            except q0_coverage.CoverageError as exc:
+                issues.append(f"coverage source inventory validation failed: {exc}")
+            else:
+                drift = {}
+                for scope, current_files in current_inventory.items():
+                    recorded_files = sorted(item["path"] for item in normalized_by_scope.get(scope, []))
+                    new_files = sorted(set(current_files) - set(recorded_files))
+                    absent_files = sorted(set(recorded_files) - set(current_files))
+                    if new_files or absent_files:
+                        drift[scope] = {
+                            "not_in_export": new_files,
+                            "not_on_disk": absent_files,
+                            "recorded_file_count": len(recorded_files),
+                            "current_disk_file_count": len(current_files),
+                        }
+                if drift:
+                    gate["source_inventory_drift"] = drift
+                    details = "; ".join(
+                        f"{scope}: not_in_export={entry['not_in_export']}, not_on_disk={entry['not_on_disk']}"
+                        for scope, entry in drift.items()
+                    )
+                    unverified_reasons.append(
+                        f"source inventory drift after recorded measurement (recorded scopes omit current {', '.join(missing_scopes)}): {details}; "
+                        f"recorded inventory has {recomputed['file_count']} files, current disk has {sum(len(files) for files in current_inventory.values())}; "
+                        "this path inventory check does not remeasure changed existing files and the recorded coverage is not current evidence for added or removed files"
+                    )
+                else:
+                    issues.append("coverage report omits current scopes but no source inventory drift explains the difference")
+        elif ready:
             try:
                 q0_coverage.validate_inventory(scopes, root)
             except (q0_coverage.CoverageError, KeyError, TypeError, ValueError) as exc:

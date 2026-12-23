@@ -114,15 +114,21 @@ class ReportParsingTests(unittest.TestCase):
         reasons = dict(q0_report.UNVERIFIED)
         for expected in ("coverage-line-branch", "mutation-fault-detection", "qf05-probes-and-race-rollback", "qf09-remote-interop-and-persistent-fuzz"):
             self.assertIn(expected, reasons)
-        self.assertIn("reports/q0-coverage.json", reasons["coverage-line-branch"])
-        self.assertIn("94.18%", reasons["coverage-line-branch"])
-        self.assertIn("5342/5672", reasons["coverage-line-branch"])
-        self.assertIn("ffi src 645/680 (94.85%)", reasons["coverage-line-branch"])
-        self.assertIn("runtime src 3162/3438 (91.97%)", reasons["coverage-line-branch"])
-        self.assertIn("213/239", reasons["coverage-line-branch"])
         self.assertIn("Four development-only cases", reasons["qf05-probes-and-race-rollback"])
         self.assertIn("ADR-0014 strict pre-dial HTTP request-validation", reasons["qf05-probes-and-race-rollback"])
-        self.assertIn("90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd", reasons["coverage-line-branch"])
+        coverage_reason = reasons["coverage-line-branch"]
+        for expected in (
+            "reports/q0-coverage.json", "older local raw-src coverage baseline",
+            "not a fresh run for this delivery", "Rust/Cargo 1.85.0", "LLVM 19.1.7",
+            "94.18%", "5342/5672", "ffi src 645/680 (94.85%)", "runtime src 3162/3438 (91.97%)", "213/239",
+            "90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd",
+            "predates the current eight-crate workspace", "no cli, dns, import or transport scope",
+            "No accepted current coverage baseline was measured for this delivery",
+            "branch coverage remains unmeasured", "includes inline #[cfg(test)] modules",
+            "makes no production-only subtraction", "historical numbers are not production-only or current evidence",
+            "does not rerun coverage", "source inventory has drifted",
+        ):
+            self.assertIn(expected, coverage_reason)
         self.assertIn("testkit-only rules", reasons["qf05-probes-and-race-rollback"])
         self.assertIn("per-handle lifecycle serialization and permanent retirement", reasons["qf05-probes-and-race-rollback"])
         self.assertIn("Cancellation-safe engine lifecycle completion", reasons["qf05-probes-and-race-rollback"])
@@ -142,22 +148,13 @@ class ReportParsingTests(unittest.TestCase):
         self.assertIn("reports/mutation-smoke.json", reasons["mutation-fault-detection"])
         self.assertIn("51/51 selected semantic mutations", reasons["mutation-fault-detection"])
         self.assertIn("34 core, 9 runtime, 8 FFI", reasons["mutation-fault-detection"])
-        self.assertIn("76 core, 85 runtime and 38 FFI baseline tests; 199 total", reasons["mutation-fault-detection"])
+        self.assertIn("117 core, 134 runtime and 45 FFI baseline tests; 296 total", reasons["mutation-fault-detection"])
         self.assertIn("14 tool self-tests", reasons["mutation-fault-detection"])
         self.assertIn("not a whole-program mutation score", reasons["mutation-fault-detection"])
         self.assertIn("continuous CI measurement", reasons["mutation-fault-detection"])
         self.assertNotIn("17/17", reasons["mutation-fault-detection"])
         self.assertNotIn("57-test existing core suite", reasons["mutation-fault-detection"])
-        self.assertIn("branch coverage remains unmeasured", reasons["coverage-line-branch"])
-        self.assertIn("includes inline #[cfg(test)] modules", reasons["coverage-line-branch"])
-        self.assertIn("makes no production-only subtraction", reasons["coverage-line-branch"])
-        self.assertIn("not production-only", reasons["coverage-line-branch"])
-        self.assertIn("Rust/Cargo 1.85.0", reasons["coverage-line-branch"])
-        self.assertIn("LLVM 19.1.7", reasons["coverage-line-branch"])
-        self.assertIn("warning: 94 functions have mismatched data", reasons["coverage-line-branch"])
-        self.assertIn("was not ignored", reasons["coverage-line-branch"])
-        self.assertIn("does not rerun coverage", reasons["coverage-line-branch"])
-        self.assertNotIn("333eddabebde9765867e6a1d5e76aa1ecf010eb9fde28c13f81ae1d13ecc3de7", reasons["coverage-line-branch"])
+        self.assertNotIn("333eddabebde9765867e6a1d5e76aa1ecf010eb9fde28c13f81ae1d13ecc3de7", coverage_reason)
         self.assertIn("not a whole-program mutation score", reasons["mutation-fault-detection"])
         self.assertIn("ADR-0013", reasons["qf08-wrapper-logs-panic-crash-output"])
         self.assertIn("no longer reflects unknown methods", reasons["qf08-wrapper-logs-panic-crash-output"])
@@ -532,6 +529,22 @@ class ReportParsingTests(unittest.TestCase):
             self.assertEqual(gate["status"], "fail")
             self.assertIn("forbidden raw command/diagnostic field", gate["reason"])
 
+    def test_nested_mutation_campaign_always_owns_its_cargo_target(self) -> None:
+        checked_in = json.loads((SCRIPTS.parent / "reports" / "mutation-smoke.json").read_text(encoding="utf-8"))
+        captured = {}
+        def fake_run(argv, env):
+            captured["argv"] = list(argv)
+            captured["env"] = dict(env)
+            Path(argv[argv.index("--output") + 1]).write_text(json.dumps(checked_in), encoding="utf-8")
+            return 0, ""
+        outer = {"CARGO_TARGET_DIR": "/tmp/outer-test-target", "LLVM_PROFILE_FILE": "/tmp/outer/%p.profraw"}
+        with mock.patch.object(q0_report, "run_combined", side_effect=fake_run):
+            gate = q0_report.mutation_smoke_gate(outer)
+        self.assertEqual(gate["status"], "pass", gate)
+        self.assertNotIn("CARGO_TARGET_DIR", captured["env"])
+        self.assertEqual(captured["env"]["LLVM_PROFILE_FILE"], outer["LLVM_PROFILE_FILE"])
+        self.assertEqual(outer["CARGO_TARGET_DIR"], "/tmp/outer-test-target")
+
     def test_checked_in_deterministic_reports_pass_public_validators(self) -> None:
         reports = SCRIPTS.parent / "reports"
         validators = {
@@ -559,16 +572,27 @@ class ReportParsingTests(unittest.TestCase):
         self.assertTrue(coverage["sha256_matches_recorded"])
         self.assertEqual(coverage["recomputed"]["file_count"], 17)
         self.assertEqual(coverage["recomputed"]["production_file_count"], 9)
-        # The checked-in artifact is the locally measured current raw-src
-        # baseline. It is audited here, not rerun, and carries no production-only
-        # or threshold claim.
-        self.assertEqual(coverage["status"], "pass", coverage.get("issues"))
+        # The checked-in artifact is an older, internally consistent measurement.
+        # It is audited here without rerunning coverage; source drift and stale
+        # limitations keep it unverified rather than a current pass.
+        self.assertEqual(coverage["status"], "unverified", coverage.get("issues"))
         self.assertNotIn("issues", coverage)
-        self.assertNotIn("caveats", coverage)
-        self.assertIn("does not rerun coverage", coverage["reason"])
+        self.assertEqual(len(coverage["caveats"]), 2)
+        self.assertIn("limitations differ", coverage["caveats"][0])
+        self.assertIn("source inventory drift after recorded measurement", coverage["caveats"][1])
+        self.assertIn("recorded scopes omit current cli, dns, import, transport", coverage["caveats"][1])
+        self.assertIn("recorded inventory has 17 files", coverage["caveats"][1])
+        self.assertIn("not a new coverage run", coverage["reason"])
+        self.assertIn("does not remeasure changed existing files", coverage["reason"])
+        self.assertIn("not current evidence for added or removed files", coverage["reason"])
+        self.assertEqual(coverage["source_inventory_drift"]["core"]["recorded_file_count"], 2)
+        self.assertEqual(coverage["source_inventory_drift"]["runtime"]["recorded_file_count"], 6)
+        self.assertGreater(coverage["source_inventory_drift"]["core"]["current_disk_file_count"], 2)
+        self.assertGreater(coverage["source_inventory_drift"]["runtime"]["current_disk_file_count"], 6)
         self.assertEqual(coverage["recomputed"]["scopes"]["production"]["lines"]["percent"], 94.18)
         self.assertEqual(coverage["recomputed"]["scopes"]["runtime"]["lines"]["count"], 3438)
-        self.assertEqual(q0_report.overall_status([coverage], []), "verified")
+        self.assertEqual(q0_report.overall_status([coverage], []), "incomplete")
+        self.assertEqual(q0_report.overall_status([coverage], q0_report.UNVERIFIED), "incomplete")
 
 
 class ReportComparisonTests(unittest.TestCase):
@@ -642,6 +666,10 @@ class CoverageAuditTests(unittest.TestCase):
             "core": [("crates/yone-core/src/lib.rs", 1)],
             "runtime": [("crates/yone-runtime/src/budget.rs", 2), ("crates/yone-runtime/src/lib.rs", 1)],
             "ffi": [("crates/yone-ffi/src/lib.rs", 1)],
+            "cli": [("crates/yone-cli/src/main.rs", 1)],
+            "dns": [("crates/yone-dns/src/lib.rs", 1)],
+            "import": [("crates/yone-import/src/lib.rs", 1)],
+            "transport": [("crates/yone-transport/src/lib.rs", 1)],
             "testkit_dev": [("crates/yone-testkit/src/lib.rs", 1)],
         }
         scopes = {}
@@ -694,10 +722,10 @@ class CoverageAuditTests(unittest.TestCase):
         self.assertEqual(gate["sha256"], digest)
         self.assertEqual(gate["recorded_sha256"], digest)
         self.assertTrue(gate["sha256_matches_recorded"])
-        self.assertEqual(gate["recomputed"]["file_count"], 5)
-        self.assertEqual(gate["recomputed"]["production_file_count"], 4)
+        self.assertEqual(gate["recomputed"]["file_count"], 9)
+        self.assertEqual(gate["recomputed"]["production_file_count"], 8)
         self.assertEqual(gate["recomputed"]["scopes"]["core"]["lines"], {"count": 100, "covered": 90, "available": True, "percent": 90.0})
-        self.assertEqual(gate["recomputed"]["scopes"]["production"]["lines"]["count"], 500)
+        self.assertEqual(gate["recomputed"]["scopes"]["production"]["lines"]["count"], 900)
         self.assertFalse(gate["recomputed"]["scopes"]["production"]["branches"]["available"])
 
     def test_digest_and_missing_or_malformed_files_fail_closed(self) -> None:
@@ -762,7 +790,7 @@ class CoverageAuditTests(unittest.TestCase):
         self.assertIs(gate["fresh_measurement"], False)
         self.assertTrue(gate["sha256_matches_recorded"])
         self.assertNotIn("issues", gate)
-        self.assertEqual(gate["recomputed"]["file_count"], 5)
+        self.assertEqual(gate["recomputed"]["file_count"], 9)
         self.assertEqual(gate["source_inventory_drift"], {
             "core": {
                 "not_in_export": [added], "not_on_disk": [],
@@ -772,7 +800,7 @@ class CoverageAuditTests(unittest.TestCase):
         caveat = gate["caveats"][-1]
         self.assertIn("source inventory drift after recorded measurement", caveat)
         self.assertIn(added, caveat)
-        self.assertIn("recorded inventory has 5 files, current disk has 6", caveat)
+        self.assertIn("recorded inventory has 9 files, current disk has 10", caveat)
         self.assertIn("does not remeasure changed existing files", caveat)
         self.assertIn("not a valid current baseline", gate["reason"])
         self.assertEqual(q0_report.overall_status([gate], []), "incomplete")
@@ -784,7 +812,7 @@ class CoverageAuditTests(unittest.TestCase):
         self.assertEqual(gone["status"], "unverified")
         self.assertEqual(gone["source_inventory_drift"]["runtime"]["not_in_export"], [])
         self.assertEqual(gone["source_inventory_drift"]["runtime"]["not_on_disk"], [removed])
-        self.assertIn("recorded inventory has 5 files, current disk has 4", gone["caveats"][-1])
+        self.assertIn("recorded inventory has 9 files, current disk has 8", gone["caveats"][-1])
         # Drift explains why the historical metrics are stale; it never excuses
         # a digest or internal-accounting integrity failure.
         bad_digest = q0_report.coverage_audit_gate(root, "0" * 64)
