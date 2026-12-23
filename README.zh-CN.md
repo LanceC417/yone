@@ -25,10 +25,16 @@ Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认
 ## 已记录 v0.2.0 限制
 
 - **yone-dns 仍独立。** 该 crate 提供有界 DNS 线格式编解码、缓存/桩解析、fake-IP 分配，以及内置 UDP/TCP/DoT/DoH 客户端传输，DoT/DoH 使用严格 TLS；它未接入 `RuntimeEngine`。`dns.enable: true` 的 full-v2 配置会被拒绝；没有运行时 DNS 策略执行、系统解析器拦截、防泄漏保证、DNSSEC 或 DoQ。
-- **yone-import 仅离线。** 它把已取得的 Clash 代理 YAML、单条分享链接或 URI 列表、Base64/Base64url 包装和 SIP008 JSON 解析为类型化模型，拒绝不安全 TLS 选项并可在收集模式报告逐条错误。能解析某 scheme 不等于能执行该协议。它绝不抓取、保存、安装、应用或公开渲染凭据；没有订阅自动更新或二维码摄像头/生成路径。
+- **yone-import 仅离线。** 它把已取得的 Clash 代理 YAML、单条分享链接或 URI 列表、Base64/Base64url 包装和 SIP008 JSON 解析为类型化模型，拒绝不安全 TLS 选项并可在收集模式报告逐条错误。能解析某 scheme 不等于能执行该协议。独立 crate 本身绝不抓取、保存、安装、应用或公开渲染凭据，也没有订阅自动更新或二维码摄像头/生成路径；应用已解析导入是另一项尚未发布、由嵌入方显式调用的运行时 API，见下文。
 - **受保护上游证据有限。** full-v2 运行时已集成 `yone-transport` 上游路径。本地合成回环运行时检查正向转发明文 HTTP/SOCKS5，并针对测试内合成对端正向转发命名 Shadowsocks（AES-128-GCM 或 AES-256-GCM）与原始明文 TCP 上的 VLESS v0（`tls: false`，无 flow/加密）。加性嵌入 API `FullEngine::with_trust_anchors(config, trust)` 可传入显式 `TrustAnchors` 信任源（由 `yone-runtime` 从 `yone-transport` 重导出），用于 HTTP、SOCKS5、Trojan 与 VLESS TLS 上游的严格证书及主机名校验；`FullEngine::new` 保持内置 WebPKI 默认根。信任锚不能经 YAML、CLI 或 FFI 配置，校验不可关闭。`crates/yone-runtime/tests/full_tls_trust.rs` 的四个通过测试中，三个将仓库测试 CA 显式设为受信源，针对 `127.0.0.1` 上测试内合成 TLS 对端正向覆盖：带 ALPN `http/1.1` 的 HTTP CONNECT、SOCKS5 与 Trojan 认证及载荷中继通过；第四个验证默认 WebPKI 与错误的自定义 CA 拒绝该 TLS HTTP CONNECT 对端且无直连回退。这些测试未正向实测 VLESS over TLS。合成对端不是独立生产实现。不声明公共 WebPKI 下的正向 TLS、VLESS over TLS/WebSocket、运行时 ChaCha 中继或真实远端互操作证据，也不声称完成移动端/OHOS 真机验证。
 - **已知接口缺口。** 本构建中 `RuntimeEngine::explain` 对 full-v2 句柄仍返回 `UNSUPPORTED_PROFILE_FEATURE`。因此 CLI 离线 `explain`、控制路由 `GET /v1/explain` 与 FFI `runtime.explain` 仍只暴露旧版解释；内部 plan-aware full-v2 解释器尚未通过公开入口接线。这不影响已接受的重载、状态或手动选择操作。
 - **其他非目标。** 不提供 GUI、系统代理接管、TUN/VPN 服务、UDP/QUIC 中继、TLS 服务器入站、VMess 执行、REALITY、VLESS 加密/flow、gRPC/H2、复用、自动健康探测/故障转移/负载均衡、provider 下载、运行时 rule/proxy provider、SIGHUP/文件监视、认证控制面、远程管理或多跳路由。运行时绝不暗示生产加固、审计或认证。
+
+## 尚未发布：运行时导入应用（不在 v0.2.0 中）
+
+- **显式嵌入 API。** 尚未发布的加性、仅嵌入使用的 Rust API `FullEngine::apply_import(&self, baseline_yaml: &str, input: &[u8], options: ImportOptions, collision_policy: ImportCollisionPolicy) -> Result<ImportApplyReceipt, RuntimeError>` 将调用方已取得的有限导入字节离线在内存中应用到运行中、显式启用的 `full-v2` 引擎。`baseline_yaml` 必须等于引擎当前已发布的语义配置快照；无效、旧版及与快照漂移的 baseline 都在发布前被拒绝（`IMPORT_BASELINE_INVALID`、`IMPORT_BASELINE_REQUIRES_FULL_V2`、`IMPORT_BASELINE_DRIFT`）。该 API 不能经 YAML、CLI、FFI 或控制面使用；它不抓取或下载输入、不写盘、不持久化订阅、不迁移旧配置、不自动创建组、不启用已停止的引擎，也不让不受支持的已解析方案变得可执行。
+- **原子发布与保留状态。** 默认的严格条目处理（`ImportOptions::strict()`）遇任一被拒输入条目即拒绝整批；显式收集模式（`ImportOptions::collect()`）保留有效条目并记录被拒计数。条目筛选后，每个待导入候选仍必须使用受支持的运行时选项且自身可执行，否则无论哪种条目策略都整批原子拒绝。回执仅为脱敏计数/格式元数据，不含名称、凭据、端点或配置文本。已有手动选择和全部非 proxy 策略均被保留；会使已有手动选择失效的候选会被原子拒绝。默认（`ImportCollisionPolicy::Reject`）下，同名 proxy 或 group 使整批拒绝；显式 `Replace` 只替换同名 proxy，绝不替换 group。候选必须位于已记录运行时子集内且可执行，并通过既有信任校验。成功只发布一个 generation（`generation = previous_generation + 1`）；任何失败均保持已发布快照不变。已接受会话继续固定于旧快照，新会话使用新快照。
+- **有限实测证据。** `crates/yone-runtime/tests/import_apply.rs` 的五个测试覆盖原子拒绝、脱敏计数，以及使用真实回环 HTTP CONNECT 流量、合成上游对端与凭据的显式替换集成。该流程中已固定的旧会话继续使用旧合成上游凭据，新会话使用新凭据到达新的合成上游并收到回显。只有 HTTP CONNECT 在成功导入流量的测试中获实测；其他支持协议共用运行时路径，但未逐一实测成功导入流量。该 API 不是完整用户导入生命周期，也不是生产就绪声明或不受支持方案的证据。
 
 ## 历史已发布 v0.1.0 基线
 
