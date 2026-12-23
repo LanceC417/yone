@@ -4,8 +4,8 @@ English | [简体中文](../zh-CN/cli.md)
 
 | Item | Content |
 | --- | --- |
-| Status | v0.2 development baseline; Linux/macOS Rust binary, not a system service or GUI |
-| Scope | Parse and validate configuration files, explain a route, serve the loopback mixed inbound, and reload an active engine locally |
+| Status | v0.2 development baseline (unreleased); Linux/macOS Rust binary, not a system service or GUI |
+| Scope | Parse and validate configuration files, explain a route, preview draft configuration and redacted import metadata offline, serve the loopback mixed inbound, and reload an active engine locally |
 | Non-goals | TUN/system proxy takeover, GUI, background daemon installation, automatic subscription downloads, remote control, or credential management |
 
 ## Commands
@@ -17,6 +17,8 @@ The `yone` binary is built from `crates/yone-cli` with `cargo build -p yone-cli 
 | `yone version` | Print binary, core and C ABI versions as JSON. |
 | `yone check --config FILE` | Read at most 1 MiB, require UTF-8 and YAML, validate under the strict selected profile, and print a summary. It never dials a network target. |
 | `yone explain --config FILE HOST PORT` | Validate then report the matching rule, action, target and rule index. It does not resolve DNS or dial. Port 0 is rejected by routing validation. |
+| `yone preview --config FILE [--baseline FILE]` | Read each input (at most 1 MiB, UTF-8) offline and print a draft preview report under `data`; `--baseline` compares against a second input. It does not accept, install, or apply a configuration. Exit code 3 covers input I/O and size errors; usage errors exit 2. |
+| `yone import [--collect] --input FILE` | Read at most 4 MiB of UTF-8 offline and print only redacted import metadata (`format`, `base64_layers`, `inner_format`, node endpoints/protocol, and rejection codes/messages). Strict mode is the default and fails on a rejected item with exit code 4; `--collect` keeps valid entries and reports item rejections. It never fetches, downloads, saves, installs, or applies anything. |
 | `yone serve --config FILE [--control ADDR --control-token-env ENV]` | Start the engine in the foreground, print a started receipt, and stop cleanly on SIGINT or SIGTERM. The default mixed listener is loopback only. Both control options must be provided together and the token is read from the named environment variable without logging it. |
 
 ## Local control API

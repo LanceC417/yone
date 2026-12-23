@@ -4,8 +4,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | v0.2 开发基线；Linux/macOS Rust 可执行文件，不是系统服务或 GUI |
-| 范围 | 解析并校验配置文件、解释路由、运行回环 mixed 入站，以及在本地原子重载活跃引擎 |
+| 状态 | v0.2 开发基线（未发布）；Linux/macOS Rust 可执行文件，不是系统服务或 GUI |
+| 范围 | 解析并校验配置文件、解释路由、离线预览草稿配置与脱敏导入元数据、运行回环 mixed 入站，以及在本地原子重载活跃引擎 |
 | 非目标 | TUN/系统代理接管、GUI、后台服务安装、自动订阅下载、远程控制或凭据管理 |
 
 ## 命令
@@ -17,6 +17,8 @@
 | `yone version` | 以 JSON 输出二进制、核心与 C ABI 版本。 |
 | `yone check --config FILE` | 最多读取 1 MiB，要求 UTF-8 与 YAML，按所选严格档案校验并输出配置摘要；不会拨号访问网络目标。 |
 | `yone explain --config FILE HOST PORT` | 先校验，再输出命中的规则、动作、目标与规则号；不做 DNS 解析或拨号，端口 0 被路由校验拒绝。 |
+| `yone preview --config FILE [--baseline FILE]` | 离线读取各输入（各至多 1 MiB，UTF-8），在 `data` 下输出草稿预览报告；`--baseline` 与第二份输入对照。不会接受、安装或应用配置。退出码 3 表示输入 I/O 或大小错误；用法错误退出码为 2。 |
+| `yone import [--collect] --input FILE` | 离线读取至多 4 MiB 的 UTF-8 输入，只输出脱敏导入元数据（`format`、`base64_layers`、`inner_format`、节点端点/协议与拒绝代码/消息）。默认严格模式，遇拒绝条目以退出码 4 失败；`--collect` 保留有效条目并报告逐项拒绝。绝不抓取、下载、保存、安装或应用任何内容。 |
 | `yone serve --config FILE [--control ADDR --control-token-env ENV]` | 在前台启动引擎，输出启动回执，并在 SIGINT 或 SIGTERM 后干净停止。默认 mixed 监听仅限回环。两个控制参数必须同时提供，令牌从指定环境变量读取且不写入日志。 |
 
 ## 本地控制 API

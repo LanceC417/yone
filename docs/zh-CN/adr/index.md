@@ -71,13 +71,13 @@ Yone 当前基线是[整体架构 v1.0](../architecture.md)、[测试工程标�
 | [ADR-0019](0019-explicit-unicode-idna-and-a-label-boundary.md) | 提议 | 拟把仅 ASCII 路由与按小写保存的不透明 A-label 定为显式边界，不做 IDNA 映射或 punycode 解码，并拒绝失效 Unicode 关键词；尚未接受，不增加 IDNA 能力或依赖。 |
 | [ADR-0020](0020-yaml-parser-replacement-compatibility-and-regression.md) | 提议 | 记录未来替换 YAML 解析器前的冻结基线兼容、不反射诊断、资源上限、oracle、变异与负面审查闸门；未选候选，未改依赖。 |
 | [ADR-0021](0021-socks5-reply-address-and-failure-mapping.md) | 提议 | 提议成功 SOCKS5 CONNECT 应答报告已观察到的本地绑定端点，并区分网络、主机、拒绝及畸形地址失败；未实现或接受任何应答变更。 |
-| [ADR-0022](0022-plain-http-response-only-relay-amendment.md) | 提议 | 拟仅对已验证的普通 HTTP 修正 ADR-0015：重写请求头只转发一次，之后只向上游读取并向客户端传响应；CONNECT/SOCKS5 保持双向。修复实现已提交所有者评审；不变更 ABI 或配置。 |
-| [ADR-0023](0023-explicit-named-tcp-v1-outbound-candidate.md) | 提议 | 提议以显式 `s5-outbound: named-tcp-v1` 启用严格校验的 HTTP/SOCKS5 TCP 出站节点及独立脱敏执行计划；旧声明与决策不变，不声称 TLS、FFI 或已接受基线。 |
-| [ADR-0024](0024-additive-c-abi-capabilities-for-named-tcp-v1.md) | 提议 | 候选以加性只读 `core.capabilities` 方法公布显式启用所需信息，并扩展四条零值省略的命名统计字段；ABI v1、三个导出 C 符号及冻结的 `core.info` 回复不变。尚未接受，也不授权使用真实凭据。 |
-| [ADR-0025](0025-named-outbound-stats-and-handshake-accounting.md) | 提议 | 定义候选运行时对显式启用的 `named-tcp-v1` HTTP CONNECT/SOCKS5 TCP 命名出站路由的处理：禁止回退，区分握手期限，并加性记录 `proxied`、`named_failed`、`handshake_bytes_up` 与 `handshake_bytes_down` 统计。仅明文，不是已接受基线或发布批准。 |
-| [ADR-0026](0026-non-blocking-observation-teardown-and-retired-worker-accounting.md) | 提议 | 拟使观测销毁非阻塞，以活跃/退役工作线程记账及显式 `wait_for_retired_observation_workers` 宿主原语追踪清理，并新增拟议 `NamedProxy` 观测结果；ADR-0003 与 A 运行时不变，候选尚未接受。 |
-| [ADR-0027](0027-tls-upstream-auth-trust-boundary.md) | 提议 | 提议命名出站未来上游 TLS 与 HTTP CONNECT/SOCKS5 上游认证的信任边界，并说明明文 Basic/RFC 1929 凭据的保密限制；未接受任何 TLS 实现，明文候选也不构成完整的 Y-P01 功能。 |
-| [ADR-0028](0028-dns-responsibility-and-target-preservation.md) | 提议 | 记录明文 `named-tcp-v1` 候选的 DNS 责任边界提案：运行时只解析配置的代理节点主机，请求目标的主机与端口保留在代理请求中；不新增解析器、公共 API 或已接受运行时行为。 |
-| [ADR-0029](0029-explicit-manual-select-groups-candidate.md) | 提议 | 定义仅与精确 `named-tcp-v1` 配置同用的候选 `s5-select: manual-select-v1`，以确定的显式选择组解析到单个已验证命名节点，不探测健康状况、不自动回退，也不改变旧配置。 |
-| [ADR-0030](0030-atomic-config-snapshot-reload.md) | 提议 | 定义按代际隔离的原子配置快照，并记录有限、默认关闭、仅 Rust 的实验候选：显式 `Engine::reload_config` 发布不可变完整快照，以脱敏错误原子拒绝候选，固定既有连接，stop/destroy 优先，并在最后租约后释放退役快照。不增加 FFI/CLI/文件监视/信号或生产接受。 |
-| [ADR-0031](0031-offline-import-preview.md) | 提议 | 定义有界只读离线预览、全有或全无校验和脱敏语义差异；记录有限纯 Rust 实验候选 `preview_config_bytes`，只处理调用者字节与可选显式基线。不增加 CLI/FFI、文件读取器、网络、订阅或应用流程，未获接受。 |
+| [ADR-0022](0022-plain-http-response-only-relay-amendment.md) | 接受 | 接受（有限）：仅对已验证的普通 HTTP 修正 ADR-0015：重写请求头只转发一次，之后只向上游读取并向客户端传响应；CONNECT/SOCKS5 保持双向。不变更 ABI 或配置，不扩展其他协议承诺。
+| [ADR-0023](0023-explicit-named-tcp-v1-outbound-candidate.md) | 接受 | 接受（有限）：以显式 `s5-outbound: named-tcp-v1` 启用严格校验的明文 HTTP CONNECT/SOCKS5 TCP 出站节点及独立脱敏执行计划。旧配置与决策不变；不声称 TLS 或生产就绪。
+| [ADR-0024](0024-additive-c-abi-capabilities-for-named-tcp-v1.md) | 接受 | 接受（有限）：以加性只读 `core.capabilities` 方法公布显式启用所需信息，并扩展四条零值省略的命名统计字段；ABI v1、三个导出 C 符号及冻结的 `core.info` 回复不变。编译后的 FFI 发现标记仍报告 `candidate: true, accepted: false`；文档接受不改变该标记，也不授权真实凭据。
+| [ADR-0025](0025-named-outbound-stats-and-handshake-accounting.md) | 接受 | 接受（有限）：对显式启用的明文 `named-tcp-v1` HTTP CONNECT/SOCKS5 TCP 命名出站路由提供运行时处理：禁止回退，区分握手期限，并加性记录 `proxied`、`named_failed`、`handshake_bytes_up` 与 `handshake_bytes_down` 统计。仅限已记载的明文配置，不是一般远端互通或生产批准。
+| [ADR-0026](0026-non-blocking-observation-teardown-and-retired-worker-accounting.md) | 接受 | 接受（有限）：非阻塞观测销毁以 `wait_for_retired_observation_workers` 宿主原语记录活跃与退役工作线程，并加性新增 `NamedProxy` 观测结果；协作式 Rust 回调不会被强杀，其他集成限制仍见 ADR-0003 与 ADR-0026。
+| [ADR-0027](0027-tls-upstream-auth-trust-boundary.md) | 提议 | 仍为提议：拟议命名出站的上游 TLS 与 HTTP CONNECT/SOCKS5 上游认证信任边界，并说明明文 Basic/RFC 1929 凭据的保密限制。独立的 `yone-transport` 库已有有界严格 TLS、WebSocket、Shadowsocks、Trojan、VLESS 客户端原语与本地合成测试，但尚未集成到运行时加密路径，不构成生产支持。
+| [ADR-0028](0028-dns-responsibility-and-target-preservation.md) | 接受 | 接受（有限）：明文 `named-tcp-v1` 路由的 DNS 责任边界：运行时只解析配置的代理端点，目标主机与端口原样保留在代理请求中。核心策略保持无 DNS；不声称解析器安全或生产互操作。
+| [ADR-0029](0029-explicit-manual-select-groups-candidate.md) | 接受 | 接受（有限）：仅与精确 `named-tcp-v1` 配置同用的确定性显式 `s5-select: manual-select-v1`，解析到一个已验证命名端点。不自动探测健康、不做负载均衡、故障切换，也不改变旧配置。
+| [ADR-0030](0030-atomic-config-snapshot-reload.md) | 接受 | 接受（有限）：有界进程内原子快照重载：显式 `Engine::reload_config` 发布不可变路由快照并返回 `previous_generation`/`generation`，固定既有连接，stop/destroy 优先，拒绝无效候选且不回显值。本地 CLI 控制路由与加性 `runtime.reload` FFI 方法暴露该能力；绑定地址/端口/日志级别不可变，无文件监视、SIGHUP、重新绑定、会话迁移、持久化或远程控制。
+| [ADR-0031](0031-offline-import-preview.md) | 接受 | 接受（有限）：有界只读离线预览，采用全有或全无规范校验与脱敏语义差异，并提供脱敏导入检查。通过纯 Rust API、本地 CLI `preview`/`import` 及加性 FFI `core.preview_config`/`core.import_preview` 暴露。不包含抓取、订阅启用、安装、运行时应用、文件写入或稳定 C ABI 模式承诺。

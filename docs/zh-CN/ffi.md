@@ -14,6 +14,8 @@ yone_string_free(reply);
 | --- | --- | --- |
 | `core.info` | 无或省略 | `name`、`version`、`abi_version`、`built_in_outbounds`、`capabilities` |
 | `core.capabilities` | 无或省略 | 加性候选能力发现；绝不改变冻结的 `core.info` |
+| `core.preview_config` | `{config: string, baseline?: string}` | 加性离线预览，返回草稿报告且不改变运行时状态；每个字符串上限为 1,048,576 字节（`CONFIG_TOO_LARGE`） |
+| `core.import_preview` | `{input: string, collect?: boolean}` | 加性离线导入检查，仅返回脱敏报告元数据；`collect` 默认 `false`，输入字符串上限为 4,194,304 字节（`INPUT_TOO_LARGE`） |
 | `runtime.create` | `{config: string}` | `{runtime: id, summary}`；解析失败不创建句柄 |
 | `runtime.explain` | `{runtime, host, port}` | 纯决策：`action`、`target`、`rule`、`rule_index`、`host`、`port` |
 | `runtime.reload` | `{runtime, config}` | 加性、仅运行中的原子替换，返回 `previous_generation` 与 `generation`；与句柄生命周期串行化，拒绝时脱敏 |
@@ -27,6 +29,8 @@ yone_string_free(reply);
 请求形状受到严格约束。请求必须是一个 JSON 对象，含字符串 `method`，并可含 `params`；尾随输入、信封重复键、缺失或类型错误的 `method` 以及未知信封字段都返回 `INVALID_REQUEST`。数组（包括按位置传参的形式）不是合法请求。对于 `core.info`，`params` 必须省略或为 `null`；每个 `runtime.*` 方法则必须提供 JSON 对象，且恰好包含该方法规定的命名字段。非对象 `params`、未知或缺失字段、错误类型（例如浮点 `port` 或 `runtime: "1"`）、`params` 对象内的重复键（包括用 JSON 转义拼写的键）都会返回 `INVALID_PARAMS`，`core.info` 则返回其固定参数错误。校验在分派前完成，因此被拒绝的 `runtime.create`、`runtime.start`、`runtime.stop` 或 `runtime.destroy` 不会分配运行时、启动监听器或改变生命周期状态。上述请求形状与参数错误使用固定消息，绝不回显被拒绝的输入；完整目录见[错误码](error-codes.md)。
 
 ## 请求上限与 C 字符串生命周期
+
+`core.preview_config` 与 `core.import_preview` 属于加性离线检查方法。名称与类型错误沿用上文的严格参数规则。预览将候选与可选基线对照并返回不具约束力的草稿报告；它不接受配置，也不证明运行时等价。导入检查只返回脱敏投影（`format`、`base64_layers`、`inner_format`、含 `name`/`server`/`port`/`protocol` 的 `nodes`，以及含 `index`/`code`/`message` 的 `rejected` 条目），绝不返回原始输入或配置内容。`collect: false` 时遇到拒绝条目即报错；`collect: true` 时保留有效条目并将逐项错误记入 `rejected`（严格模式的拒绝列表始终为空）。两个方法都不读取文件、不抓取订阅、不拨号联网、不安装或应用数据、不触碰运行时注册表，也不改变引擎状态。计入 JSON 信封开销后，2 MiB 请求上限仍约束这两个方法，因此较大的导入名义上限可由 CLI 库路径使用，而不能由单个 FFI 请求达到；脱敏是响应契约，不是安全审计。
 
 2 MiB 请求上限是分派前的检查，并不限制读取 C 字符串。除 NULL 指针（不解引用并返回 `INVALID_REQUEST`）外，`yone_invoke_json` 会先读取调用方 NUL 终止输入直到终止符，并验证其为 UTF-8；只有完成这些读取与校验后，才会在解析 JSON 前以 `REQUEST_TOO_LARGE` 拒绝输入字节数（不含终止符）超过 2,097,152 的请求。因此，即使输入超限，指针也必须指向可读、合法 NUL 终止且在整次调用期间保持存活且不被修改的缓冲区。终止符缺失、指针无效或悬空，或并发释放，都可能在返回任何错误前导致未定义行为；C ABI 不会限制寻找终止符时读取多远。宿主适配器必须在复制、分配或构造 C 字符串之前，按编码后的 UTF-8 字节长度预检并拒绝超限请求，预留空间至多 2 MiB 加终止 NUL。未预检而直接转发时，合法且已终止的 UTF-8 输入仍会得到 `REQUEST_TOO_LARGE`，但只能在完整读取输入之后。相同的指针存活期与所有权规则见头文件和 Rust [`# Safety` 契约](../../crates/yone-ffi/src/lib.rs)。
 
