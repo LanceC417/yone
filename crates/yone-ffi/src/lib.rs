@@ -175,6 +175,12 @@ struct RuntimeParams {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ReloadParams {
+    runtime: u64,
+    config: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ExplainParams {
     runtime: u64,
     host: String,
@@ -289,6 +295,12 @@ impl RuntimeHandle {
     async fn stop_for_destroy(&self) -> Status {
         let _lifecycle = self.lifecycle.lock().await;
         self.engine.stop().await
+    }
+
+    async fn reload(&self, source: &str) -> Result<yone_runtime::ReloadReceipt, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        self.engine.reload_config(source).map_err(ApiError::from)
     }
 }
 
@@ -453,6 +465,22 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                 .explain(&request.host, request.port)
                 .map_err(ApiError::from)?;
             Ok(json!(decision))
+        }
+        "runtime.reload" => {
+            let request: ReloadParams = params(envelope.params)?;
+            if request.config.len() > yone_core::MAX_CONFIG_BYTES {
+                return Err(ApiError::new(
+                    "CONFIG_TOO_LARGE",
+                    format!(
+                        "configuration exceeds {} bytes",
+                        yone_core::MAX_CONFIG_BYTES
+                    ),
+                ));
+            }
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            let receipt = rt.block_on(handle.reload(&request.config))?;
+            Ok(json!(receipt))
         }
         "runtime.start" => {
             let request: RuntimeParams = params(envelope.params)?;
@@ -841,6 +869,73 @@ mod tests {
                 .pointer("/error/code")
                 .and_then(Value::as_str),
             Some("RUNTIME_NOT_FOUND")
+        );
+    }
+
+    #[test]
+    fn c_abi_reload_is_running_only_atomic_and_sanitized() {
+        let created = call(
+            json!({"method":"runtime.create","params":{"config":"mixed-port: 0\nrules:\n  - DOMAIN-SUFFIX,old.invalid,REJECT\n  - MATCH,DIRECT\n"}}),
+        );
+        let id = created
+            .pointer("/data/runtime")
+            .and_then(Value::as_u64)
+            .expect("runtime id");
+        let stopped = call(
+            json!({"method":"runtime.reload","params":{"runtime":id,"config":"mixed-port: 0\nrules:\n  - MATCH,DIRECT\n"}}),
+        );
+        assert_eq!(
+            stopped.pointer("/error/code").and_then(Value::as_str),
+            Some("RELOAD_NOT_RUNNING")
+        );
+        let started = call(json!({"method":"runtime.start","params":{"runtime":id}}));
+        assert_eq!(
+            started.pointer("/data/state").and_then(Value::as_str),
+            Some("running")
+        );
+        let secret_marker = "sensitive-marker-must-not-echo";
+        let invalid = call(
+            json!({"method":"runtime.reload","params":{"runtime":id,"config":format!("mixed-port: 0\nrules:\n  - DOMAIN-REGEX,{secret_marker},DIRECT\n  - MATCH,DIRECT\n")}}),
+        );
+        assert_eq!(
+            invalid.pointer("/error/code").and_then(Value::as_str),
+            Some("RELOAD_INVALID_CONFIG")
+        );
+        assert!(!invalid.to_string().contains(secret_marker));
+        let still_old = call(
+            json!({"method":"runtime.explain","params":{"runtime":id,"host":"x.old.invalid","port":443}}),
+        );
+        assert_eq!(
+            still_old.pointer("/data/action").and_then(Value::as_str),
+            Some("REJECT")
+        );
+        let reloaded = call(
+            json!({"method":"runtime.reload","params":{"runtime":id,"config":"mixed-port: 0\nrules:\n  - DOMAIN-SUFFIX,new.invalid,REJECT\n  - MATCH,DIRECT\n"}}),
+        );
+        assert_eq!(
+            reloaded,
+            json!({"ok":true,"data":{"previous_generation":1,"generation":2}})
+        );
+        let now_allowed = call(
+            json!({"method":"runtime.explain","params":{"runtime":id,"host":"x.old.invalid","port":443}}),
+        );
+        assert_eq!(
+            now_allowed.pointer("/data/action").and_then(Value::as_str),
+            Some("DIRECT")
+        );
+        let now_blocked = call(
+            json!({"method":"runtime.explain","params":{"runtime":id,"host":"x.new.invalid","port":443}}),
+        );
+        assert_eq!(
+            now_blocked.pointer("/data/action").and_then(Value::as_str),
+            Some("REJECT")
+        );
+        let destroyed = call(json!({"method":"runtime.destroy","params":{"runtime":id}}));
+        assert_eq!(
+            destroyed
+                .pointer("/data/destroyed")
+                .and_then(Value::as_bool),
+            Some(true)
         );
     }
 
