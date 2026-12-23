@@ -4,7 +4,7 @@
 //! decide_context -> resolve_context_plan -> validated manual group selection.
 //! Unsupported plan kinds or protocols terminate before any upstream dial and
 //! never degrade to DIRECT. Secrets never appear in replies, errors or stats.
-use super::context::ensure_context_resolved;
+use super::context::{ensure_context_resolved, first_context_gap};
 use super::stats::{FullStats, SessionEnd, SessionGuard};
 use super::upstream::{open_named, UpstreamError};
 use crate::{
@@ -12,23 +12,30 @@ use crate::{
     DIAL_TIMEOUT, HANDSHAKE_TIMEOUT,
 };
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use yone_core::{
     Config, GroupInput, GroupKind, Network, ProfileAction, ProfileRoutePlan, ProxyNode,
-    RouteContext,
+    RouteContext, MAX_RESOLVED_IPS,
 };
+use yone_dns::DnsResolver;
 use yone_transport::TrustAnchors;
 
 const ESTABLISHED_REPLY: &[u8] =
     b"HTTP/1.1 200 Connection Established\r\nProxy-Agent: Yone\r\n\r\n";
 
 enum ResolvedRoute {
-    Direct,
-    Reject { drop: bool },
+    Direct {
+        /// Present only when runtime DNS supplied the DIRECT destination.
+        /// Such a dial uses these numeric socket addresses, never a hostname.
+        resolved: Option<Vec<SocketAddr>>,
+    },
+    Reject {
+        drop: bool,
+    },
     Named(Box<ProxyNode>),
 }
 
@@ -52,26 +59,104 @@ fn map_route_error(code: &str) -> RouteFailure {
     }
 }
 
-/// Resolve policy and group planning for one TCP connection. This function
-/// performs no I/O. Runtime-only unsupported group/transport forms produce an
-/// explicit failure, never DIRECT fallback.
-fn resolve_route(
-    config: &Config,
-    selections: &BTreeMap<String, String>,
+struct RouteQuery<'a> {
+    config: &'a Config,
+    selections: &'a BTreeMap<String, String>,
     peer: SocketAddr,
     inbound: &'static str,
-    host: &str,
+    host: &'a str,
     port: u16,
+}
+
+/// Snapshot-pinned inputs shared by both proxy protocol handlers.
+#[derive(Clone, Copy)]
+struct SessionRoute<'a> {
+    config: &'a Config,
+    selections: &'a BTreeMap<String, String>,
+    trust: &'a TrustAnchors,
+    resolver: Option<&'a DnsResolver>,
+}
+
+/// Resolve policy and group planning for one TCP connection, using the
+/// snapshot-pinned DNS resolver only when needed. A domain that can reach a
+/// named proxy (or reject) without IP facts is never resolved locally and
+/// keeps its original hostname. Rules needing resolved_ips trigger one DNS
+/// lookup; a final DIRECT domain also requires resolved addresses for dialing.
+/// DNS failure or an unusable route context fails closed, never falling back
+/// to system resolution or DIRECT. Runtime-only unsupported group/transport
+/// forms produce an explicit failure.
+async fn resolve_route(
+    query: RouteQuery<'_>,
+    resolver: Option<&DnsResolver>,
     guard: &mut SessionGuard,
 ) -> Result<ResolvedRoute, RouteFailure> {
-    let ctx = RouteContext::new(host, port)
+    let RouteQuery {
+        config,
+        selections,
+        peer,
+        inbound,
+        host,
+        port,
+    } = query;
+    let mut ctx = RouteContext::new(host, port)
         .with_network(Network::Tcp)
         .with_inbound(inbound)
         .with_source_ip(peer.ip())
         .with_source_port(peer.port());
-    let decision = config
+    let dns_enabled = config.dns().enable;
+    if dns_enabled && resolver.is_none() {
+        // The lifecycle always publishes a resolver with enabled DNS. Refuse
+        // rather than silently using the historical system resolver if that
+        // invariant is ever broken.
+        return Err(RouteFailure::Failed);
+    }
+    let is_ip_literal = host.parse::<IpAddr>().is_ok();
+    let mut decision = config
         .decide_context(&ctx)
         .map_err(|e| map_route_error(&e.code))?;
+    let initial_gap = first_context_gap(config, &ctx, &decision.host);
+    let rule_needs_ip_facts = matches!(
+        &initial_gap,
+        Some((_, fields)) if fields.len() == 1 && fields[0] == "resolved_ips"
+    );
+    // A final DIRECT domain needs a resolved literal even if the matching rule
+    // did not inspect IP facts. Unknown unrelated facts make the context
+    // unusable as-is, so they must not trigger an unnecessary DNS query.
+    let direct_needs_ip_facts = initial_gap.is_none() && decision.action == ProfileAction::Direct;
+    let lookup_target =
+        dns_enabled && !is_ip_literal && (rule_needs_ip_facts || direct_needs_ip_facts);
+    let mut resolved_for_dial = None;
+    if lookup_target {
+        let resolver = resolver.ok_or(RouteFailure::Failed)?;
+        let mut addresses = resolver
+            .resolve(host, port)
+            .await
+            .map_err(|_| RouteFailure::Failed)?;
+        if addresses.is_empty() {
+            return Err(RouteFailure::Failed);
+        }
+        let mut ips = Vec::new();
+        for address in &addresses {
+            // A custom embedding transport only supplies DNS answers; direct
+            // dialing always targets the client's requested port.
+            if !ips.contains(&address.ip()) {
+                ips.push(address.ip());
+            }
+        }
+        if ips.len() > MAX_RESOLVED_IPS {
+            return Err(RouteFailure::Failed);
+        }
+        ctx = ctx.with_resolved_ips(ips);
+        decision = config
+            .decide_context(&ctx)
+            .map_err(|e| map_route_error(&e.code))?;
+        if decision.action == ProfileAction::Direct {
+            for address in &mut addresses {
+                address.set_port(port);
+            }
+            resolved_for_dial = Some(addresses);
+        }
+    }
     ensure_context_resolved(config, &ctx, &decision.host).map_err(|e| map_route_error(&e.code))?;
     if decision.action == ProfileAction::Pass {
         return Err(RouteFailure::Unsupported);
@@ -97,7 +182,14 @@ fn resolve_route(
         .resolve_context_plan(&ctx, &decision, &input)
         .map_err(|e| map_route_error(&e.code))?;
     match plan {
-        ProfileRoutePlan::Direct => Ok(ResolvedRoute::Direct),
+        ProfileRoutePlan::Direct => {
+            if dns_enabled && !is_ip_literal && resolved_for_dial.is_none() {
+                return Err(RouteFailure::Failed);
+            }
+            Ok(ResolvedRoute::Direct {
+                resolved: resolved_for_dial,
+            })
+        }
         ProfileRoutePlan::Reject => Ok(ResolvedRoute::Reject { drop: false }),
         ProfileRoutePlan::RejectDrop => Ok(ResolvedRoute::Reject { drop: true }),
         ProfileRoutePlan::NamedProxy(node) => {
@@ -146,15 +238,28 @@ fn resolve_route(
     }
 }
 
-fn resolve_http_route(
+async fn resolve_http_route(
     config: &Config,
     selections: &BTreeMap<String, String>,
     peer: SocketAddr,
     host: &str,
     port: u16,
+    resolver: Option<&DnsResolver>,
     guard: &mut SessionGuard,
 ) -> Result<ResolvedRoute, RouteFailure> {
-    resolve_route(config, selections, peer, "http", host, port, guard)
+    resolve_route(
+        RouteQuery {
+            config,
+            selections,
+            peer,
+            inbound: "http",
+            host,
+            port,
+        },
+        resolver,
+        guard,
+    )
+    .await
 }
 
 async fn timed_read_exact<S: AsyncRead + Unpin + ?Sized>(
@@ -232,7 +337,30 @@ async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
             .is_ok()
 }
 
-async fn dial_direct(host: &str, port: u16) -> Result<TcpStream, ()> {
+async fn dial_direct(
+    host: &str,
+    port: u16,
+    resolved: Option<&[SocketAddr]>,
+) -> Result<TcpStream, ()> {
+    if let Some(addresses) = resolved {
+        // Runtime DNS supplied these numeric destinations. Try only those
+        // addresses (with the client's requested port) within one total dial
+        // budget; no hostname lookup or fallback connection on failure.
+        let deadline = tokio::time::Instant::now() + DIAL_TIMEOUT;
+        for address in addresses {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let target = SocketAddr::new(address.ip(), port);
+            if let Ok(Ok(stream)) =
+                tokio::time::timeout(remaining, TcpStream::connect(target)).await
+            {
+                return Ok(stream);
+            }
+        }
+        return Err(());
+    }
     match tokio::time::timeout(DIAL_TIMEOUT, TcpStream::connect((host, port))).await {
         Ok(Ok(stream)) => Ok(stream),
         _ => Err(()),
@@ -319,6 +447,7 @@ pub(crate) async fn handle_session(
     selections: BTreeMap<String, String>,
     stats: Arc<FullStats>,
     trust: TrustAnchors,
+    resolver: Option<Arc<DnsResolver>>,
 ) {
     let mut guard = SessionGuard::new(stats);
     let mut first = [0u8; 1];
@@ -327,19 +456,17 @@ pub(crate) async fn handle_session(
         return;
     }
     guard.handshake_up(1);
+    let resolver = resolver.as_deref();
+    let route = SessionRoute {
+        config: &config,
+        selections: &selections,
+        trust: &trust,
+        resolver,
+    };
     let end = if first[0] == 0x05 {
-        handle_socks5(&mut client, peer, &config, &selections, &trust, &mut guard).await
+        handle_socks5(&mut client, peer, route, &mut guard).await
     } else {
-        handle_http(
-            &mut client,
-            peer,
-            first[0],
-            &config,
-            &selections,
-            &trust,
-            &mut guard,
-        )
-        .await
+        handle_http(&mut client, peer, first[0], route, &mut guard).await
     };
     guard.finish(end);
 }
@@ -347,11 +474,15 @@ pub(crate) async fn handle_session(
 async fn handle_socks5(
     client: &mut TcpStream,
     peer: SocketAddr,
-    config: &Config,
-    selections: &BTreeMap<String, String>,
-    trust: &TrustAnchors,
+    route: SessionRoute<'_>,
     guard: &mut SessionGuard,
 ) -> SessionEnd {
+    let SessionRoute {
+        config,
+        selections,
+        trust,
+        resolver,
+    } = route;
     let mut count = [0u8; 1];
     if timed_read_exact(client, &mut count).await.is_err() {
         return SessionEnd::Failed;
@@ -444,7 +575,20 @@ async fn handle_socks5(
     }
     guard.handshake_up(2);
     let port = u16::from_be_bytes(port_raw);
-    let route = match resolve_route(config, selections, peer, "socks5", &host, port, guard) {
+    let route = match resolve_route(
+        RouteQuery {
+            config,
+            selections,
+            peer,
+            inbound: "socks5",
+            host: &host,
+            port,
+        },
+        resolver,
+        guard,
+    )
+    .await
+    {
         Ok(route) => route,
         Err(RouteFailure::Unsupported) => {
             let _ = send_socks(client, 1, guard).await;
@@ -462,8 +606,8 @@ async fn handle_socks5(
             }
             SessionEnd::Rejected { drop }
         }
-        ResolvedRoute::Direct => {
-            let Ok(upstream) = dial_direct(&host, port).await else {
+        ResolvedRoute::Direct { resolved } => {
+            let Ok(upstream) = dial_direct(&host, port, resolved.as_deref()).await else {
                 let _ = send_socks(client, 5, guard).await;
                 return SessionEnd::Failed;
             };
@@ -502,11 +646,15 @@ async fn handle_http(
     client: &mut TcpStream,
     peer: SocketAddr,
     first: u8,
-    config: &Config,
-    selections: &BTreeMap<String, String>,
-    trust: &TrustAnchors,
+    route: SessionRoute<'_>,
     guard: &mut SessionGuard,
 ) -> SessionEnd {
+    let SessionRoute {
+        config,
+        selections,
+        trust,
+        resolver,
+    } = route;
     let prefix = [first];
     let (head, leftover) =
         match tokio::time::timeout(HANDSHAKE_TIMEOUT, read_http_head(client, &prefix)).await {
@@ -550,7 +698,9 @@ async fn handle_http(
             .await;
             return SessionEnd::Failed;
         };
-        let route = match resolve_http_route(config, selections, peer, &host, port, guard) {
+        let route = match resolve_http_route(config, selections, peer, &host, port, resolver, guard)
+            .await
+        {
             Ok(route) => route,
             Err(RouteFailure::Unsupported) => {
                 let _ = send_http_error(
@@ -584,8 +734,8 @@ async fn handle_http(
                 }
                 SessionEnd::Rejected { drop }
             }
-            ResolvedRoute::Direct => {
-                let Ok(upstream) = dial_direct(&host, port).await else {
+            ResolvedRoute::Direct { resolved } => {
+                let Ok(upstream) = dial_direct(&host, port, resolved.as_deref()).await else {
                     let _ = send_http_error(
                         client,
                         502,
@@ -706,7 +856,9 @@ async fn handle_http(
                 return SessionEnd::Failed;
             }
         }
-        let route = match resolve_http_route(config, selections, peer, &host, port, guard) {
+        let route = match resolve_http_route(config, selections, peer, &host, port, resolver, guard)
+            .await
+        {
             Ok(route) => route,
             Err(RouteFailure::Unsupported) => {
                 let _ = send_http_error(
@@ -760,8 +912,8 @@ async fn handle_http(
         }
         rewritten.extend_from_slice(b"Connection: close\r\n\r\n");
         match route {
-            ResolvedRoute::Direct => {
-                let Ok(mut upstream) = dial_direct(&host, port).await else {
+            ResolvedRoute::Direct { resolved } => {
+                let Ok(mut upstream) = dial_direct(&host, port, resolved.as_deref()).await else {
                     let _ = send_http_error(
                         client,
                         502,

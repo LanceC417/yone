@@ -265,10 +265,12 @@ pub struct DnsConfig {
     pub fake_ip: Option<FakeIpConfig>,
     pub fake_ip_capacity: usize,
     pub cache: CacheConfig,
+    pub cache_enabled: bool,
     pub request_timeout: Duration,
     pub tls_roots: Arc<RootCertStore>,
     pub bootstrap: HashMap<String, Vec<SocketAddr>>,
     pub max_cname_depth: usize,
+    pub ipv6: bool,
 }
 
 impl fmt::Debug for DnsConfig {
@@ -283,6 +285,7 @@ impl fmt::Debug for DnsConfig {
             .field("fake_ip", &self.fake_ip)
             .field("fake_ip_capacity", &self.fake_ip_capacity)
             .field("cache", &self.cache)
+            .field("cache_enabled", &self.cache_enabled)
             .field("request_timeout", &self.request_timeout)
             .field("bootstrap", &self.bootstrap)
             .field("max_cname_depth", &self.max_cname_depth)
@@ -380,10 +383,12 @@ impl Default for DnsConfigBuilder {
                 fake_ip: None,
                 fake_ip_capacity: 4096,
                 cache: CacheConfig::default(),
+                cache_enabled: true,
                 request_timeout: Duration::from_secs(5),
                 tls_roots: Arc::new(tls_roots),
                 bootstrap: HashMap::new(),
                 max_cname_depth: 8,
+                ipv6: true,
             },
             error: None,
         }
@@ -569,6 +574,20 @@ impl DnsConfigBuilder {
 
     pub fn cache_capacity(mut self, max_entries: usize) -> Self {
         self.config.cache.max_entries = max_entries;
+        self
+    }
+
+    /// Enables or disables the resolver cache. Disabling skips cache reads and
+    /// writes while retaining in-flight request coalescing.
+    pub fn cache_enabled(mut self, enabled: bool) -> Self {
+        self.config.cache_enabled = enabled;
+        self
+    }
+
+    /// Enables or disables IPv6 lookups and results. When false, AAAA is
+    /// neither queried nor returned by resolve or lookup.
+    pub fn ipv6(mut self, enabled: bool) -> Self {
+        self.config.ipv6 = enabled;
         self
     }
 

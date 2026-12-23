@@ -6,6 +6,7 @@
 //! SOCKS5, Shadowsocks, Trojan or VLESS nodes. It never falls back to DIRECT
 //! for an unsupported route or transport.
 mod context;
+mod dns;
 mod import_apply;
 mod session;
 mod stats;
@@ -62,6 +63,9 @@ struct Published {
     config: Arc<Config>,
     selections: BTreeMap<String, String>,
     generation: u64,
+    /// Resolver and cache pinned together with the configuration snapshot.
+    /// Built before publication and replaced atomically on reload.
+    resolver: Option<Arc<yone_dns::DnsResolver>>,
 }
 
 struct RunningTask {
@@ -88,6 +92,9 @@ struct Inner {
     /// Caller-selected certificate trust source, fixed for this engine and
     /// every clone. Configuration files cannot override it.
     trust: TrustAnchors,
+    /// Optional embedding-only DNS transport injection. YAML, CLI and FFI
+    /// cannot select this; None uses yone-dns's strict built-in transport.
+    dns_transport: Option<Arc<dyn yone_dns::DnsTransport>>,
 }
 
 impl Inner {
@@ -103,6 +110,9 @@ impl Inner {
             .is_some_and(|running| running.run_id == run_id)
         {
             if let Some(done) = control.running.take() {
+                // A finished run owns no resolver/cache. The next start builds
+                // a fresh resolver and cache from its published configuration.
+                control.published.resolver = None;
                 let _ = done.done_tx.send(true);
             }
         }
@@ -201,12 +211,6 @@ fn validate_runtime_config(config: &Config) -> Result<(), RuntimeError> {
             "the mixed inbound accepts only loopback bind addresses with allow-lan disabled",
         ));
     }
-    if profile.dns().enable {
-        return Err(RuntimeError::new(
-            "UNSUPPORTED_PROFILE_FEATURE",
-            "full-v2 DNS is not wired into this runtime; set dns.enable: false or use system resolution",
-        ));
-    }
     if !profile.rule_providers().is_empty() || !profile.proxy_providers().is_empty() {
         return Err(RuntimeError::new(
             "UNSUPPORTED_PROFILE_FEATURE",
@@ -284,6 +288,22 @@ impl FullEngine {
     /// hostname checks remain mandatory. This is an embedding API: YAML
     /// configuration, CLI and FFI cannot select trust anchors.
     pub fn with_trust_anchors(config: Config, trust: TrustAnchors) -> Self {
+        Self::with_dns_transport(config, trust, None)
+    }
+
+    /// Create a stopped engine with an explicit DNS transport for the
+    /// built-in resolver. This is an embedding API only: YAML, CLI and FFI
+    /// cannot inject a transport. None uses strict WebPKI DoT/DoH from
+    /// yone-dns; a supplied transport is used verbatim by yone-dns for every
+    /// lookup. The target is still parsed, validated and mapped from the
+    /// published YAML configuration; a disabled DNS section ignores the
+    /// supplied transport. Reload and restart rebuild the resolver and cache
+    /// from the new snapshot without replacing this transport.
+    pub fn with_dns_transport(
+        config: Config,
+        trust: TrustAnchors,
+        dns_transport: Option<Arc<dyn yone_dns::DnsTransport>>,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 control: Mutex::new(Control {
@@ -293,12 +313,14 @@ impl FullEngine {
                         config: Arc::new(config),
                         selections: BTreeMap::new(),
                         generation: 1,
+                        resolver: None,
                     },
                 }),
                 gate: tokio::sync::Mutex::new(()),
                 stats: Arc::new(FullStats::default()),
                 owners: AtomicUsize::new(1),
                 trust,
+                dns_transport,
             }),
         }
     }
@@ -396,6 +418,7 @@ impl FullEngine {
             )
         };
         validate_runtime_config(&config)?;
+        let resolver = dns::build_dns_runtime(&config, self.inner.dns_transport.clone())?;
         let requested = SocketAddr::new(config.bind_address(), config.mixed_port());
         let listener = tokio::net::TcpListener::bind(requested)
             .await
@@ -427,6 +450,13 @@ impl FullEngine {
             id
         };
         let sessions = Arc::new(tokio::sync::Mutex::new(JoinSet::new()));
+        {
+            // start holds the lifecycle gate and has observed no running task;
+            // publish the freshly built resolver for the accept loop before
+            // arming it. If startup fails below, finish_run clears it.
+            let mut control = self.inner.lock();
+            control.published.resolver = resolver;
+        }
         let task_inner = self.inner.clone();
         let task_sessions = sessions.clone();
         let handle = tokio::spawn(async move {
@@ -547,6 +577,13 @@ impl FullEngine {
     /// RouteError values. A rule that needs absent facts, automatic/relay or
     /// nested groups, unsupported protocols and unsupported transport options
     /// return Ok with executable=false and a stable reason code.
+    ///
+    /// When outbound DNS is enabled, this method still performs no DNS I/O
+    /// and never fabricates resolved_ips. A rule needing them therefore
+    /// remains ROUTE_CONTEXT_UNAVAILABLE here. A direct plan for a domain
+    /// describes the supported routing plan, not a successful lookup or dial;
+    /// actual sessions resolve through the pinned yone-dns snapshot first and
+    /// fail closed if resolution fails.
     pub fn explain(
         &self,
         host: &str,
@@ -799,6 +836,13 @@ impl FullEngine {
                 format!("candidate configuration rejected: {}", error.code),
             )
         })?;
+        let resolver = dns::build_dns_runtime(&candidate, self.inner.dns_transport.clone())
+            .map_err(|error| {
+                RuntimeError::new(
+                    "RELOAD_INVALID_CONFIG",
+                    format!("candidate configuration rejected: {}", error.code),
+                )
+            })?;
         let previous_generation = control.published.generation;
         let generation = previous_generation.checked_add(1).ok_or_else(|| {
             RuntimeError::new(
@@ -819,6 +863,7 @@ impl FullEngine {
             config: Arc::new(candidate),
             selections,
             generation,
+            resolver,
         };
         Ok(ReloadReceipt {
             previous_generation,
@@ -936,11 +981,12 @@ async fn accept_loop(
                         // Pin current immutable published config and manual
                         // selections at accept. Old sessions keep their Arc
                         // and map across any later reload or selection switch.
-                        let (config, selections) = {
+                        let (config, selections, resolver) = {
                             let control = inner.lock();
                             (
                                 control.published.config.clone(),
                                 control.published.selections.clone(),
+                                control.published.resolver.clone(),
                             )
                         };
                         let mut sessions = sessions.lock().await;
@@ -953,6 +999,7 @@ async fn accept_loop(
                             selections,
                             inner.stats.clone(),
                             trust,
+                            resolver,
                         ));
                     }
                     Err(_) => {

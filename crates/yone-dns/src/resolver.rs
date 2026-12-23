@@ -122,14 +122,40 @@ impl DnsResolver {
     /// family succeeds, its addresses are returned even if the other failed.
     pub async fn resolve(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, DnsError> {
         if let Ok(ip) = host.parse::<IpAddr>() {
+            if !self.config.ipv6 && ip.is_ipv6() {
+                return Err(DnsError::NoRecords);
+            }
             return Ok(vec![SocketAddr::new(ip, port)]);
         }
         let name = Name::parse_host(host).map_err(DnsError::InvalidName)?;
         if let Some(addresses) = self.config.hosts_for(&name) {
-            return Ok(addresses
+            let sockets: Vec<SocketAddr> = addresses
                 .iter()
+                .filter(|ip| self.config.ipv6 || ip.is_ipv4())
                 .map(|ip| SocketAddr::new(*ip, port))
-                .collect());
+                .collect();
+            if sockets.is_empty() {
+                return Err(DnsError::NoRecords);
+            }
+            return Ok(sockets);
+        }
+        if !self.config.ipv6 {
+            let lookup = self.lookup_canonical(&name, RecordType::A).await?;
+            let sockets: Vec<SocketAddr> = lookup
+                .records
+                .into_iter()
+                .filter_map(|record| match record.rdata {
+                    RData::A(ip) if record.class == RecordClass::IN => {
+                        Some(SocketAddr::new(IpAddr::V4(ip), port))
+                    }
+                    _ => None,
+                })
+                .collect();
+            return if sockets.is_empty() {
+                Err(DnsError::NoRecords)
+            } else {
+                Ok(sockets)
+            };
         }
         let (v4, v6) = tokio::join!(
             self.lookup_canonical(&name, RecordType::A),
@@ -177,7 +203,19 @@ impl DnsResolver {
     /// chasing is not performed.
     pub async fn lookup(&self, host: &str, record_type: RecordType) -> Result<Lookup, DnsError> {
         let name = Name::parse_host(host).map_err(DnsError::InvalidName)?;
-        self.lookup_canonical(&name, record_type).await
+        if !self.config.ipv6 && record_type == RecordType::AAAA {
+            return Err(DnsError::NoRecords);
+        }
+        let mut lookup = self.lookup_canonical(&name, record_type).await?;
+        if !self.config.ipv6 {
+            lookup
+                .records
+                .retain(|record| !matches!(record.rdata, RData::AAAA(_)));
+            if lookup.records.is_empty() {
+                return Err(DnsError::NoRecords);
+            }
+        }
+        Ok(lookup)
     }
 
     async fn lookup_canonical(
@@ -190,10 +228,14 @@ impl DnsResolver {
                 "lookup requires a concrete DNS record type",
             ));
         }
+        if !self.config.ipv6 && record_type == RecordType::AAAA {
+            return Err(DnsError::NoRecords);
+        }
         if let Some(addresses) = self.config.hosts_for(name) {
             if matches!(record_type, RecordType::A | RecordType::AAAA) {
                 let records: Vec<ResourceRecord> = addresses
                     .iter()
+                    .filter(|ip| self.config.ipv6 || ip.is_ipv4())
                     .map(|ip| address_record(name, *ip, 0))
                     .filter(|record| record.record_type == record_type)
                     .collect();
@@ -208,15 +250,24 @@ impl DnsResolver {
             }
         }
         let key = CacheKey::new(name.clone(), record_type);
-        if let Some(hit) = self.cache.get(&key) {
-            if hit.negative {
-                return Err(DnsError::Negative(hit.rcode));
+        if self.config.cache_enabled {
+            if let Some(hit) = self.cache.get(&key) {
+                if hit.negative {
+                    return Err(DnsError::Negative(hit.rcode));
+                }
+                let mut records = hit.answers;
+                if !self.config.ipv6 {
+                    records.retain(|record| !matches!(record.rdata, RData::AAAA(_)));
+                    if records.is_empty() {
+                        return Err(DnsError::NoRecords);
+                    }
+                }
+                return Ok(Lookup {
+                    records,
+                    rcode: hit.rcode,
+                    from_cache: true,
+                });
             }
-            return Ok(Lookup {
-                records: hit.answers,
-                rcode: hit.rcode,
-                from_cache: true,
-            });
         }
 
         enum Role {
@@ -336,6 +387,13 @@ impl DnsResolver {
         ttl: u32,
         observed_generation: u64,
     ) -> Lookup {
+        if !self.config.cache_enabled {
+            return Lookup {
+                records,
+                rcode: ResponseCode::NoError,
+                from_cache: false,
+            };
+        }
         let _ = self.cache.insert(
             key.clone(),
             records.clone(),
@@ -358,6 +416,9 @@ impl DnsResolver {
         ttl: u32,
         observed_generation: u64,
     ) {
+        if !self.config.cache_enabled {
+            return;
+        }
         let _ = self.cache.insert(
             key.clone(),
             Vec::new(),
@@ -466,6 +527,9 @@ impl DnsResolver {
                 "address injection requires at least one address",
             ));
         }
+        if !self.config.cache_enabled {
+            return Ok(());
+        }
         let effective_ttl = self.cache.clamp_ttl(ttl);
         if effective_ttl == 0 {
             return Ok(());
@@ -474,6 +538,9 @@ impl DnsResolver {
         let mut v4 = Vec::new();
         let mut v6 = Vec::new();
         for address in addresses {
+            if !self.config.ipv6 && address.is_ipv6() {
+                continue;
+            }
             match address {
                 IpAddr::V4(_) => v4.push(address_record(&name, *address, effective_ttl)),
                 IpAddr::V6(_) => v6.push(address_record(&name, *address, effective_ttl)),
@@ -513,6 +580,9 @@ impl DnsResolver {
             return Err(DnsError::InvalidInput(
                 "negative cache requires a concrete record type",
             ));
+        }
+        if !self.config.cache_enabled || (!self.config.ipv6 && record_type == RecordType::AAAA) {
+            return Ok(());
         }
         let key = CacheKey::new(name, record_type);
         let generation = self.cache.begin_injection();

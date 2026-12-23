@@ -1210,6 +1210,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "yone-core",
+ "yone-dns",
  "yone-import",
  "yone-transport",
 ]
