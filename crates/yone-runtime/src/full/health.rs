@@ -342,7 +342,13 @@ impl HealthRuntime {
     }
 
     pub(crate) fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
+        // Serialize cancellation with commit_round through the state mutex:
+        // a round either committed before cancellation (and may be observed
+        // by sessions already pinned to this generation) or is rejected.
+        {
+            let _state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            self.cancelled.store(true, Ordering::Release);
+        }
         self.cancel_tx.send_replace(true);
     }
 
@@ -386,14 +392,13 @@ impl HealthRuntime {
     }
 
     /// Feed only actually observed live measurements to core group planning.
-    /// Unprobed, failed, stale-generation and cancelled generations contribute
-    /// no alive entries, so planning fails closed with NO_AVAILABLE_PROXY.
+    /// Unprobed and failed nodes contribute no alive entries, so planning fails
+    /// closed with NO_AVAILABLE_PROXY. Cancellation stops further commits but
+    /// preserves the last committed observations for sessions already pinned
+    /// to this generation; new accepts only see the replacement generation.
     pub(crate) fn group_input(&self, group: &str) -> GroupInput {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut input = GroupInput::new();
-        if self.is_cancelled() {
-            return input;
-        }
         let Some(group) = state.groups.get(group) else {
             return input;
         };
@@ -561,25 +566,27 @@ fn parse_probe_response(head: &[u8]) -> Result<(), &'static str> {
     let text = std::str::from_utf8(head).map_err(|_| "HEALTH_INVALID_RESPONSE")?;
     let mut lines = text.split("\r\n");
     let status = lines.next().ok_or("HEALTH_INVALID_RESPONSE")?;
-    let mut parts = status.split(' ');
-    let version = parts.next().unwrap_or("");
-    let code = parts.next().unwrap_or("");
+    // RFC 9112 status-line: HTTP-version SP status-code [ SP reason-phrase ].
+    // The reason phrase may contain spaces (for example 503 Service
+    // Unavailable), so only the first two separators delimit fields.
+    let (version, tail) = status.split_once(' ').ok_or("HEALTH_INVALID_RESPONSE")?;
+    let (code, reason) = match tail.split_once(' ') {
+        Some((code, reason)) => (code, Some(reason)),
+        None => (tail, None),
+    };
     if (version != "HTTP/1.1" && version != "HTTP/1.0")
         || code.len() != 3
         || !code.bytes().all(|b| b.is_ascii_digit())
     {
         return Err("HEALTH_INVALID_RESPONSE");
     }
-    if let Some(reason) = parts.next() {
+    if let Some(reason) = reason {
         if reason
             .bytes()
             .any(|b| (b < 0x20 && b != b'\t') || b == 0x7f)
         {
             return Err("HEALTH_INVALID_RESPONSE");
         }
-    }
-    if parts.next().is_some() {
-        return Err("HEALTH_INVALID_RESPONSE");
     }
     let mut saw_end = false;
     for line in lines {

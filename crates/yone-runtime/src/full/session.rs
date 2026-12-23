@@ -520,6 +520,7 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn handle_session(
     mut client: TcpStream,
     peer: SocketAddr,
@@ -731,6 +732,7 @@ async fn handle_socks5(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_http(
     client: &mut TcpStream,
     peer: SocketAddr,

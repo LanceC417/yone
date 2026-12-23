@@ -732,6 +732,7 @@ impl FullEngine {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn explain_candidate(
     config: &Config,
     selections: &BTreeMap<String, String>,
