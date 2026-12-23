@@ -15,7 +15,8 @@ mod outbound;
 pub use budget::{ResourceSnapshot, DEFAULT_SESSION_LIMIT};
 pub use env::{Elapsed, RuntimeEnv, TokioEnv};
 pub use full::{
-    migrate_legacy_config, migrate_legacy_config_with_trust_anchors, FullEngine, FullGroupStats,
+    migrate_legacy_config, migrate_legacy_config_with_trust_anchors, FullEngine,
+    FullGroupHealthSnapshot, FullGroupStats, FullHealthSnapshot, FullNodeHealthSnapshot,
     FullNodeStats, FullProtocolStats, FullStatsSnapshot, FullStatus, GroupSelectionReceipt,
     ImportApplyReceipt, ImportCollisionPolicy,
 };

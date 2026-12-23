@@ -302,7 +302,9 @@ async fn reject_pass_vmess_and_unsupported_transports_fail_closed_without_dialin
         "  - {{name: trojan-ws, type: trojan, server: 127.0.0.1, port: {port}, password: synthetic-trojan-secret, tls: true, network: ws, ws-opts: {{path: /trojan}}}}\n",
         "  - {{name: vless-vision, type: vless, server: 127.0.0.1, port: {port}, uuid: {uuid}, flow: xtls-rprx-vision, tls: true}}\n"
     ), port = port, uuid = uuid);
-    let groups = "proxy-groups:\n  - {name: Auto, type: url-test, url: http://probe.invalid/, proxies: [vmess-node]}\n";
+    // Automatic-group validation is covered separately; this fixture exercises
+    // per-node unsupported protocols on direct rules.
+    let groups = "";
     let rules = format!(
         concat!(
             "  - DST-PORT,{rp},REJECT\n",
@@ -315,7 +317,6 @@ async fn reject_pass_vmess_and_unsupported_transports_fail_closed_without_dialin
             "  - DOMAIN,ss.invalid,ss-bad\n",
             "  - DOMAIN,trojan.invalid,trojan-ws\n",
             "  - DOMAIN,vless.invalid,vless-vision\n",
-            "  - DOMAIN,auto.invalid,Auto\n",
             "  - IP-CIDR,127.0.0.1/32,DIRECT\n",
             "  - MATCH,REJECT\n"
         ),
@@ -443,17 +444,9 @@ async fn reject_pass_vmess_and_unsupported_transports_fail_closed_without_dialin
             Some(1)
         );
     }
-    // Automatic group plans are not guessed or treated as DIRECT.
-    let (_auto_stream, head) = http_connect(proxy, "auto.invalid:443").await;
-    assert!(
-        head.starts_with(b"HTTP/1.1 502 "),
-        "auto group must fail closed: {}",
-        String::from_utf8_lossy(&head)
-    );
-    drop(_auto_stream);
-    stats = wait_stats(&engine, "all unsupported", |s| s.legacy.unsupported == 5).await;
+    stats = wait_stats(&engine, "all unsupported", |s| s.legacy.unsupported == 4).await;
     assert_eq!(stats.legacy.rejected, 3);
-    assert_eq!(stats.legacy.accepted, 8);
+    assert_eq!(stats.legacy.accepted, 7);
     assert_eq!(stats.legacy.direct, 0);
     assert_eq!(stats.legacy.proxied, 0);
     assert_eq!(stats.legacy.failed, 0);

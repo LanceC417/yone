@@ -7,17 +7,20 @@
 //! for an unsupported route or transport.
 mod context;
 mod dns;
+mod health;
 mod import_apply;
 mod migrate;
 mod session;
 mod stats;
 mod upstream;
 
+pub use health::{FullGroupHealthSnapshot, FullHealthSnapshot, FullNodeHealthSnapshot};
 pub use import_apply::{ImportApplyReceipt, ImportCollisionPolicy};
 pub use migrate::{migrate_legacy_config, migrate_legacy_config_with_trust_anchors};
 pub use stats::{FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot};
 
 use crate::{ReloadReceipt, RuntimeError};
+use health::{HealthRuntime, HealthScheduler};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -68,6 +71,33 @@ struct Published {
     /// Resolver and cache pinned together with the configuration snapshot.
     /// Built before publication and replaced atomically on reload.
     resolver: Option<Arc<yone_dns::DnsResolver>>,
+    /// Live probe state for this generation (None when there are no
+    /// automatic groups). Replaced atomically and never merged across
+    /// generations.
+    health: Option<Arc<HealthRuntime>>,
+    /// Round-robin counters for manual selections and automatic groups in
+    /// this generation. Dropped and recreated on each publication/run.
+    load_balance: Option<Arc<LoadBalanceState>>,
+}
+
+/// Round-robin position for automatic load-balance groups, reset with each
+/// run or published generation. A session consumes one position per attempt.
+#[derive(Default)]
+pub(crate) struct LoadBalanceState {
+    counters: Mutex<BTreeMap<String, u64>>,
+}
+
+impl LoadBalanceState {
+    pub(crate) fn next_index(&self, group: &str, len: usize) -> usize {
+        if len == 0 {
+            return 0;
+        }
+        let mut counters = self.counters.lock().unwrap_or_else(|e| e.into_inner());
+        let counter = counters.entry(group.to_owned()).or_insert(0);
+        let index = (*counter % len as u64) as usize;
+        *counter = counter.wrapping_add(1);
+        index
+    }
 }
 
 struct RunningTask {
@@ -78,6 +108,7 @@ struct RunningTask {
     done_tx: tokio::sync::watch::Sender<bool>,
     done_rx: tokio::sync::watch::Receiver<bool>,
     handle: Option<JoinHandle<()>>,
+    health_tx: Option<tokio::sync::mpsc::UnboundedSender<Arc<HealthRuntime>>>,
 }
 
 struct Control {
@@ -333,6 +364,8 @@ impl FullEngine {
                         selections,
                         generation: 1,
                         resolver: None,
+                        health: None,
+                        load_balance: None,
                     },
                 }),
                 gate: tokio::sync::Mutex::new(()),
@@ -352,6 +385,20 @@ impl FullEngine {
 
     pub fn stats(&self) -> FullStatsSnapshot {
         self.inner.stats.snapshot()
+    }
+
+    /// Read-only, desensitized health observations for automatic groups of
+    /// the current generation. Contains no health URL, headers or credentials.
+    /// Never starts a probe. Unprobed nodes are reported dead.
+    pub fn health(&self) -> FullHealthSnapshot {
+        let control = self.inner.lock();
+        match control.published.health.as_ref() {
+            Some(health) => health.snapshot(),
+            None => FullHealthSnapshot {
+                generation: control.published.generation,
+                groups: BTreeMap::new(),
+            },
+        }
     }
 
     pub fn status(&self) -> FullStatus {
@@ -429,7 +476,7 @@ impl FullEngine {
             };
             let _ = done.wait_for(|finished| *finished).await;
         }
-        let (config, _generation) = {
+        let (config, generation) = {
             let control = self.inner.lock();
             (
                 control.published.config.clone(),
@@ -438,6 +485,8 @@ impl FullEngine {
         };
         validate_runtime_config(&config)?;
         let resolver = dns::build_dns_runtime(&config, self.inner.dns_transport.clone())?;
+        let initial_health = HealthRuntime::prepare(&config, &self.inner.trust, generation)?;
+        let published_health = initial_health.clone();
         let requested = SocketAddr::new(config.bind_address(), config.mixed_port());
         let listener = tokio::net::TcpListener::bind(requested)
             .await
@@ -462,6 +511,7 @@ impl FullEngine {
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let (done_tx, done_rx) = tokio::sync::watch::channel(false);
         let (armed_tx, armed_rx) = oneshot::channel::<()>();
+        let (health_tx, health_rx) = tokio::sync::mpsc::unbounded_channel::<Arc<HealthRuntime>>();
         let run_id = {
             let mut control = self.inner.lock();
             let id = control.next_run_id;
@@ -478,10 +528,21 @@ impl FullEngine {
         }
         let task_inner = self.inner.clone();
         let task_sessions = sessions.clone();
+        let scheduler_shutdown = shutdown_rx.clone();
+        let scheduler_trust = self.inner.trust.clone();
         let handle = tokio::spawn(async move {
             if armed_rx.await.is_err() {
                 return;
             }
+            let health_handle = tokio::spawn(
+                HealthScheduler::new(
+                    initial_health,
+                    scheduler_trust,
+                    health_rx,
+                    scheduler_shutdown,
+                )
+                .run(),
+            );
             accept_loop(
                 listener,
                 shutdown_rx,
@@ -490,10 +551,13 @@ impl FullEngine {
             )
             .await;
             cleanup_sessions(&task_sessions).await;
+            let _ = health_handle.await;
             task_inner.finish_run(run_id);
         });
         let armed = {
             let mut control = self.inner.lock();
+            control.published.health = Some(published_health);
+            control.published.load_balance = Some(Arc::new(LoadBalanceState::default()));
             control.running = Some(RunningTask {
                 run_id,
                 addr,
@@ -502,6 +566,7 @@ impl FullEngine {
                 done_tx,
                 done_rx,
                 handle: Some(handle),
+                health_tx: Some(health_tx),
             });
             armed_tx.send(()).is_ok()
         };
@@ -608,16 +673,26 @@ impl FullEngine {
         host: &str,
         port: u16,
     ) -> Result<serde_json::Value, yone_core::RouteError> {
-        let (config, selections, generation) = {
+        let (config, selections, generation, health) = {
             let control = self.inner.lock();
             (
                 control.published.config.clone(),
                 control.published.selections.clone(),
                 control.published.generation,
+                control.published.health.clone(),
             )
         };
         let trust = &self.inner.trust;
-        let http = explain_candidate(&config, &selections, generation, host, port, "http", trust);
+        let http = explain_candidate(
+            &config,
+            &selections,
+            generation,
+            host,
+            port,
+            "http",
+            trust,
+            health.as_deref(),
+        );
         let socks5 = explain_candidate(
             &config,
             &selections,
@@ -626,6 +701,7 @@ impl FullEngine {
             port,
             "socks5",
             trust,
+            health.as_deref(),
         );
         match (http, socks5) {
             (Ok(mut http), Ok(socks5)) => {
@@ -664,6 +740,7 @@ fn explain_candidate(
     port: u16,
     inbound: &str,
     trust: &TrustAnchors,
+    health: Option<&HealthRuntime>,
 ) -> Result<serde_json::Value, yone_core::RouteError> {
     let ctx = RouteContext::new(host, port)
         .with_network(Network::Tcp)
@@ -706,7 +783,7 @@ fn explain_candidate(
         if let Some(group) = config.proxy_group(&decision.target) {
             out["group"] = json!(group.name());
             out["group_kind"] = json!(group.kind().as_str());
-            if group.kind() != GroupKind::Select {
+            if group.kind() != GroupKind::Select && !group.kind().is_automatic() {
                 out["plan"] = json!({
                     "kind": "group",
                     "group": group.name(),
@@ -717,8 +794,15 @@ fn explain_candidate(
             }
         }
     }
+    let observed = if decision.action == ProfileAction::NamedProxy {
+        health
+            .map(|runtime| runtime.group_input(&decision.target))
+            .unwrap_or_default()
+    } else {
+        GroupInput::new()
+    };
     let input = GroupInput {
-        node_health: BTreeMap::new(),
+        node_health: observed.node_health,
         selections: selections.clone(),
     };
     let plan = match config.resolve_context_plan(&ctx, &decision, &input) {
@@ -824,7 +908,7 @@ impl FullEngine {
             ));
         }
         let mut control = self.inner.lock();
-        match control.running.as_ref() {
+        let health_tx = match control.running.as_ref() {
             None => {
                 return Err(RuntimeError::new(
                     "RELOAD_NOT_RUNNING",
@@ -837,8 +921,13 @@ impl FullEngine {
                     "engine stop has begun; candidate was not published",
                 ))
             }
-            Some(_) => {}
-        }
+            Some(running) => running.health_tx.clone().ok_or_else(|| {
+                RuntimeError::new(
+                    "RELOAD_NOT_RUNNING",
+                    "configuration reload requires an active health runtime",
+                )
+            })?,
+        };
         let current = control.published.config.clone();
         if candidate.bind_address() != current.bind_address()
             || candidate.mixed_port() != current.mixed_port()
@@ -869,6 +958,19 @@ impl FullEngine {
                 "configuration generation cannot advance; previous snapshot retained",
             )
         })?;
+        // Validate and prepare the complete candidate health runtime before
+        // any publication. Failure leaves the old snapshot and probes intact.
+        let next_health = HealthRuntime::prepare(&candidate, &self.inner.trust, generation)
+            .map_err(|error| {
+                RuntimeError::new(
+                    "RELOAD_INVALID_CONFIG",
+                    format!(
+                        "candidate configuration rejected: {}: {}",
+                        error.code, error.message
+                    ),
+                )
+            })?;
+        let next_load_balance = Arc::new(LoadBalanceState::default());
         let selections = control
             .published
             .selections
@@ -878,11 +980,24 @@ impl FullEngine {
             })
             .map(|(group, member)| (group.clone(), member.clone()))
             .collect();
+        if health_tx.send(next_health.clone()).is_err() {
+            return Err(RuntimeError::new(
+                "RELOAD_NOT_RUNNING",
+                "health scheduler is no longer active; candidate was not published",
+            ));
+        }
+        // New accepts/sessions immediately pin the new generation. The old
+        // generation is cancelled and its probes drain in the scheduler.
+        if let Some(old_health) = control.published.health.take() {
+            old_health.cancel();
+        }
         control.published = Published {
             config: Arc::new(candidate),
             selections,
             generation,
             resolver,
+            health: Some(next_health),
+            load_balance: Some(next_load_balance),
         };
         Ok(ReloadReceipt {
             previous_generation,
@@ -901,7 +1016,7 @@ fn finish_explanation(mut out: Value, reason: &str) -> Value {
             "PROFILE_ACTION_PASS_UNSUPPORTED" =>
                 "a terminal PASS decision has no executable outbound",
             "GROUP_KIND_UNSUPPORTED" =>
-                "only a manually selected select group is executable; health-tested, fallback, load-balance and relay plans are refused",
+                "only select and flat health-tested automatic groups are executable; relay and chained plans are refused",
             "GROUP_NESTING_UNSUPPORTED" =>
                 "nested group selection is not executable by this runtime",
             "GROUP_PLAN_UNSUPPORTED" =>
@@ -941,8 +1056,11 @@ fn explain_group(
         "planned_node": planned_node,
         "dial_upstream": false,
     });
-    if plan.kind != GroupKind::Select {
+    if plan.kind != GroupKind::Select && !plan.kind.is_automatic() {
         return Ok(finish_explanation(out, "GROUP_KIND_UNSUPPORTED"));
+    }
+    if plan.kind.is_automatic() {
+        return explain_automatic_group(out, config, plan, trust);
     }
     let Some(chosen) = chosen.as_deref() else {
         return Ok(finish_explanation(out, "GROUP_NESTING_UNSUPPORTED"));
@@ -970,6 +1088,52 @@ fn explain_group(
         }
         Err(error) => Ok(finish_explanation(out, error.code())),
     }
+}
+
+/// Explain a core automatic plan using only already-observed health. This
+/// performs no probe and never consumes a load-balance round-robin position.
+fn explain_automatic_group(
+    mut out: Value,
+    config: &Config,
+    plan: &GroupPlan,
+    trust: &TrustAnchors,
+) -> Result<Value, yone_core::RouteError> {
+    out["selection"] = Value::Null;
+    let mut planned_nodes = Vec::new();
+    let mut first: Option<(String, &'static str)> = None;
+    for planned in &plan.nodes {
+        let Some(node) = config.proxy_node(planned.name()) else {
+            return Ok(finish_explanation(out, "GROUP_NESTING_UNSUPPORTED"));
+        };
+        if !node.is_executable() {
+            return Ok(finish_explanation(out, "UNSUPPORTED_OUTBOUND_TYPE"));
+        }
+        if let Err(error) = preflight_named(node, trust) {
+            return Ok(finish_explanation(out, error.code()));
+        }
+        planned_nodes.push(node.name().to_owned());
+        if first.is_none() {
+            first = Some((node.name().to_owned(), node.kind()));
+        }
+    }
+    if planned_nodes.is_empty() {
+        return Ok(finish_explanation(out, "GROUP_PLAN_UNSUPPORTED"));
+    }
+    let single = planned_nodes.len() == 1;
+    out["plan"] = json!({
+        "kind": "group",
+        "group": plan.group,
+        "group_kind": plan.kind.as_str(),
+        "nodes": planned_nodes,
+        "planned_node": if single { first.as_ref().map(|(name, _)| json!(name)).unwrap_or(Value::Null) } else { Value::Null },
+        "dial_upstream": true,
+    });
+    if let Some((name, protocol)) = first {
+        out["node"] = if single { json!(name) } else { Value::Null };
+        out["protocol"] = if single { json!(protocol) } else { Value::Null };
+    }
+    out["executable"] = json!(true);
+    Ok(out)
 }
 
 /// Abort every tracked session and wait for each task to finish unwinding.
@@ -1000,12 +1164,14 @@ async fn accept_loop(
                         // Pin current immutable published config and manual
                         // selections at accept. Old sessions keep their Arc
                         // and map across any later reload or selection switch.
-                        let (config, selections, resolver) = {
+                        let (config, selections, resolver, health, load_balance) = {
                             let control = inner.lock();
                             (
                                 control.published.config.clone(),
                                 control.published.selections.clone(),
                                 control.published.resolver.clone(),
+                                control.published.health.clone(),
+                                control.published.load_balance.clone(),
                             )
                         };
                         let mut sessions = sessions.lock().await;
@@ -1016,6 +1182,8 @@ async fn accept_loop(
                             peer,
                             config,
                             selections,
+                            health,
+                            load_balance,
                             inner.stats.clone(),
                             trust,
                             resolver,

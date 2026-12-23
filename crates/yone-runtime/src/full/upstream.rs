@@ -37,6 +37,29 @@ pub(crate) struct NamedTunnel {
     pub(crate) prefetched: Vec<u8>,
 }
 
+/// Upstream handshake byte accounting. Client sessions feed the legacy/full
+/// statistics through `SessionGuard`; isolated health probes intentionally use
+/// `NoopMeter` so probe traffic never appears in client counters.
+pub(crate) trait UpstreamMeter {
+    fn handshake_up(&mut self, bytes: usize);
+    fn handshake_down(&mut self, bytes: usize);
+}
+
+impl UpstreamMeter for SessionGuard {
+    fn handshake_up(&mut self, bytes: usize) {
+        SessionGuard::handshake_up(self, bytes);
+    }
+    fn handshake_down(&mut self, bytes: usize) {
+        SessionGuard::handshake_down(self, bytes);
+    }
+}
+
+pub(crate) struct NoopMeter;
+impl UpstreamMeter for NoopMeter {
+    fn handshake_up(&mut self, _bytes: usize) {}
+    fn handshake_down(&mut self, _bytes: usize) {}
+}
+
 fn tls_fail(error: yone_transport::TransportError) -> UpstreamError {
     UpstreamError::Failed(error.code())
 }
@@ -147,10 +170,10 @@ fn target_authority(target: &TargetAddr) -> String {
     }
 }
 
-async fn write_handshake(
+async fn write_handshake<M: UpstreamMeter>(
     stream: &mut BoxStream,
     bytes: &[u8],
-    guard: &mut SessionGuard,
+    guard: &mut M,
 ) -> Result<(), UpstreamError> {
     let mut offset = 0;
     while offset < bytes.len() {
@@ -170,10 +193,10 @@ async fn write_handshake(
         .map_err(|_| UpstreamError::Failed("UPSTREAM_WRITE_FAILED"))
 }
 
-async fn read_handshake_exact(
+async fn read_handshake_exact<M: UpstreamMeter>(
     stream: &mut BoxStream,
     buffer: &mut [u8],
-    guard: &mut SessionGuard,
+    guard: &mut M,
 ) -> Result<(), UpstreamError> {
     let mut offset = 0;
     while offset < buffer.len() {
@@ -252,9 +275,9 @@ fn parse_connect_response(head: &[u8]) -> Result<(), UpstreamError> {
     }
 }
 
-async fn read_connect_response(
+async fn read_connect_response<M: UpstreamMeter>(
     stream: &mut BoxStream,
-    guard: &mut SessionGuard,
+    guard: &mut M,
 ) -> Result<(Vec<u8>, Vec<u8>), UpstreamError> {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -289,13 +312,13 @@ async fn read_connect_response(
     }
 }
 
-async fn open_http(
+async fn open_http<M: UpstreamMeter>(
     server: &str,
     port: u16,
     tls: Option<TlsClient>,
     auth: Option<String>,
     target: &TargetAddr,
-    guard: &mut SessionGuard,
+    guard: &mut M,
 ) -> Result<NamedTunnel, UpstreamError> {
     let mut stream = dial_tcp_tls(server, port, tls).await?;
     let authority = target_authority(target);
@@ -351,13 +374,13 @@ fn encode_socks_target(target: &TargetAddr) -> Result<Vec<u8>, UpstreamError> {
     Ok(out)
 }
 
-async fn open_socks5(
+async fn open_socks5<M: UpstreamMeter>(
     server: &str,
     port: u16,
     tls: Option<TlsClient>,
     creds: Option<(&str, &str)>,
     target: &TargetAddr,
-    guard: &mut SessionGuard,
+    guard: &mut M,
 ) -> Result<NamedTunnel, UpstreamError> {
     let encoded_target = encode_socks_target(target)?;
     let mut stream = dial_tcp_tls(server, port, tls).await?;
@@ -583,12 +606,12 @@ pub(crate) fn preflight_named(node: &ProxyNode, trust: &TrustAnchors) -> Result<
 
 /// Dial and handshake one configured node toward the original requested
 /// destination. All validation happens before opening any socket.
-pub(crate) async fn open_named(
+pub(crate) async fn open_named<M: UpstreamMeter>(
     node: &ProxyNode,
     target_host: &str,
     target_port: u16,
     trust: &TrustAnchors,
-    guard: &mut SessionGuard,
+    guard: &mut M,
 ) -> Result<NamedTunnel, UpstreamError> {
     preflight_named(node, trust)?;
     let target = TargetAddr::from_host(target_host, target_port)

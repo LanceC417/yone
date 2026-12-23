@@ -13,7 +13,11 @@ use serde::Serialize;
 use yone_core::{Config, ProtocolProfile};
 use yone_import::{import_subscription_with_options, ImportOptions, ImportedNode, ProxyProtocol};
 
-use super::{preflight_named, validate_runtime_config, validate_selection, FullEngine, Published};
+use super::health::HealthRuntime;
+use super::{
+    preflight_named, validate_runtime_config, validate_selection, FullEngine, LoadBalanceState,
+    Published,
+};
 use crate::RuntimeError;
 
 /// What to do when an imported node name already exists in the baseline.
@@ -460,11 +464,44 @@ impl FullEngine {
             rejected_items: report.rejected.len(),
             preserved_selections: selections.len(),
         };
+        // A publication is a new generation: validate all automatic groups
+        // before touching the active snapshot, then replace (never merge)
+        // health and load-balance state. Old probes are cancelled and cannot
+        // commit into the new generation.
+        let next_health = HealthRuntime::prepare(&candidate, &self.inner.trust, generation)
+            .map_err(|error| {
+                RuntimeError::new(
+                    "IMPORT_CANDIDATE_UNSUPPORTED",
+                    format!("candidate automatic group rejected: {}", error.code),
+                )
+            })?;
+        let next_load_balance = Arc::new(LoadBalanceState::default());
+        let health_tx = control
+            .running
+            .as_ref()
+            .and_then(|running| running.health_tx.clone())
+            .ok_or_else(|| {
+                RuntimeError::new(
+                    "IMPORT_NOT_RUNNING",
+                    "automatic group scheduler is no longer active",
+                )
+            })?;
+        health_tx.send(next_health.clone()).map_err(|_| {
+            RuntimeError::new(
+                "IMPORT_NOT_RUNNING",
+                "automatic group scheduler is no longer active",
+            )
+        })?;
+        if let Some(old_health) = control.published.health.take() {
+            old_health.cancel();
+        }
         control.published = Published {
             config: Arc::new(candidate),
             selections,
             generation,
             resolver,
+            health: Some(next_health),
+            load_balance: Some(next_load_balance),
         };
         Ok(receipt)
     }

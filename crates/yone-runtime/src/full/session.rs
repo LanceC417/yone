@@ -5,8 +5,10 @@
 //! Unsupported plan kinds or protocols terminate before any upstream dial and
 //! never degrade to DIRECT. Secrets never appear in replies, errors or stats.
 use super::context::{ensure_context_resolved, first_context_gap};
+use super::health::HealthRuntime;
 use super::stats::{FullStats, SessionEnd, SessionGuard};
 use super::upstream::{open_named, UpstreamError};
+use super::LoadBalanceState;
 use crate::{
     parse_authority, parse_http_request, read_http_head, socks_reply, target_from_http,
     DIAL_TIMEOUT, HANDSHAKE_TIMEOUT,
@@ -37,6 +39,12 @@ enum ResolvedRoute {
         drop: bool,
     },
     Named(Box<ProxyNode>),
+}
+
+#[derive(Clone, Copy)]
+struct RuntimePlan<'a> {
+    health: Option<&'a HealthRuntime>,
+    load_balance: Option<&'a LoadBalanceState>,
 }
 
 #[derive(Clone, Copy)]
@@ -73,6 +81,7 @@ struct RouteQuery<'a> {
 struct SessionRoute<'a> {
     config: &'a Config,
     selections: &'a BTreeMap<String, String>,
+    runtime: RuntimePlan<'a>,
     trust: &'a TrustAnchors,
     resolver: Option<&'a DnsResolver>,
 }
@@ -88,6 +97,7 @@ struct SessionRoute<'a> {
 async fn resolve_route(
     query: RouteQuery<'_>,
     resolver: Option<&DnsResolver>,
+    runtime: RuntimePlan<'_>,
     guard: &mut SessionGuard,
 ) -> Result<ResolvedRoute, RouteFailure> {
     let RouteQuery {
@@ -164,7 +174,7 @@ async fn resolve_route(
     if decision.action == ProfileAction::NamedProxy {
         if let Some(group) = config.proxy_group(&decision.target) {
             guard.set_group(group.name());
-            if group.kind() != GroupKind::Select {
+            if !group.kind().is_automatic() && group.kind() != GroupKind::Select {
                 return Err(RouteFailure::Unsupported);
             }
         } else if let Some(node) = config.proxy_node(&decision.target) {
@@ -174,8 +184,21 @@ async fn resolve_route(
             guard.set_node(node.name(), node.kind());
         }
     }
+    // Only actual health observations recorded for this pinned generation
+    // are visible to the core planner. Missing or cancelled health yields an
+    // empty map, which core maps to NO_AVAILABLE_PROXY without dialing.
+    let node_health = match (
+        decision.action == ProfileAction::NamedProxy,
+        config.proxy_group(&decision.target),
+    ) {
+        (true, Some(group)) if group.kind().is_automatic() => runtime
+            .health
+            .map(|health| health.group_input(group.name()).node_health)
+            .unwrap_or_default(),
+        _ => BTreeMap::new(),
+    };
     let input = GroupInput {
-        node_health: BTreeMap::new(),
+        node_health,
         selections: selections.clone(),
     };
     let plan = config
@@ -201,9 +224,11 @@ async fn resolve_route(
         }
         ProfileRoutePlan::Group(group_plan) => {
             guard.set_group(&group_plan.group);
-            // Automatic health probes and multi-hop relay chains are not
-            // implemented by this runtime. Their core plans are intentionally
-            // rejected instead of silently selecting a member.
+            if group_plan.kind.is_automatic() {
+                return select_automatic(&group_plan, config, runtime, guard);
+            }
+            // Multi-hop relay chains and nested automatic plans are not
+            // implemented by this runtime. They are rejected before dialing.
             if group_plan.kind != GroupKind::Select || group_plan.nodes.len() != 1 {
                 return Err(RouteFailure::Unsupported);
             }
@@ -238,6 +263,59 @@ async fn resolve_route(
     }
 }
 
+/// Choose one member of a flat automatic group from the core plan. Url-test
+/// and fallback already selected the winning node in core; load-balance gets
+/// its round-robin offset over core's already-filtered alive node list. No
+/// retry of another member occurs after a dial or relay failure.
+fn select_automatic(
+    group_plan: &yone_core::GroupPlan,
+    config: &Config,
+    runtime: RuntimePlan<'_>,
+    guard: &mut SessionGuard,
+) -> Result<ResolvedRoute, RouteFailure> {
+    if group_plan.nodes.is_empty() {
+        return Err(RouteFailure::Failed);
+    }
+    let group = config
+        .proxy_group(&group_plan.group)
+        .ok_or(RouteFailure::Failed)?;
+    if group.kind() != group_plan.kind {
+        return Err(RouteFailure::Unsupported);
+    }
+    // Runtime preparation only admits flat executable members. Re-check the
+    // complete candidate list here so a malformed/unsupported plan can never
+    // become an implicit DIRECT or bypass protocol validation.
+    for planned in &group_plan.nodes {
+        let Some(node) = config.proxy_node(planned.name()) else {
+            return Err(RouteFailure::Unsupported);
+        };
+        if !node.is_executable() {
+            return Err(RouteFailure::Unsupported);
+        }
+    }
+    let planned = match group_plan.kind {
+        GroupKind::LoadBalance => {
+            let Some(state) = runtime.load_balance else {
+                return Err(RouteFailure::Failed);
+            };
+            let index = state.next_index(&group_plan.group, group_plan.nodes.len());
+            group_plan.nodes.get(index).ok_or(RouteFailure::Failed)?
+        }
+        GroupKind::UrlTest | GroupKind::Fallback => {
+            group_plan.selected().ok_or(RouteFailure::Failed)?
+        }
+        _ => return Err(RouteFailure::Unsupported),
+    };
+    let Some(node) = config.proxy_node(planned.name()) else {
+        return Err(RouteFailure::Unsupported);
+    };
+    guard.set_node(node.name(), node.kind());
+    if !node.is_executable() {
+        return Err(RouteFailure::Unsupported);
+    }
+    Ok(ResolvedRoute::Named(Box::new(node.clone())))
+}
+
 async fn resolve_http_route(
     config: &Config,
     selections: &BTreeMap<String, String>,
@@ -245,6 +323,7 @@ async fn resolve_http_route(
     host: &str,
     port: u16,
     resolver: Option<&DnsResolver>,
+    runtime: RuntimePlan<'_>,
     guard: &mut SessionGuard,
 ) -> Result<ResolvedRoute, RouteFailure> {
     resolve_route(
@@ -257,6 +336,7 @@ async fn resolve_http_route(
             port,
         },
         resolver,
+        runtime,
         guard,
     )
     .await
@@ -445,10 +525,16 @@ pub(crate) async fn handle_session(
     peer: SocketAddr,
     config: Arc<Config>,
     selections: BTreeMap<String, String>,
+    health: Option<Arc<HealthRuntime>>,
+    load_balance: Option<Arc<LoadBalanceState>>,
     stats: Arc<FullStats>,
     trust: TrustAnchors,
     resolver: Option<Arc<DnsResolver>>,
 ) {
+    let runtime = RuntimePlan {
+        health: health.as_deref(),
+        load_balance: load_balance.as_deref(),
+    };
     let mut guard = SessionGuard::new(stats);
     let mut first = [0u8; 1];
     if timed_read_exact(&mut client, &mut first).await.is_err() {
@@ -460,6 +546,7 @@ pub(crate) async fn handle_session(
     let route = SessionRoute {
         config: &config,
         selections: &selections,
+        runtime,
         trust: &trust,
         resolver,
     };
@@ -480,6 +567,7 @@ async fn handle_socks5(
     let SessionRoute {
         config,
         selections,
+        runtime,
         trust,
         resolver,
     } = route;
@@ -585,6 +673,7 @@ async fn handle_socks5(
             port,
         },
         resolver,
+        runtime,
         guard,
     )
     .await
@@ -652,6 +741,7 @@ async fn handle_http(
     let SessionRoute {
         config,
         selections,
+        runtime,
         trust,
         resolver,
     } = route;
@@ -698,8 +788,17 @@ async fn handle_http(
             .await;
             return SessionEnd::Failed;
         };
-        let route = match resolve_http_route(config, selections, peer, &host, port, resolver, guard)
-            .await
+        let route = match resolve_http_route(
+            config,
+            selections,
+            peer,
+            &host,
+            port,
+            resolver,
+            runtime,
+            guard,
+        )
+        .await
         {
             Ok(route) => route,
             Err(RouteFailure::Unsupported) => {
@@ -856,8 +955,17 @@ async fn handle_http(
                 return SessionEnd::Failed;
             }
         }
-        let route = match resolve_http_route(config, selections, peer, &host, port, resolver, guard)
-            .await
+        let route = match resolve_http_route(
+            config,
+            selections,
+            peer,
+            &host,
+            port,
+            resolver,
+            runtime,
+            guard,
+        )
+        .await
         {
             Ok(route) => route,
             Err(RouteFailure::Unsupported) => {
