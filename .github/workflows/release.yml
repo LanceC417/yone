@@ -1,0 +1,71 @@
+name: Release draft artifacts (non-publishing)
+
+# Manual draft only: this workflow never creates a tag, a GitHub Release,
+# a registry package, or an announcement, and never changes visibility.
+# Publishing from this private repository requires a separate explicit owner
+# decision after approval, review, and the manual signed-tag procedure in
+# .github/RELEASING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Proposed release tag vMAJOR.MINOR.PATCH; must match workspace version and changelog"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-draft-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft-artifacts:
+    name: Assemble non-publishing draft artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository without stored credentials
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Verify proposed tag and release metadata
+        env:
+          PROPOSED_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check_release.py --tag "$PROPOSED_TAG"
+
+      - name: Build source snapshot, checksum, and provenance record
+        env:
+          PROPOSED_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${PROPOSED_TAG#v}"
+          name="yone-${version}"
+          commit="$(git rev-parse HEAD)"
+          mkdir -p dist
+          git archive --format=tar --prefix="${name}/" HEAD | gzip -n > "dist/${name}.tar.gz"
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+          {
+            printf 'artifact=yone-%s.tar.gz\n' "$version"
+            printf 'proposed_tag=%s\n' "$PROPOSED_TAG"
+            printf 'workspace_version=%s\n' "$version"
+            printf 'commit=%s\n' "$commit"
+            printf 'kind=source candidate artifact; not a published release\n'
+            printf 'publication=no automatic tag or release; requires explicit manual owner decision\n'
+          } > dist/release-record.txt
+          (cd dist && sha256sum -c "${name}.tar.gz.sha256")
+          cat dist/release-record.txt
+
+      - name: Upload draft artifacts for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: yone-release-draft
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

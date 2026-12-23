@@ -32,9 +32,9 @@ This repository contains the independently developed Rust kernel and its public 
 ## Privacy, security, and licensing
 
 - Never submit passwords, tokens, private keys, signing material, real subscriptions or node credentials, customer data, or unredacted logs. If a secret is exposed, treat it as compromised and rotate it through its issuer; deleting a public message is insufficient.
-- Report a suspected vulnerability privately to the security contact published in the repository once one exists. Until a private reporting channel is announced, do not publish exploit details in a public issue; request a private channel with only a non-sensitive description. Never place security reports in this guide or a public ADR.
+- Report a suspected vulnerability privately as described in [SECURITY.md](SECURITY.md). Do not publish exploit details in a public issue or put secrets in a report; if no private channel is available, request one with only a non-sensitive description. No security contact email has been published yet.
 - Submit only original work or material with compatible terms and clear attribution. Compatibility research uses public specifications, behavior, tests, and design notes; do not copy GPL or other restricted source into this repository or its build without an accepted licensing decision.
-- The root manifest currently declares `MIT OR Apache-2.0` as a provisional intent, not a completed license grant. Maintainers and the project owner must confirm license texts, contribution terms, and trademark review before importing external code or making a public release. Contribution does not imply acceptance or a promise of compensation.
+- Yone is dual-licensed under your choice of `MIT OR Apache-2.0`; the complete texts are in [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion is provided under both licenses, without additional terms or conditions. Only submit work you are entitled to license this way, and record any third-party notices. Contribution does not imply acceptance or a promise of compensation, and it is not a security audit or certification. Trademark clearance before any public release remains a separate project-owner decision.
 
 ## Review and roles
 
