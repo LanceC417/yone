@@ -13,8 +13,10 @@ yone_string_free(reply);
 | 方法 | params | data |
 | --- | --- | --- |
 | `core.info` | 无或省略 | `name`、`version`、`abi_version`、`built_in_outbounds`、`capabilities` |
+| `core.capabilities` | 无或省略 | 加性候选能力发现；绝不改变冻结的 `core.info` |
 | `runtime.create` | `{config: string}` | `{runtime: id, summary}`；解析失败不创建句柄 |
 | `runtime.explain` | `{runtime, host, port}` | 纯决策：`action`、`target`、`rule`、`rule_index`、`host`、`port` |
+| `runtime.reload` | `{runtime, config}` | 加性、仅运行中的原子替换，返回 `previous_generation` 与 `generation`；与句柄生命周期串行化，拒绝时脱敏 |
 | `runtime.start` | `{runtime}` | `state`、`mixed_address`、`stats`；重复启动幂等 |
 | `runtime.stop` | `{runtime}` | 取消并等待后返回最终状态；重复停止幂等 |
 | `runtime.status` | `{runtime}` | `state`、`mixed_address`、`stats` |

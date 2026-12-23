@@ -13,8 +13,10 @@ yone_string_free(reply);
 | Method | params | data |
 | --- | --- | --- |
 | `core.info` | None or omitted | `name`, `version`, `abi_version`, `built_in_outbounds`, `capabilities` |
+| `core.capabilities` | None or omitted | Additive candidate discovery; never changes frozen `core.info` |
 | `runtime.create` | `{config: string}` | `{runtime: id, summary}`; parse failure does not create a handle |
 | `runtime.explain` | `{runtime, host, port}` | Pure decision: `action`, `target`, `rule`, `rule_index`, `host`, `port` |
+| `runtime.reload` | `{runtime, config}` | Additive running-only atomic replacement returning `previous_generation` and `generation`; serialized with handle lifecycle and sanitized on rejection |
 | `runtime.start` | `{runtime}` | `state`, `mixed_address`, `stats`; repeated start is idempotent |
 | `runtime.stop` | `{runtime}` | Cancels and waits, then returns the final state; repeated stop is idempotent |
 | `runtime.status` | `{runtime}` | `state`, `mixed_address`, `stats` |
