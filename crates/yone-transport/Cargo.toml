@@ -1,0 +1,25 @@
+[package]
+name = "yone-transport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Reusable async outbound transports for Yone: strict TLS, WebSocket/WSS, Shadowsocks AEAD, Trojan and VLESS."
+
+[dependencies]
+base64 = "0.22.1"
+hkdf = "0.12.4"
+md5 = "0.7.0"
+ring = "0.17.14"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8.5"
+sha1 = "0.10.7"
+sha2 = "0.10.9"
+subtle = "2.6.1"
+tokio.workspace = true
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "1.0.12"
+zeroize = "1.9.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
