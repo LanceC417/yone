@@ -759,13 +759,15 @@ fn parse_other_protocol(c: &ProxyCtx<'_>, kind: &str) -> Result<ProtocolProfile,
                 Some(Value::String(s)) if valid_wireguard_key(s) && valid_credential(s) => {
                     Some(SecretString(s.clone()))
                 }
-                Some(_) => return Err(err(
-                    "INVALID_PROXY_CREDENTIAL",
-                    format!(
+                Some(_) => {
+                    return Err(err(
+                        "INVALID_PROXY_CREDENTIAL",
+                        format!(
                         "proxies[{}] preshared-key must be 44-character base64 encoding 32 bytes",
                         c.index
                     ),
-                )),
+                    ))
+                }
             };
             let local_ip = optional_ip(c, "ip", false)?;
             let local_ipv6 = optional_ip(c, "ipv6", true)?;

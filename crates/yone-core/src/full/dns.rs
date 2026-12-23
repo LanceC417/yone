@@ -404,12 +404,14 @@ fn parse_fallback_filter(m: &Mapping) -> Result<FallbackFilter, ConfigError> {
             }
             out
         }
-        Some(_) => return Err(err(
-            "INVALID_DNS_CONFIG",
-            format!(
+        Some(_) => {
+            return Err(err(
+                "INVALID_DNS_CONFIG",
+                format!(
                 "dns.fallback-filter.ipcidr must be a sequence of at most {MAX_DNS_ENTRIES} CIDRs"
             ),
-        )),
+            ))
+        }
     };
     let domain = match get(fm, "domain") {
         None | Some(Value::Null) => Vec::new(),
@@ -644,7 +646,8 @@ fn validate_https_like(rest: &str) -> Option<(String, String, String)> {
         Some(pos) => (&rest[..pos], &rest[pos..]),
         None => (rest, ""),
     };
-    let (host, port) = split_host_port(authority)?;
+    // DoH defaults to 443 rather than the cleartext DNS port.
+    let (host, port) = split_host_port_with_default(authority, "443")?;
     let port = parse_port(port)?;
     let authority = canonical_authority(host, port)?;
     if !tail.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
@@ -654,6 +657,13 @@ fn validate_https_like(rest: &str) -> Option<(String, String, String)> {
 }
 
 fn split_host_port(raw: &str) -> Option<(&str, &str)> {
+    split_host_port_with_default(raw, "53")
+}
+
+fn split_host_port_with_default<'a>(
+    raw: &'a str,
+    default_port: &'a str,
+) -> Option<(&'a str, &'a str)> {
     if raw.starts_with('[') {
         let end = raw.find(']')?;
         let host = &raw[1..end];
@@ -662,7 +672,7 @@ fn split_host_port(raw: &str) -> Option<(&str, &str)> {
         }
         let rest = &raw[end + 1..];
         if rest.is_empty() {
-            return Some((host, "53"));
+            return Some((host, default_port));
         }
         let port = rest.strip_prefix(':')?;
         if port.is_empty() || port.contains(']') {
@@ -673,7 +683,7 @@ fn split_host_port(raw: &str) -> Option<(&str, &str)> {
     match raw.split_once(':') {
         Some((host, port)) if !host.contains(':') && !port.contains(':') => Some((host, port)),
         Some(_) => None,
-        None => Some((raw, "53")),
+        None => Some((raw, default_port)),
     }
 }
 
