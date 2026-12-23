@@ -47,9 +47,25 @@ fn repeated_large_scalars_are_rejected_by_the_byte_budget() {
 
 #[test]
 fn deeply_nested_yaml_is_rejected_without_overflowing_the_stack() {
-    let source = format!("mode: {}rule{}", "[".repeat(80), "]".repeat(80));
+    let source = format!("mode: {}rule{}", "[".repeat(101), "]".repeat(101));
     let error = parse_config(&source).expect_err("nesting exceeds the hard depth budget");
     assert_eq!(error.code, "CONFIG_YAML_INVALID");
+}
+
+#[test]
+fn empty_and_duplicate_documents_keep_stable_diagnostics() {
+    let empty = parse_config("# only a comment\n").expect_err("empty document is not a mapping");
+    assert_eq!(empty.code, "CONFIG_YAML_INVALID");
+    assert!(empty
+        .message
+        .contains("top-level YAML value must be a mapping"));
+    let duplicate =
+        parse_config("mode: direct\nmode: rule\n").expect_err("duplicate key is ambiguous");
+    assert_eq!(duplicate.code, "CONFIG_YAML_INVALID");
+    assert!(
+        !duplicate.message.contains("rule"),
+        "diagnostic must not reflect values"
+    );
 }
 
 #[test]

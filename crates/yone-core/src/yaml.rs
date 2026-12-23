@@ -16,7 +16,8 @@ pub(crate) const MAX_YAML_NODES: usize = 65_536;
 /// Maximum total UTF-8 bytes copied into string scalar values.
 pub(crate) const MAX_YAML_SCALAR_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum container nesting (sequence or mapping) accepted by the loader.
-pub(crate) const MAX_YAML_DEPTH: usize = 64;
+/// This preserves the legacy parser's accepted depth-100 configuration boundary.
+pub(crate) const MAX_YAML_DEPTH: usize = 100;
 
 #[derive(Default)]
 struct Budget {
@@ -81,6 +82,20 @@ impl<'de, 'a> Visitor<'de> for BoundedValue<'a> {
         Ok(Value::Null)
     }
 
+    // An empty/comment-only stream is the `Void` event. The unbounded
+    // `serde_yaml::Value` visitor accepted it as null; parse_config then
+    // reports the stable top-level mapping diagnostic.
+    fn visit_none<E: DeError>(self) -> Result<Value, E> {
+        self.visit_unit()
+    }
+
+    fn visit_some<D>(self, deserializer: D) -> Result<Value, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        deserializer.deserialize_any(self)
+    }
+
     fn visit_bool<E: DeError>(self, value: bool) -> Result<Value, E> {
         self.budget.charge_node()?;
         Ok(Value::Bool(value))
@@ -118,7 +133,7 @@ impl<'de, 'a> Visitor<'de> for BoundedValue<'a> {
         A: SeqAccess<'de>,
     {
         self.budget.charge_node()?;
-        if self.depth >= MAX_YAML_DEPTH {
+        if self.depth > MAX_YAML_DEPTH {
             return Err(depth_error());
         }
         let budget = self.budget;
@@ -138,7 +153,7 @@ impl<'de, 'a> Visitor<'de> for BoundedValue<'a> {
         A: MapAccess<'de>,
     {
         self.budget.charge_node()?;
-        if self.depth >= MAX_YAML_DEPTH {
+        if self.depth > MAX_YAML_DEPTH {
             return Err(depth_error());
         }
         let budget = self.budget;
@@ -148,6 +163,9 @@ impl<'de, 'a> Visitor<'de> for BoundedValue<'a> {
             budget: &mut *budget,
             depth,
         })? {
+            if values.contains_key(&key) {
+                return Err(<A::Error as DeError>::custom("duplicate YAML mapping key"));
+            }
             let value = mapping.next_value_seed(BoundedValue {
                 budget: &mut *budget,
                 depth,
