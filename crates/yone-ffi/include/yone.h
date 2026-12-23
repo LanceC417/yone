@@ -18,16 +18,46 @@ extern "C" {
  * core.info is the frozen ABI v1 baseline projection. Candidate builds also
  * expose the additive read-only core.capabilities method (same strict params
  * shape as core.info: omitted or null only; any explicit params including {}
- * is INVALID_PARAMS). It alone advertises opt-in named outbound execution;
+ * is INVALID_PARAMS). It alone advertises opt-in named outbound execution.
+ * Existing named-tcp-v1 fields are preserved; the additive full_v2 object
+ * describes the opt-in `yone-profile: full-v2` scope only: single-hop named
+ * HTTP, SOCKS5, Shadowsocks, Trojan and VLESS outbounds, manual selection
+ * in `select` proxy groups, and atomic config reload. DNS, TUN, UDP,
+ * automatic group selection and unlisted protocols are not advertised as
+ * enabled (dns_enabled, automatic_group_selection, udp and tun are false).
  * core.info stays byte-for-byte unchanged. This does not change ABI v1, the
  * three exported symbols, the envelope, or the default legacy behavior.
+ * runtime.create takes exact {"config":string}; its parsed config selects
+ * either the default legacy profile or explicit yone-profile: full-v2, and
+ * all start/stop/status/explain/reload/destroy calls go through that selected
+ * runtime facade. Legacy status output is unchanged; full-v2 status adds
+ * generation and extends stats with reject_drop plus by_node, by_protocol
+ * and by_group maps (zero optional extended counters stay omitted).
  * Additive runtime.reload takes {"runtime":id,"config":"yaml"} (exact fields)
  * and requires an active runtime. It validates and atomically publishes only
  * hot-swappable routing data, returning previous_generation/generation;
  * invalid, stopped, stopping, immutable-field, or exhausted-generation reloads
  * leave the previous snapshot active. Failures are sanitized stable codes and
  * never echo configuration values. Reload shares the per-handle lifecycle
- * gate with start, stop, and destroy.
+ * gate with start, stop, destroy, and the manual group methods below.
+ * Additive manual group methods are full-v2 only. On legacy profile handles
+ * both reject with ApiError code UNSUPPORTED_PROFILE_FEATURE (runtime.groups
+ * message "runtime.groups requires yone-profile: full-v2"; select_group
+ * message "manual group selection requires yone-profile: full-v2").
+ * runtime.groups takes exact {"runtime":integer} and on full-v2 returns
+ * {"selections":{group:member,...},"generation":integer}.
+ * runtime.select_group takes exact {"runtime":integer,"group":string,
+ * "member":string} and on full-v2 returns {group,previous(null|string),
+ * selected,generation} without advancing generation. Both require an
+ * available runtime and share the per-handle lifecycle gate with start, stop,
+ * reload and destroy, so calls queued behind destroy reject as
+ * RUNTIME_NOT_FOUND. select_group requires an existing select group and a
+ * declared, direct, executable member node; nested groups and unlisted
+ * protocols are rejected, and transport/credentials are preflighted. Stable
+ * sanitized codes include GROUP_NOT_FOUND, GROUP_KIND_UNSUPPORTED,
+ * UNKNOWN_GROUP_MEMBER, GROUP_NESTING_UNSUPPORTED, UNSUPPORTED_OUTBOUND_TYPE,
+ * PROTOCOL_TRANSPORT_UNSUPPORTED and UPSTREAM_INVALID_CREDENTIAL. Errors
+ * never echo member credentials or configuration values.
  * Additive offline diagnostics do not touch the runtime registry:
  * core.preview_config accepts exact {"config":string,"baseline":string?}
  * within 1 MiB per field and returns the draft offline report;

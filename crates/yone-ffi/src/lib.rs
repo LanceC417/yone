@@ -16,7 +16,7 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use yone_core::{ConfigError, RouteError};
-use yone_runtime::{Engine, RuntimeError, Status};
+use yone_runtime::{RuntimeEngine, RuntimeError, RuntimeStatus};
 
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 
@@ -223,6 +223,13 @@ struct ExplainParams {
     host: String,
     port: u16,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelectGroupParams {
+    runtime: u64,
+    group: String,
+    member: String,
+}
 
 #[derive(Debug)]
 struct ApiError {
@@ -276,7 +283,7 @@ impl From<RouteError> for ApiError {
 
 struct RuntimeHandle {
     id: u64,
-    engine: Arc<Engine>,
+    engine: Arc<RuntimeEngine>,
     // Serializes start, stop, and destroy for this handle. A destroy retires
     // the handle under the registry lock; checks after taking this gate keep
     // a previously looked-up handle from starting after it was retired.
@@ -285,7 +292,7 @@ struct RuntimeHandle {
 }
 
 impl RuntimeHandle {
-    fn new(id: u64, engine: Arc<Engine>) -> Arc<Self> {
+    fn new(id: u64, engine: Arc<RuntimeEngine>) -> Arc<Self> {
         Arc::new(Self {
             id,
             engine,
@@ -317,19 +324,19 @@ impl RuntimeHandle {
         self.available.store(true, Ordering::Release);
     }
 
-    async fn start(&self) -> Result<Status, ApiError> {
+    async fn start(&self) -> Result<RuntimeStatus, ApiError> {
         let _lifecycle = self.lifecycle.lock().await;
         self.ensure_available()?;
         self.engine.start().await.map_err(ApiError::from)
     }
 
-    async fn stop(&self) -> Result<Status, ApiError> {
+    async fn stop(&self) -> Result<RuntimeStatus, ApiError> {
         let _lifecycle = self.lifecycle.lock().await;
         self.ensure_available()?;
         Ok(self.engine.stop().await)
     }
 
-    async fn stop_for_destroy(&self) -> Status {
+    async fn stop_for_destroy(&self) -> RuntimeStatus {
         let _lifecycle = self.lifecycle.lock().await;
         self.engine.stop().await
     }
@@ -338,6 +345,36 @@ impl RuntimeHandle {
         let _lifecycle = self.lifecycle.lock().await;
         self.ensure_available()?;
         self.engine.reload_config(source).map_err(ApiError::from)
+    }
+
+    // Manual group reads and selections share the lifecycle gate with
+    // start/stop/reload/destroy. A destroy that wins retires the handle while
+    // holding the registry lock, so a queued call rejects after taking the gate.
+    async fn groups(&self) -> Result<Value, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        let Some(selections) = self.engine.group_selections() else {
+            return Err(ApiError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.groups requires yone-profile: full-v2",
+            ));
+        };
+        Ok(json!({
+            "selections": selections,
+            "generation": self.engine.config_generation(),
+        }))
+    }
+
+    async fn select_group(
+        &self,
+        group: &str,
+        member: &str,
+    ) -> Result<yone_runtime::GroupSelectionReceipt, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        self.engine
+            .set_group_selection(group, member)
+            .map_err(ApiError::from)
     }
 }
 
@@ -430,11 +467,13 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                 }
             }))
         }
-        // Additive S5 candidate method. `core.info` above is the frozen ABI v1
-        // baseline projection and must stay byte-for-byte unchanged; this method
-        // is the only place a candidate build may advertise opt-in named TCP
-        // outbound execution. It is read-only and takes the same strict params
-        // shape as `core.info`: omitted or null only.
+        // Additive capability discovery. `core.info` above is the frozen ABI v1
+        // baseline projection and must stay byte-for-byte unchanged. The
+        // existing named-tcp-v1 fields are preserved verbatim; `full_v2` is an
+        // additive scope describing only capabilities wired by the full-v2
+        // runtime. Unsupported features stay explicitly false. This method is
+        // read-only and takes the same strict params shape as `core.info`:
+        // omitted or null only.
         "core.capabilities" => {
             if !matches!(envelope.params, Params::Missing | Params::Null) {
                 return Err(ApiError::new(
@@ -465,7 +504,28 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                     "default_enabled": false
                 },
                 "candidate": true,
-                "accepted": false
+                "accepted": false,
+                "full_v2": {
+                    "opt_in": true,
+                    "profile_key": "yone-profile",
+                    "profile": "full-v2",
+                    "named_outbound_execution": true,
+                    "outbound_protocols": [
+                        "http",
+                        "socks5",
+                        "shadowsocks",
+                        "trojan",
+                        "vless"
+                    ],
+                    "manual_group_selection": true,
+                    "group_selection_methods": ["runtime.groups", "runtime.select_group"],
+                    "atomic_reload": true,
+                    "inbounds": ["mixed"],
+                    "dns_enabled": false,
+                    "automatic_group_selection": false,
+                    "udp": false,
+                    "tun": false
+                }
             }))
         }
         // Additive offline diagnostics: bounded inputs only, no network,
@@ -521,8 +581,8 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                 ));
             }
             let config = yone_core::parse_config(&request.config).map_err(ApiError::from)?;
-            let engine = Engine::new(config);
-            let summary = engine.summary();
+            let summary = config.summary();
+            let engine = RuntimeEngine::from_config(config);
             let mut registry = registry();
             let id = registry.next_id;
             registry.next_id = registry
@@ -573,6 +633,20 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
             let rt = tokio_runtime()?;
             let status = rt.block_on(handle.stop())?;
             Ok(json!(status))
+        }
+        "runtime.groups" => {
+            let request: RuntimeParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            let groups = rt.block_on(handle.groups())?;
+            Ok(groups)
+        }
+        "runtime.select_group" => {
+            let request: SelectGroupParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            let receipt = rt.block_on(handle.select_group(&request.group, &request.member))?;
+            Ok(json!(receipt))
         }
         "runtime.status" => {
             let request: RuntimeParams = params(envelope.params)?;
@@ -815,6 +889,7 @@ mod tests {
                 "accepted",
                 "activation",
                 "candidate",
+                "full_v2",
                 "name",
                 "named_outbound_execution",
                 "outbound_protocols",
@@ -847,6 +922,24 @@ mod tests {
         );
         assert_eq!(data["candidate"], true);
         assert_eq!(data["accepted"], false);
+        assert_eq!(
+            data["full_v2"],
+            json!({
+                "opt_in": true,
+                "profile_key": "yone-profile",
+                "profile": "full-v2",
+                "named_outbound_execution": true,
+                "outbound_protocols": ["http", "socks5", "shadowsocks", "trojan", "vless"],
+                "manual_group_selection": true,
+                "group_selection_methods": ["runtime.groups", "runtime.select_group"],
+                "atomic_reload": true,
+                "inbounds": ["mixed"],
+                "dns_enabled": false,
+                "automatic_group_selection": false,
+                "udp": false,
+                "tun": false
+            })
+        );
         // The additive response must not contain any credential-looking fields;
         // the profile is strictly opt-in and the legacy projection stays frozen.
         let full = json!({"ok": true, "data": data}).to_string();
@@ -1086,7 +1179,7 @@ mod tests {
 
         let config = yone_core::parse_config("mixed-port: 0\nrules:\n  - MATCH,DIRECT\n")
             .expect("test config");
-        let handle = RuntimeHandle::new(u64::MAX, Arc::new(Engine::new(config)));
+        let handle = RuntimeHandle::new(u64::MAX, Arc::new(RuntimeEngine::from_config(config)));
         let rt = tokio_runtime().expect("host runtime");
         rt.block_on(async {
             let gate = handle.lifecycle.lock().await;
@@ -1097,23 +1190,102 @@ mod tests {
             })
             .await;
             assert!(pending, "start must wait behind the held lifecycle gate");
-            assert_eq!(handle.engine.status().state, "stopped");
+            assert_eq!(
+                serde_json::to_value(handle.engine.status()).unwrap()["state"],
+                "stopped"
+            );
             drop(gate);
             let error = queued
                 .await
                 .expect_err("a queued start must recheck retirement after acquiring the gate");
             assert_eq!(error.code, "RUNTIME_NOT_FOUND");
             assert_eq!(
-                handle.engine.status().state,
+                serde_json::to_value(handle.engine.status()).unwrap()["state"],
                 "stopped",
                 "the rejected start must not start the engine"
             );
             handle.restore();
             let started = handle.start().await.expect("restored handle starts");
-            assert_eq!(started.state, "running");
+            assert_eq!(serde_json::to_value(&started).unwrap()["state"], "running");
             let stopped = handle.stop_for_destroy().await;
-            assert_eq!(stopped.state, "stopped");
-            assert!(stopped.mixed_address.is_none());
+            let stopped = serde_json::to_value(&stopped).unwrap();
+            assert_eq!(stopped["state"], "stopped");
+            assert!(stopped["mixed_address"].is_null());
+        });
+    }
+
+    #[test]
+    fn retired_handle_rejects_queued_group_calls_and_restore_makes_them_usable() {
+        use std::future::Future;
+        use std::task::Poll;
+
+        let full_config = yone_core::parse_config(
+            "yone-profile: full-v2\nmode: rule\nmixed-port: 0\nbind-address: 127.0.0.1\nproxies:\n  - {name: node-a, type: http, server: 127.0.0.1, port: 8080}\nproxy-groups:\n  - {name: Manual, type: select, proxies: [node-a]}\nrules:\n  - MATCH,DIRECT\n",
+        )
+        .expect("full-v2 config");
+        let full = RuntimeHandle::new(1, Arc::new(RuntimeEngine::from_config(full_config)));
+        let legacy_config = yone_core::parse_config("mixed-port: 0\nrules:\n  - MATCH,DIRECT\n")
+            .expect("legacy config");
+        let legacy = RuntimeHandle::new(2, Arc::new(RuntimeEngine::from_config(legacy_config)));
+        let rt = tokio_runtime().expect("host runtime");
+        rt.block_on(async {
+            for handle in [&full, &legacy] {
+                let gate = handle.lifecycle.lock().await;
+                handle.retire();
+                let mut queued_groups = Box::pin(handle.groups());
+                let mut queued_select = Box::pin(handle.select_group("Manual", "node-a"));
+                let pending = std::future::poll_fn(|cx| {
+                    Poll::Ready(
+                        matches!(queued_groups.as_mut().poll(cx), Poll::Pending)
+                            && matches!(queued_select.as_mut().poll(cx), Poll::Pending),
+                    )
+                })
+                .await;
+                assert!(
+                    pending,
+                    "group calls must wait behind the held lifecycle gate"
+                );
+                drop(gate);
+                let groups_error = queued_groups.await.expect_err("queued groups must reject");
+                assert_eq!(groups_error.code, "RUNTIME_NOT_FOUND");
+                let select_error = queued_select.await.expect_err("queued select must reject");
+                assert_eq!(select_error.code, "RUNTIME_NOT_FOUND");
+                assert_eq!(
+                    serde_json::to_value(handle.engine.status()).unwrap()["state"],
+                    "stopped",
+                    "a rejected selection must not start or mutate the engine"
+                );
+                handle.restore();
+            }
+
+            let selection = full
+                .select_group("Manual", "node-a")
+                .await
+                .expect("restored full handle selects a declared member");
+            assert_eq!(selection.group, "Manual");
+            assert_eq!(selection.previous, None);
+            assert_eq!(selection.selected, "node-a");
+            assert_eq!(selection.generation, 1);
+            assert_eq!(
+                full.groups().await.expect("restored full handle groups"),
+                json!({"selections": {"Manual": "node-a"}, "generation": 1})
+            );
+
+            let groups_error = legacy.groups().await.expect_err("legacy groups rejected");
+            assert_eq!(groups_error.code, "UNSUPPORTED_PROFILE_FEATURE");
+            assert_eq!(
+                groups_error.message,
+                "runtime.groups requires yone-profile: full-v2"
+            );
+            let select_error = legacy
+                .select_group("Manual", "node-a")
+                .await
+                .expect_err("legacy selection rejected");
+            assert_eq!(select_error.code, "UNSUPPORTED_PROFILE_FEATURE");
+            assert_eq!(
+                select_error.message,
+                "manual group selection requires yone-profile: full-v2"
+            );
         });
     }
 }

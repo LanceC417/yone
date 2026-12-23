@@ -183,3 +183,15 @@ RESULT: PASS
 保留既有 Rust qf07 回归：源码定义 `const ROUNDS: usize = 2000;`，每轮通过屏障竞争 start/destroy。离线锁定测试结果为 `1 passed; 0 failed`，测试名 `start_racing_destroy_never_leaves_a_listening_handle`。同一个独占 CARGO_TARGET_DIR 用于构建与测试，不复用或删除原构建目标。
 
 The existing Rust qf07 regression is preserved: its source defines `const ROUNDS: usize = 2000;` and races start/destroy through a barrier each round. The offline locked test result is `1 passed; 0 failed` for `start_racing_destroy_never_leaves_a_listening_handle`. The dedicated CARGO_TARGET_DIR is used for build and tests; the original build target is neither reused nor deleted.
+
+## full-v2 FFI host contract / Full-v2 FFI Host Contract
+
+`full_v2_contract.c` is a standalone C11 host using only the public `include/yone.h` and the real static `libyone_ffi.a`. It checks the frozen exact `core.info`, additive `core.capabilities`, full-v2 create/start/status/group selection/reload/stop/destroy behavior, sanitized validation errors, lifecycle lock effects, immutable reload rejection, and unchanged legacy behavior. It uses only synthetic configuration (loopback bind-address and unused loopback or `.invalid` upstream entries); it does not contact an external network.
+
+```
+CARGO_TARGET_DIR=/absolute/path/to/cargo-target \
+  cargo build --offline -p yone-ffi --lib
+sh crates/yone-ffi/tests/c_host/run_full_v2_contract.sh /absolute/path/to/cargo-target
+```
+
+The runner accepts one absolute Cargo target directory, uses only the macOS Security/CoreFoundation/SystemConfiguration link flags, and removes its temporary build directory unless `FULL_V2_C_HOST_KEEP_BUILD_DIR` selects an existing directory to keep. The contract prints fixed labels and a summary only; it never prints runtime replies or configuration secrets.
