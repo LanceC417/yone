@@ -5,6 +5,7 @@
 //! adapters, and conformance harnesses.
 
 mod preview;
+mod yaml;
 pub use preview::*;
 mod full;
 pub use full::*;
@@ -760,7 +761,7 @@ pub fn parse_config(source: &str) -> Result<Config, ConfigError> {
             format!("configuration exceeds {MAX_CONFIG_BYTES} bytes"),
         ));
     }
-    let root: Value = serde_yaml::from_str(source).map_err(|e| {
+    let root: Value = yaml::parse_value(source).map_err(|e| {
         // Parser diagnostics can quote keys or scalar tokens from the
         // document. Keep a stable category and optional source position,
         // never the parser's raw text or configuration values.

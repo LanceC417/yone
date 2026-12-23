@@ -77,7 +77,7 @@ pub fn migrate_named_tcp_v1(source: &str) -> Result<LegacyV2Migration, ConfigErr
     // The raw document is inspected only to recover `ipv6: true`, which the
     // legacy parser validates and then discards. Parsing the already accepted
     // document again is bounded by the same parser limits as parse_config.
-    let raw: Value = serde_yaml::from_str(source).map_err(|_| not_representable())?;
+    let raw: Value = crate::yaml::parse_value(source).map_err(|_| not_representable())?;
     let root = raw.as_mapping().ok_or_else(not_representable)?;
     let marker = raw_get(root, "s5-outbound");
     let named_profile =
