@@ -26,7 +26,7 @@ Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认
 
 - **yone-dns 仍独立。** 该 crate 提供有界 DNS 线格式编解码、缓存/桩解析、fake-IP 分配，以及内置 UDP/TCP/DoT/DoH 客户端传输，DoT/DoH 使用严格 TLS；它未接入 `RuntimeEngine`。`dns.enable: true` 的 full-v2 配置会被拒绝；没有运行时 DNS 策略执行、系统解析器拦截、防泄漏保证、DNSSEC 或 DoQ。
 - **yone-import 仅离线。** 它把已取得的 Clash 代理 YAML、单条分享链接或 URI 列表、Base64/Base64url 包装和 SIP008 JSON 解析为类型化模型，拒绝不安全 TLS 选项并可在收集模式报告逐条错误。能解析某 scheme 不等于能执行该协议。它绝不抓取、保存、安装、应用或公开渲染凭据；没有订阅自动更新或二维码摄像头/生成路径。
-- **受保护上游证据有限。** full-v2 运行时已集成 yone-transport 上游路径，并有针对明文 HTTP/SOCKS5 上游的本地合成回环运行时检查。加密协议有独立客户端库的合成 TLS/协议测试，但没有运行时加密上游回环或真实远端互通证据，也不声称完成移动端/OHOS 真机验证。
+- **受保护上游证据有限。** full-v2 运行时已集成 `yone-transport` 上游路径。本地合成回环运行时检查正向转发明文 HTTP/SOCKS5，并针对测试内合成对端正向转发命名 Shadowsocks（AES-128-GCM 或 AES-256-GCM）与原始明文 TCP 上的 VLESS v0（`tls: false`，无 flow/加密）。带 TLS 的 HTTPS CONNECT 与 Trojan 只有负向运行时覆盖：不受信任的本地 TLS 端点严格校验失败且不回退。这些合成对端不是独立生产实现。不声明公共 WebPKI 下的正向 TLS、VLESS over TLS/WebSocket、运行时 ChaCha 中继或真实远端互操作证据，也不声称完成移动端/OHOS 真机验证。
 - **已知接口缺口。** 本构建中 `RuntimeEngine::explain` 对 full-v2 句柄仍返回 `UNSUPPORTED_PROFILE_FEATURE`。因此 CLI 离线 `explain`、控制路由 `GET /v1/explain` 与 FFI `runtime.explain` 仍只暴露旧版解释；内部 plan-aware full-v2 解释器尚未通过公开入口接线。这不影响已接受的重载、状态或手动选择操作。
 - **其他非目标。** 不提供 GUI、系统代理接管、TUN/VPN 服务、UDP/QUIC 中继、TLS 服务器入站、VMess 执行、REALITY、VLESS 加密/flow、gRPC/H2、复用、自动健康探测/故障转移/负载均衡、provider 下载、运行时 rule/proxy provider、SIGHUP/文件监视、认证控制面、远程管理或多跳路由。运行时绝不暗示生产加固、审计或认证。
 
