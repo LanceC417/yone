@@ -9,7 +9,7 @@ description = "Bounded DNS wire codec, caching stub resolver, encrypted transpor
 [dependencies]
 async-trait = "0.1.92"
 bytes = "1.12.2"
-getrandom = "0.3.4"
+getrandom = "0.4.4"
 http = "1.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["client", "server", "http1", "http2"] }
