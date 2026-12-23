@@ -1,0 +1,264 @@
+//! Yone local operator command line. This binary never opens a remote control
+//! socket and never logs configuration content or credentials.
+
+use std::fs::File;
+use std::io::Read;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use serde_json::{json, Value};
+use yone_cli::control::ControlServer;
+use yone_cli::operator::{decode_config, read_bounded};
+use yone_core::{Config, ConfigError, RouteError};
+use yone_runtime::{Engine, RuntimeError};
+
+const USAGE: &str = "yone <command>\n\nCommands:\n  version\n  check --config <file|->\n  explain --config <file|-> <host> <port>\n  serve --config <file|-> [--control <loopback-addr> --control-token-env <ENV>]\n";
+
+enum CliError {
+    Usage(&'static str),
+    Io(&'static str),
+    Config(ConfigError),
+    Route(RouteError),
+    Runtime(RuntimeError),
+    Control(&'static str),
+}
+
+impl CliError {
+    fn code(&self) -> &str {
+        match self {
+            Self::Usage(code) | Self::Io(code) | Self::Control(code) => code,
+            Self::Config(error) => error.code.as_str(),
+            Self::Route(error) => error.code.as_str(),
+            Self::Runtime(error) => error.code.as_str(),
+        }
+    }
+
+    fn message(&self) -> &str {
+        match self {
+            Self::Usage(message) | Self::Io(message) | Self::Control(message) => message,
+            Self::Config(error) => error.message.as_str(),
+            Self::Route(error) => error.message.as_str(),
+            Self::Runtime(error) => error.message.as_str(),
+        }
+    }
+
+    fn exit_code(&self) -> u8 {
+        match self {
+            Self::Usage(_) => 2,
+            Self::Io(_) => 3,
+            Self::Config(_) | Self::Route(_) => 4,
+            Self::Runtime(_) | Self::Control(_) => 1,
+        }
+    }
+}
+
+impl From<ConfigError> for CliError {
+    fn from(error: ConfigError) -> Self {
+        Self::Config(error)
+    }
+}
+impl From<RouteError> for CliError {
+    fn from(error: RouteError) -> Self {
+        Self::Route(error)
+    }
+}
+impl From<RuntimeError> for CliError {
+    fn from(error: RuntimeError) -> Self {
+        Self::Runtime(error)
+    }
+}
+
+fn print_json(value: &Value) {
+    println!("{value}");
+}
+
+fn read_config(path: &str) -> Result<String, CliError> {
+    let bytes = if path == "-" {
+        read_bounded(std::io::stdin().lock(), yone_core::MAX_CONFIG_BYTES + 1)
+            .map_err(|code| CliError::Io(if code == "INPUT_TOO_LARGE" { "CONFIG_TOO_LARGE" } else { "CONFIG_READ_FAILED" }))?
+    } else {
+        let file = File::open(PathBuf::from(path)).map_err(|_| CliError::Io("CONFIG_READ_FAILED"))?;
+        let mut bytes = Vec::new();
+        file.take((yone_core::MAX_CONFIG_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|_| CliError::Io("CONFIG_READ_FAILED"))?;
+        bytes
+    };
+    if bytes.len() > yone_core::MAX_CONFIG_BYTES {
+        return Err(CliError::Io("CONFIG_TOO_LARGE"));
+    }
+    let text = decode_config(&bytes).map_err(|_| CliError::Io("CONFIG_NOT_UTF8"))?;
+    Ok(text.to_owned())
+}
+
+fn parse_config(path: &str) -> Result<Config, CliError> {
+    let source = read_config(path)?;
+    Ok(yone_core::parse_config(&source)?)
+}
+
+fn take_value(args: &[String], index: &mut usize, option: &'static str) -> Result<String, CliError> {
+    *index += 1;
+    args.get(*index)
+        .cloned()
+        .ok_or(CliError::Usage(option))
+}
+
+struct ServeArgs {
+    config: String,
+    control: Option<SocketAddr>,
+    token_env: Option<String>,
+}
+
+fn parse_serve(args: &[String]) -> Result<ServeArgs, CliError> {
+    let mut config = None;
+    let mut control = None;
+    let mut token_env = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--config" if config.is_none() => config = Some(take_value(args, &mut index, "SERVE_CONFIG_REQUIRED")?),
+            "--control" if control.is_none() => {
+                let value = take_value(args, &mut index, "SERVE_CONTROL_INVALID")?;
+                control = Some(value.parse::<SocketAddr>().map_err(|_| CliError::Usage("SERVE_CONTROL_INVALID"))?);
+            }
+            "--control-token-env" if token_env.is_none() => token_env = Some(take_value(args, &mut index, "SERVE_TOKEN_ENV_INVALID")?),
+            _ => return Err(CliError::Usage("SERVE_ARGUMENT_INVALID")),
+        }
+        index += 1;
+    }
+    let config = config.ok_or(CliError::Usage("SERVE_CONFIG_REQUIRED"))?;
+    if control.is_some() != token_env.is_some() {
+        return Err(CliError::Usage("SERVE_CONTROL_REQUIRES_TOKEN_ENV"));
+    }
+    Ok(ServeArgs { config, control, token_env })
+}
+
+async fn wait_for_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut terminate = signal(SignalKind::terminate()).expect("SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+async fn serve(args: ServeArgs) -> Result<(), CliError> {
+    let config = parse_config(&args.config)?;
+    let control_token = match &args.token_env {
+        Some(name) if name.is_empty() || name.bytes().any(|b| b == b'=' || b == 0) => return Err(CliError::Usage("SERVE_TOKEN_ENV_INVALID")),
+        Some(name) => match std::env::var(name) {
+            Ok(token) if !token.is_empty() => Some(token),
+            _ => return Err(CliError::Control("CONTROL_TOKEN_UNAVAILABLE")),
+        },
+        None => None,
+    };
+    let engine = Engine::new(config);
+    let status = engine.start().await?;
+    let control = match (args.control, control_token) {
+        (Some(addr), Some(token)) => match ControlServer::start(engine.clone(), addr, token).await {
+            Ok(server) => Some(server),
+            Err(_) => {
+                let _ = engine.stop().await;
+                return Err(CliError::Control("CONTROL_START_FAILED"));
+            }
+        },
+        _ => None,
+    };
+    let mut startup = json!({
+        "event": "started",
+        "mixed_address": status.mixed_address,
+        "config_generation": engine.config_generation(),
+    });
+    if let Some(server) = &control {
+        startup["control_address"] = json!(server.local_addr().to_string());
+    }
+    print_json(&startup);
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    wait_for_signal().await;
+    if let Some(server) = control {
+        server.shutdown().await;
+    }
+    let final_status = engine.stop().await;
+    print_json(&json!({"event": "stopped", "status": final_status}));
+    Ok(())
+}
+
+async fn run() -> Result<(), CliError> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(command) = args.first().map(String::as_str) else {
+        return Err(CliError::Usage("USAGE: yone <version|check|explain|serve>"));
+    };
+    let rest = &args[1..];
+    match command {
+        "version" | "--version" | "-V" => {
+            if !rest.is_empty() {
+                return Err(CliError::Usage("VERSION_TAKES_NO_ARGUMENTS"));
+            }
+            print_json(&json!({
+                "name": "yone",
+                "version": env!("CARGO_PKG_VERSION"),
+                "core_version": yone_core::VERSION,
+                "abi_version": yone_core::ABI_VERSION,
+            }));
+            Ok(())
+        }
+        "help" | "--help" | "-h" => {
+            print!("{USAGE}");
+            Ok(())
+        }
+        "check" | "validate" => {
+            let (path, extra) = match rest {
+                [flag, path] if flag == "--config" => (path.as_str(), false),
+                _ => ("", true),
+            };
+            if extra {
+                return Err(CliError::Usage("CHECK_USAGE: yone check --config <file|->"));
+            }
+            let config = parse_config(path)?;
+            print_json(&json!({"ok": true, "data": {"summary": config.summary()}}));
+            Ok(())
+        }
+        "explain" => {
+            if rest.len() != 4 || rest[0] != "--config" {
+                return Err(CliError::Usage("EXPLAIN_USAGE: yone explain --config <file|-> <host> <port>"));
+            }
+            let config = parse_config(&rest[1])?;
+            let port = rest[3].parse::<u16>().ok().filter(|port| *port != 0).ok_or(CliError::Usage("EXPLAIN_INVALID_PORT"))?;
+            let decision = config.decide(&rest[2], port)?;
+            print_json(&json!({"ok": true, "data": decision}));
+            Ok(())
+        }
+        "serve" => {
+            let parsed = parse_serve(rest)?;
+            serve(parsed).await
+        }
+        _ => Err(CliError::Usage("USAGE: yone <version|check|explain|serve>")),
+    }
+}
+
+fn main() -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(_) => {
+            eprintln!("{}", json!({"ok": false, "error": {"code": "RUNTIME_UNAVAILABLE", "message": "unable to create CLI runtime"}}));
+            return ExitCode::from(1);
+        }
+    };
+    match runtime.block_on(run()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let code = error.exit_code();
+            eprintln!("{}", json!({"ok": false, "error": {"code": error.code(), "message": error.message()}}));
+            ExitCode::from(code)
+        }
+    }
+}

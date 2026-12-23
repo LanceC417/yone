@@ -1,0 +1,21 @@
+[package]
+name = "yone-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Local operator CLI and loopback control plane for the Yone proxy kernel."
+
+[[bin]]
+name = "yone"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+yone-core = { path = "../yone-core" }
+yone-runtime = { path = "../yone-runtime" }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }

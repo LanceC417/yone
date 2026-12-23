@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/yone-core", "crates/yone-runtime", "crates/yone-ffi", "crates/yone-testkit"]
+members = ["crates/yone-core", "crates/yone-runtime", "crates/yone-ffi", "crates/yone-testkit", "crates/yone-cli"]
 
 [workspace.package]
 version = "0.1.0"
