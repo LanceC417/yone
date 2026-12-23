@@ -54,9 +54,9 @@ mod tests {
 
     #[test]
     fn bounded_reader_accepts_exact_limit_and_rejects_more() {
-        let exact = vec![b'a'; 16];
+        let exact = [b'a'; 16];
         assert_eq!(read_bounded(&exact[..], 16).unwrap().len(), 16);
-        let over = vec![b'a'; 17];
+        let over = [b'a'; 17];
         assert_eq!(read_bounded(&over[..], 16).unwrap_err(), "INPUT_TOO_LARGE");
     }
 

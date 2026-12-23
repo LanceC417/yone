@@ -49,7 +49,7 @@ impl Uuid {
                 b'A'..=b'F' => b - b'A' + 10,
                 _ => return Err(VlessError::InvalidUuid),
             };
-            if nibble_index % 2 == 0 {
+            if nibble_index.is_multiple_of(2) {
                 out[nibble_index / 2] = nibble << 4;
             } else {
                 out[nibble_index / 2] |= nibble;

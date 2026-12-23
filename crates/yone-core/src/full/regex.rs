@@ -227,18 +227,10 @@ impl fmt::Display for RegexCompileError {
 }
 impl std::error::Error for RegexCompileError {}
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Flags {
     ci: bool,
     dotall: bool,
-}
-impl Default for Flags {
-    fn default() -> Self {
-        Self {
-            ci: false,
-            dotall: false,
-        }
-    }
 }
 
 enum Ast {
@@ -361,7 +353,7 @@ impl<'a> Parser<'a> {
                         return Err(RegexCompileError);
                     }
                 }
-                if min > MAX_REPEAT_BOUND || max.map_or(false, |m| m > MAX_REPEAT_BOUND) {
+                if min > MAX_REPEAT_BOUND || max.is_some_and(|m| m > MAX_REPEAT_BOUND) {
                     return Err(RegexCompileError);
                 }
                 (min, max)
@@ -391,7 +383,7 @@ impl<'a> Parser<'a> {
     }
     fn parse_bound(&mut self) -> Result<u32, RegexCompileError> {
         let start = self.pos;
-        while self.peek().map_or(false, |c| c.is_ascii_digit()) {
+        while self.peek().is_some_and(|c| c.is_ascii_digit()) {
             self.bump();
         }
         if self.pos == start || self.pos - start > 4 {
@@ -417,7 +409,7 @@ impl<'a> Parser<'a> {
                                 return Err(RegexCompileError);
                             }
                             self.flags = saved;
-                            return Ok(inner);
+                            Ok(inner)
                         }
                         Some('i') => self.parse_flag_tail('i', false, depth),
                         Some('s') => self.parse_flag_tail('s', false, depth),
@@ -523,7 +515,7 @@ impl<'a> Parser<'a> {
             first = false;
             let left = self.parse_class_atom()?;
             match left {
-                EscapeAtom::Class(mut cl) => ranges.extend(cl.ranges.drain(..)),
+                EscapeAtom::Class(mut cl) => ranges.append(&mut cl.ranges),
                 EscapeAtom::Char(lo) => {
                     if self.peek() == Some('-') && self.chars.get(self.pos + 1) != Some(&']') {
                         self.bump();

@@ -172,7 +172,7 @@ fn check_invariants(c: &Config, context: &str) {
 #[test]
 fn deterministic_mutations_never_panic_or_leak_secrets() {
     let base: Vec<char> = BASE.chars().collect();
-    let mut rng = Rng::new(0x59_4f_4e_45_4655_4c4c);
+    let mut rng = Rng::new(0x594f_4e45_4655_4c4c);
     let tokens = [
         " ",
         "\n",

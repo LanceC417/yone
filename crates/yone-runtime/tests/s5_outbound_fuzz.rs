@@ -628,7 +628,7 @@ fn tail_bytes(rng: &mut Rng, seed: u64, tag: &[u8]) -> Vec<u8> {
     let mut i = 0usize;
     while out.len() < len {
         let b = rng.byte();
-        out.push(if i % 5 == 0 { b } else { b | 0x80 });
+        out.push(if i.is_multiple_of(5) { b } else { b | 0x80 });
         i += 1;
     }
     out.truncate(len);

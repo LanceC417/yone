@@ -1075,7 +1075,7 @@ mod tests {
                 .to_owned();
             assert!(!code.is_empty());
         } else {
-            assert_eq!(rejected["error"]["code"].as_str().is_some(), true);
+            assert!(rejected["error"]["code"].as_str().is_some());
         }
     }
 

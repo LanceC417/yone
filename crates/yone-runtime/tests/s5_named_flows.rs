@@ -165,7 +165,7 @@ where
         }
         received.extend_from_slice(&buffer[..n]);
         reads += 1;
-        if reads % every == 0 {
+        if reads.is_multiple_of(every) {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
     }

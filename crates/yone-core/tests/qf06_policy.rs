@@ -172,7 +172,7 @@ fn render_rule(rule: &ModelRule, salt: usize) -> String {
             } else {
                 addr.to_string()
             };
-            let opt = if salt % 2 == 0 {
+            let opt = if salt.is_multiple_of(2) {
                 "no-resolve"
             } else {
                 "NO-RESOLVE"
@@ -190,7 +190,7 @@ fn render_rule(rule: &ModelRule, salt: usize) -> String {
             } else {
                 addr.to_string()
             };
-            let opt = if salt % 2 == 0 {
+            let opt = if salt.is_multiple_of(2) {
                 "no-resolve"
             } else {
                 "NO-RESOLVE"

@@ -83,7 +83,7 @@ fn decode_hex(text: &[u8]) -> Result<Vec<u8>, &'static str> {
     if text.len() > MAX_HEX_DIGITS {
         return Err("request_too_large");
     }
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return Err("invalid_hex");
     }
     let mut decoded = Vec::with_capacity(text.len() / 2);

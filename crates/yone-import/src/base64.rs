@@ -91,7 +91,7 @@ pub(crate) fn decode_base64(input: &str) -> Result<Vec<u8>, ImportError> {
         return Err(ImportError::Base64Invalid);
     }
     if pad_len > 0 {
-        if chars.len() % 4 != 0 {
+        if !chars.len().is_multiple_of(4) {
             return Err(ImportError::Base64Invalid);
         }
         let needed = (4 - rem) % 4;

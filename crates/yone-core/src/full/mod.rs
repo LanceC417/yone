@@ -241,6 +241,7 @@ impl FullProfile {
 /// chains and load-balance candidate lists are never flattened or lied about.
 /// Debug/accessors expose credentials only through redacted types.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum ProfileRoutePlan {
     Direct,
     Reject,
@@ -287,13 +288,13 @@ pub(super) fn parse_config_full(map: &Mapping) -> Result<Config, ConfigError> {
             ));
         };
         if FULL_TOP_LEVEL_FIELDS.contains(&name) {
-            if name == "s5-outbound" || name == "s5-select" {
-                if !matches!(crate::get(map, name), None | Some(Value::Null)) {
-                    return Err(ConfigError::new(
-                        "UNSUPPORTED_PROFILE_FIELD",
-                        "the full-v2 profile does not mix s5-outbound or s5-select with its own proxies and groups",
-                    ));
-                }
+            if (name == "s5-outbound" || name == "s5-select")
+                && !matches!(crate::get(map, name), None | Some(Value::Null))
+            {
+                return Err(ConfigError::new(
+                    "UNSUPPORTED_PROFILE_FIELD",
+                    "the full-v2 profile does not mix s5-outbound or s5-select with its own proxies and groups",
+                ));
             }
             continue;
         }

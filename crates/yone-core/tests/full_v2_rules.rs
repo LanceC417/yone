@@ -759,7 +759,7 @@ fn logical_depth_node_and_children_limits() {
     // Within bounds: 1 + 16 + 96 = 113 nodes with 16-root children and 6 children each.
     let mut groups = Vec::new();
     for _ in 0..16 {
-        let leaves = vec!["(DST-PORT,443)"; 6].join(",");
+        let leaves = ["(DST-PORT,443)"; 6].join(",");
         groups.push(format!("(AND,({}))", leaves));
     }
     let ok_nodes = format!("AND,({}),DIRECT", groups.join(","));

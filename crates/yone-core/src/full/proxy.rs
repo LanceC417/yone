@@ -1224,18 +1224,14 @@ fn parse_alpn(v: &Value, c: &ProxyCtx<'_>) -> Result<Vec<String>, ConfigError> {
     Ok(out)
 }
 
-fn parse_transport(
-    c: &ProxyCtx<'_>,
-    allow_h2: bool,
-) -> Result<
-    (
-        Transport,
-        Option<WsOptions>,
-        Option<GrpcOptions>,
-        Option<H2Options>,
-    ),
-    ConfigError,
-> {
+type ParsedTransport = (
+    Transport,
+    Option<WsOptions>,
+    Option<GrpcOptions>,
+    Option<H2Options>,
+);
+
+fn parse_transport(c: &ProxyCtx<'_>, allow_h2: bool) -> Result<ParsedTransport, ConfigError> {
     let invalid = |msg: &str| err("INVALID_TRANSPORT", format!("proxies[{}] {msg}", c.index));
     let transport = match get(c.m, "network") {
         None | Some(Value::Null) => Transport::Tcp,
@@ -1324,7 +1320,7 @@ fn parse_transport(
             .as_mapping()
             .ok_or_else(|| invalid("grpc-opts must be a mapping"))?;
         for key in m.keys() {
-            if !key.as_str().is_some_and(|name| name == "grpc-service-name") {
+            if key.as_str().is_none_or(|name| name != "grpc-service-name") {
                 return Err(err(
                     "UNSUPPORTED_PROXY_FIELD",
                     format!(

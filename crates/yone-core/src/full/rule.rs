@@ -732,7 +732,7 @@ fn parse_in_types(raw: &str) -> Option<Vec<String>> {
             return None;
         }
         let upper = token.to_ascii_uppercase();
-        if out.iter().any(|prev| *prev == upper) {
+        if out.contains(&upper) {
             return None;
         }
         out.push(upper);
