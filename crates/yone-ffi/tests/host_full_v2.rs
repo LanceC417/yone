@@ -386,15 +386,15 @@ fn full_v2_lifecycle_reload_and_manual_selection_through_c_abi() {
         "UNSUPPORTED_OUTBOUND_TYPE",
         "selected node protocol is not executable by this runtime",
     );
-    // VMess is modeled by core but not executable by this runtime; it must
-    // not be advertised or silently fall back to another outbound.
+    // VMess is configuration-only in core and not executable by this runtime;
+    // it must be rejected before transport preflight or any fallback dial.
     expect_error(
         &call(
             "runtime.select_group",
             json!({"runtime": id, "group": "Manual", "member": "node-vmess"}),
         ),
-        "PROTOCOL_TRANSPORT_UNSUPPORTED",
-        "selected node transport or credentials are not executable by this runtime",
+        "UNSUPPORTED_OUTBOUND_TYPE",
+        "selected node protocol is not executable by this runtime",
     );
     // A colon in the HTTP Basic username fails preflight; neither the
     // synthetic username nor the configured password marker is echoed.

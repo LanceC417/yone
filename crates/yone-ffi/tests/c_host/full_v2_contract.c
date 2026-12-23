@@ -403,7 +403,7 @@ int main(void)
     format_required(format_select(request, sizeof(request), full_id, "Manual", "node-wg"));
     expect_error("select_group rejects unlisted outbound type", request, "UNSUPPORTED_OUTBOUND_TYPE", "selected node protocol is not executable by this runtime");
     format_required(format_select(request, sizeof(request), full_id, "Manual", "node-vmess"));
-    expect_error("select_group rejects non-runtime protocol", request, "PROTOCOL_TRANSPORT_UNSUPPORTED", "selected node transport or credentials are not executable by this runtime");
+    expect_error("select_group rejects configuration-only VMess", request, "UNSUPPORTED_OUTBOUND_TYPE", "selected node protocol is not executable by this runtime");
     format_required(format_select(request, sizeof(request), full_id, "Manual", "node-colon"));
     reply = request_reply("runtime.select_group credential preflight fails sanitized", request);
     check(error_is(reply, "UPSTREAM_INVALID_CREDENTIAL", "selected node transport or credentials are not executable by this runtime"), "select_group credential failure returns stable sanitized error");
