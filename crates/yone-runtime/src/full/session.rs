@@ -177,6 +177,19 @@ async fn resolve_route(
             if !group.kind().is_automatic() && group.kind() != GroupKind::Select {
                 return Err(RouteFailure::Unsupported);
             }
+            if group.kind() == GroupKind::Select {
+                // A select group is executable here only through its chosen
+                // direct member. Reject nested group references before core
+                // planning, so they cannot depend on unrelated observed health
+                // or be misreported as an ordinary availability failure.
+                let chosen = selections
+                    .get(group.name())
+                    .map(String::as_str)
+                    .or_else(|| group.proxies().first().map(String::as_str));
+                if chosen.is_none_or(|member| config.proxy_node(member).is_none()) {
+                    return Err(RouteFailure::Unsupported);
+                }
+            }
         } else if let Some(node) = config.proxy_node(&decision.target) {
             // Attribute even an early core planner rejection (for example an
             // outbound type disabled by the compiled core) to the selected

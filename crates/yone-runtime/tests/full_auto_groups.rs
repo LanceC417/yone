@@ -1338,6 +1338,230 @@ async fn stop_cancels_hung_probe_promptly_and_restart_starts_with_unobserved_hea
     drop(proxy_server);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupported_automatic_group_requirements_are_rejected_before_bind_or_probe() {
+    let named = spawn_http_named(false, 0, None).await;
+    let target = spawn_http_target(TargetMode::Ok).await;
+    let url = format!("http://{}/health", target.addr);
+    let port = named.addr.port();
+    let proxies = http_node("primary", port, "");
+    let valid = automatic_group("auto", "url-test", "primary", &url, 30, 5, false);
+    let uuid = "11111111-1111-4111-8111-111111111111";
+    let nested = format!(
+        "  - {{name: inner, type: select, proxies: [primary]}}\n{}",
+        automatic_group("auto", "fallback", "inner", &url, 30, 5, false)
+    );
+    let unsupported_vmess = format!(
+        "  - {{name: primary, type: vmess, server: 127.0.0.1, port: {port}, uuid: {uuid}, alterId: 0, cipher: auto}}\n"
+    );
+    let unsupported_vless = format!(
+        "  - {{name: primary, type: vless, server: 127.0.0.1, port: {port}, uuid: {uuid}, flow: xtls-rprx-vision, tls: true}}\n"
+    );
+    let cases = [
+        (
+            "explicit lazy:true",
+            proxies.clone(),
+            valid.replace("lazy: false", "lazy: true"),
+            "GROUP_HEALTH_LAZY_UNSUPPORTED",
+        ),
+        (
+            "default lazy",
+            proxies.clone(),
+            valid.replace(", lazy: false", ""),
+            "GROUP_HEALTH_LAZY_UNSUPPORTED",
+        ),
+        (
+            "nonzero tolerance",
+            proxies.clone(),
+            valid.replace("tolerance: 0", "tolerance: 1"),
+            "GROUP_HEALTH_TOLERANCE_UNSUPPORTED",
+        ),
+        (
+            "nested member",
+            proxies.clone(),
+            nested,
+            "GROUP_NESTING_UNSUPPORTED",
+        ),
+        (
+            "unsupported VMess",
+            unsupported_vmess,
+            valid.clone(),
+            "UNSUPPORTED_OUTBOUND_TYPE",
+        ),
+        (
+            "unsupported VLESS Vision flow",
+            unsupported_vless,
+            valid,
+            "VLESS_FLOW_UNSUPPORTED",
+        ),
+    ];
+    for (label, proxies, groups, expected_code) in cases {
+        let source = yaml_config(&proxies, &groups, "  - MATCH,auto\n");
+        let config = parse_config(&source)
+            .unwrap_or_else(|error| panic!("{label}: fixture rejected: {error:?}"));
+        let engine = FullEngine::with_trust_anchors(config, custom_trust());
+        let error = match timeout(IO, engine.start()).await {
+            Ok(Ok(_)) => panic!("{label}: unsupported auto group unexpectedly started"),
+            Ok(Err(error)) => error,
+            Err(_) => panic!("{label}: start did not promptly reject candidate"),
+        };
+        assert_eq!(error.code, expected_code, "{label}: {}", error.message);
+        let status = engine.status();
+        assert_eq!(status.state, "stopped", "{label}");
+        assert_eq!(status.mixed_address, None, "{label}");
+        assert_eq!(status.generation, 1, "{label}");
+        assert!(engine.health().groups.is_empty(), "{label}");
+        let stats = engine.stats();
+        assert!(stats.is_conserved(), "{label}: {stats:?}");
+        assert_eq!(stats.legacy.accepted, 0, "{label}");
+        assert_eq!(stats.legacy.direct, 0, "{label}");
+        assert_eq!(stats.legacy.failed, 0, "{label}");
+        assert_eq!(stats.legacy.named_failed, 0, "{label}");
+        assert!(stats.by_node.is_empty(), "{label}");
+    }
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(named.hits.load(Ordering::SeqCst), 0);
+    assert_eq!(target.requests.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupported_relay_and_nested_select_fail_closed_until_a_direct_member_is_chosen() {
+    let named = spawn_http_named(false, 0, None).await;
+    let target = spawn_http_target(TargetMode::Ok).await;
+    let echo = spawn_echo().await;
+    let port = named.addr.port();
+    let url = format!("http://{}/health", target.addr);
+    let proxies = format!(
+        "{}{}",
+        http_node("primary", port, ""),
+        http_node("secondary", port, "")
+    );
+    let groups = format!(
+        concat!(
+            "{}\n",
+            "  - {{name: relay, type: relay, proxies: [primary, secondary]}}\n",
+            "  - {{name: outer, type: select, proxies: [initial, primary]}}\n"
+        ),
+        automatic_group(
+            "initial",
+            "url-test",
+            "primary, secondary",
+            &url,
+            30,
+            5,
+            false
+        )
+    );
+    let rules = "  - DOMAIN,relay.test,relay\n  - MATCH,outer\n";
+    let (engine, addr) = started(&yaml_config(&proxies, &groups, rules), None).await;
+    wait_health(&engine, "nested-select members observed", |snapshot| {
+        snapshot.groups.get("initial").is_some_and(|group| {
+            group.nodes.get("primary").is_some_and(|node| node.alive)
+                && group.nodes.get("secondary").is_some_and(|node| node.alive)
+        })
+    })
+    .await;
+    let hits_baseline = named.hits.load(Ordering::SeqCst);
+
+    let (relay_stream, head) = timeout(IO, http_connect(addr, "relay.test:80"))
+        .await
+        .expect("relay rejection timed out");
+    assert!(
+        head.starts_with(b"HTTP/1.1 502"),
+        "relay must be rejected: {}",
+        String::from_utf8_lossy(&head)
+    );
+    drop(relay_stream);
+    let stats = wait_stats(&engine, "relay rejected", |snapshot| {
+        snapshot.legacy.accepted == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.unsupported, 1);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.named_failed, 0);
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(named.hits.load(Ordering::SeqCst), hits_baseline);
+
+    let error = match engine.set_group_selection("outer", "initial") {
+        Ok(_) => panic!("nested select member unexpectedly accepted"),
+        Err(error) => error,
+    };
+    assert_eq!(error.code, "GROUP_NESTING_UNSUPPORTED");
+    assert_eq!(engine.group_selection("outer"), None);
+    let (nested_stream, head) = timeout(
+        IO,
+        http_connect(addr, &format!("127.0.0.1:{}", echo.addr.port())),
+    )
+    .await
+    .expect("nested select rejection timed out");
+    assert!(
+        head.starts_with(b"HTTP/1.1 502"),
+        "nested select must fail closed: {}",
+        String::from_utf8_lossy(&head)
+    );
+    drop(nested_stream);
+    let stats = wait_stats(&engine, "nested select rejected", |snapshot| {
+        snapshot.legacy.accepted == 2
+    })
+    .await;
+    assert_eq!(stats.legacy.unsupported, 2, "{stats:?}");
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.named_failed, 0);
+    assert_eq!(stats.by_group["relay"].unsupported, 1);
+    assert_eq!(stats.by_group["outer"].unsupported, 1);
+    assert!(stats.by_node.is_empty(), "{stats:?}");
+    assert_eq!(named.hits.load(Ordering::SeqCst), hits_baseline);
+
+    let receipt = engine
+        .set_group_selection("outer", "primary")
+        .expect("direct member");
+    assert_eq!(receipt.group, "outer");
+    assert_eq!(receipt.previous, None);
+    assert_eq!(receipt.selected, "primary");
+    assert_eq!(receipt.generation, 1);
+    assert_eq!(engine.group_selection("outer").as_deref(), Some("primary"));
+    let (mut stream, head) = timeout(
+        IO,
+        http_connect(addr, &format!("127.0.0.1:{}", echo.addr.port())),
+    )
+    .await
+    .expect("selected direct member timed out");
+    assert!(
+        head.starts_with(b"HTTP/1.1 200"),
+        "direct selection must route: {}",
+        String::from_utf8_lossy(&head)
+    );
+    let payload = b"observed-auto-group-manual-select";
+    stream.write_all(payload).await.unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    timeout(IO, stream.read_exact(&mut echoed))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(echoed, payload);
+    drop(stream);
+    let stats = wait_stats(&engine, "direct select forwarded", |snapshot| {
+        snapshot.legacy.proxied == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.accepted, 3);
+    assert_eq!(stats.legacy.unsupported, 2);
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.named_failed, 0);
+    assert_eq!(stats.by_group["outer"].sessions, 2);
+    assert_eq!(stats.by_group["outer"].succeeded, 1);
+    assert_eq!(stats.by_group["outer"].unsupported, 1);
+    assert_eq!(stats.by_node["primary"].succeeded, 1);
+    assert!(!stats.by_node.contains_key("secondary"), "{stats:?}");
+    assert!(!stats.by_protocol.contains_key("direct"), "{stats:?}");
+    assert_eq!(named.hits.load(Ordering::SeqCst), hits_baseline + 1);
+    stop_engine(&engine).await;
+}
+
 // ---------- synthetic loopback fixtures ----------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
