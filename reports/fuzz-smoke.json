@@ -1,0 +1,42 @@
+{
+  "schema": "yone.q0-fuzz.report.v1",
+  "kind": "bounded_run",
+  "outcome": "no_findings_observed",
+  "seed": 1498369605,
+  "rounds_requested": 256,
+  "rounds_completed": 256,
+  "max_bytes": 8192,
+  "limits": {
+    "default_rounds": 256,
+    "max_rounds": 4096,
+    "default_max_bytes": 8192,
+    "max_generated_bytes": 65536,
+    "probe_request_bytes": 1048576
+  },
+  "timeout_seconds": 2.0,
+  "probe_origin": "trusted_local_build",
+  "probe_provenance": "offline local cargo build of yone-core example config_probe",
+  "statistics": {
+    "responses": {
+      "err": 156,
+      "invalid_utf8": 61,
+      "ok": 39
+    },
+    "mutation_kind_counts": {
+      "byte": 107,
+      "line": 99,
+      "structured": 106,
+      "truncate": 99,
+      "unicode_boundary": 100
+    },
+    "min_generated_bytes": 0,
+    "max_generated_bytes": 626
+  },
+  "failures": [],
+  "disclaimer": "No finding was observed in this bounded run. This is NOT proof that defects are absent: the runner measures no coverage, tests only the listed failure oracle, and makes no semantic-conformance or external-peer interoperability claim.",
+  "not_proven": [
+    "No coverage measurement was performed.",
+    "Only Rust panics, nonzero exit, timeout and response-protocol anomalies are detected; semantic correctness is not judged.",
+    "Inputs are capped by rounds and max_bytes; delta debugging is deterministic and 1-minimal-ish, not globally minimal."
+  ]
+}

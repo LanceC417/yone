@@ -1,0 +1,34 @@
+{
+  "schema": "yone.q0.interop.report.v1",
+  "generated_by": "scripts/q0_interop.py",
+  "status": "no-findings-observed",
+  "production_data_plane": "yone-runtime Engine over TokioEnv on real loopback TCP",
+  "peer": "independent Python standard-library HTTP/1.1 origin, http.client, raw TCP echo and SOCKS5/HTTP clients",
+  "cases": [
+    {
+      "id": "http_forward_get_through_independent_origin",
+      "status": "pass"
+    },
+    {
+      "id": "connect_tunnel_half_close_through_independent_echo",
+      "status": "pass"
+    },
+    {
+      "id": "socks5_no_auth_connect_through_independent_echo",
+      "status": "pass"
+    },
+    {
+      "id": "rejected_connect_is_not_forwarded",
+      "status": "pass"
+    }
+  ],
+  "case_count": 4,
+  "bounded": true,
+  "scope": "one live local loopback campaign per invocation; sentinels are fresh OS-random and never reported",
+  "limitations": [
+    "not proof of absence or protocol conformance beyond these four bounded observations",
+    "HTTP GET forwarding, CONNECT half-close tunneling, SOCKS5 no-auth CONNECT and a REJECT decision only",
+    "IPv4 loopback only; no remote proxy protocols, UDP, DNS-provider/TTL semantics, TLS, device/adapter or long-horizon stress coverage",
+    "fixtures are independent Python standard-library peers authored here, not a third-party proxy or cross-vendor certification"
+  ]
+}

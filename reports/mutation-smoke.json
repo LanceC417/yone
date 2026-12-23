@@ -1,0 +1,334 @@
+{
+  "schema": "yone.q0.mutation-campaign.v2",
+  "generated_by": "scripts/q0_mutation.py",
+  "status": "all_selected_mutants_killed",
+  "environment": {
+    "commands": [
+      "cargo test --offline --locked -p yone-core --lib --tests --no-fail-fast",
+      "cargo test --offline --locked -p yone-runtime --lib --tests --no-fail-fast",
+      "cargo test --offline --locked -p yone-ffi --lib --tests --no-fail-fast"
+    ],
+    "target_origin": "caller_selected_CARGO_TARGET_DIR",
+    "isolation": "owned temporary source workspace and independent Cargo target; original source restored by temporary-directory cleanup",
+    "note": "no timestamp, temporary path or elapsed time is recorded; each package baseline and each mutant is compiled and tested once without retries"
+  },
+  "baseline": {
+    "tests_passed": 199,
+    "tests_failed": 0,
+    "suites": [
+      {
+        "crate": "yone-core",
+        "path": "crates/yone-core/src/lib.rs",
+        "tests_passed": 76,
+        "tests_failed": 0
+      },
+      {
+        "crate": "yone-runtime",
+        "path": "crates/yone-runtime/src/outbound.rs",
+        "tests_passed": 85,
+        "tests_failed": 0
+      },
+      {
+        "crate": "yone-ffi",
+        "path": "crates/yone-ffi/src/lib.rs",
+        "tests_passed": 38,
+        "tests_failed": 0
+      }
+    ]
+  },
+  "targets": [
+    {
+      "crate": "yone-core",
+      "path": "crates/yone-core/src/lib.rs",
+      "baseline_tests": 76,
+      "selected_mutants": 34
+    },
+    {
+      "crate": "yone-runtime",
+      "path": "crates/yone-runtime/src/outbound.rs",
+      "baseline_tests": 85,
+      "selected_mutants": 9
+    },
+    {
+      "crate": "yone-ffi",
+      "path": "crates/yone-ffi/src/lib.rs",
+      "baseline_tests": 38,
+      "selected_mutants": 8
+    }
+  ],
+  "mutants": [
+    {
+      "id": "port-zero-validation",
+      "outcome": "killed",
+      "description": "Accept destination port zero instead of refusing it."
+    },
+    {
+      "id": "direct-mode-bypass",
+      "outcome": "killed",
+      "description": "Stop taking the explicit direct-mode decision path."
+    },
+    {
+      "id": "domain-exact-boundary",
+      "outcome": "killed",
+      "description": "Turn exact DOMAIN matching into a suffix match."
+    },
+    {
+      "id": "suffix-label-boundary",
+      "outcome": "killed",
+      "description": "Drop the label-boundary dot from DOMAIN-SUFFIX matching."
+    },
+    {
+      "id": "keyword-contains",
+      "outcome": "killed",
+      "description": "Replace DOMAIN-KEYWORD substring matching with a prefix test."
+    },
+    {
+      "id": "ipv4-cidr-mask",
+      "outcome": "killed",
+      "description": "Ignore the IPv4 network mask during membership comparison."
+    },
+    {
+      "id": "cidr-literal-only",
+      "outcome": "killed",
+      "description": "Let non-literal hostnames match IP-CIDR rules without resolution."
+    },
+    {
+      "id": "terminal-match-safe",
+      "outcome": "killed",
+      "description": "Make the terminal catch-all matcher never match."
+    },
+    {
+      "id": "non-loopback-bind",
+      "outcome": "killed",
+      "description": "Stop refusing non-loopback bind addresses."
+    },
+    {
+      "id": "terminal-match-required",
+      "outcome": "killed",
+      "description": "Accept rule-mode configurations without a final MATCH rule."
+    },
+    {
+      "id": "early-match-unreachable",
+      "outcome": "killed",
+      "description": "Stop diagnosing rules placed after an early MATCH."
+    },
+    {
+      "id": "duplicate-outbound",
+      "outcome": "killed",
+      "description": "Stop rejecting duplicate proxy/group names."
+    },
+    {
+      "id": "named-target-explicit",
+      "outcome": "killed",
+      "description": "Turn a named outbound target into direct execution."
+    },
+    {
+      "id": "ip-no-resolve-required",
+      "outcome": "killed",
+      "description": "Accept IP rules without their explicit no-resolve option."
+    },
+    {
+      "id": "invalid-host-characters",
+      "outcome": "killed",
+      "description": "Accept invalid host characters and empty labels."
+    },
+    {
+      "id": "host-root-dot",
+      "outcome": "killed",
+      "description": "Stop stripping one trailing root dot from domain hosts."
+    },
+    {
+      "id": "cidr-leading-zero-prefix",
+      "outcome": "killed",
+      "description": "Accept non-canonical CIDR prefixes with leading zeros."
+    },
+    {
+      "id": "named-duplicate-outbound",
+      "outcome": "killed",
+      "description": "Accept duplicate names in the enabled named outbound array."
+    },
+    {
+      "id": "named-reserved-outbound-name",
+      "outcome": "killed",
+      "description": "Accept built-in-reserved names for enabled named outbounds."
+    },
+    {
+      "id": "named-profile-prefix-accepted",
+      "outcome": "killed",
+      "description": "Accept a profile spelling that merely starts with named-tcp-v1."
+    },
+    {
+      "id": "named-unknown-top-level-accepted",
+      "outcome": "killed",
+      "description": "Stop rejecting unknown top-level sections in the enabled profile."
+    },
+    {
+      "id": "named-nonempty-proxy-groups-accepted",
+      "outcome": "killed",
+      "description": "Accept non-empty proxy-groups in the enabled named profile."
+    },
+    {
+      "id": "named-unknown-field-accepted",
+      "outcome": "killed",
+      "description": "Stop rejecting unknown fields in enabled named outbound maps."
+    },
+    {
+      "id": "named-outbound-cap-off-by-one",
+      "outcome": "killed",
+      "description": "Raise the enabled named outbound count cap by one entry."
+    },
+    {
+      "id": "named-type-case-insensitive",
+      "outcome": "killed",
+      "description": "Accept case-insensitive HTTP spellings for the enabled outbound type."
+    },
+    {
+      "id": "named-protocol-crosswire",
+      "outcome": "killed",
+      "description": "Map the enabled socks5 type to the HTTP CONNECT protocol."
+    },
+    {
+      "id": "named-credential-pair-optional",
+      "outcome": "killed",
+      "description": "Accept a lone or malformed credential field as unauthenticated."
+    },
+    {
+      "id": "named-credential-oversize-accepted",
+      "outcome": "killed",
+      "description": "Drop the 255-byte limit on enabled named credentials."
+    },
+    {
+      "id": "named-credential-controls-accepted",
+      "outcome": "killed",
+      "description": "Accept ASCII control characters in enabled named credentials."
+    },
+    {
+      "id": "named-credential-debug-leak",
+      "outcome": "killed",
+      "description": "Expose configured credential bytes in OutboundCredentials Debug output."
+    },
+    {
+      "id": "named-port-zero-accepted",
+      "outcome": "killed",
+      "description": "Accept YAML port zero for an enabled named outbound."
+    },
+    {
+      "id": "named-reference-case-insensitive",
+      "outcome": "killed",
+      "description": "Resolve enabled named rule targets case-insensitively."
+    },
+    {
+      "id": "named-reference-any-node",
+      "outcome": "killed",
+      "description": "Resolve any unknown enabled target to the first configured node."
+    },
+    {
+      "id": "named-server-empty-label-accepted",
+      "outcome": "killed",
+      "description": "Accept empty labels such as a trailing dot in enabled named server names."
+    },
+    {
+      "id": "runtime-http-interim-accepted",
+      "outcome": "killed",
+      "description": "Accept a 1xx interim HTTP CONNECT response as an established tunnel."
+    },
+    {
+      "id": "runtime-http-redirect-accepted",
+      "outcome": "killed",
+      "description": "Accept a 3xx HTTP CONNECT redirect as an established tunnel."
+    },
+    {
+      "id": "runtime-http-prefetch-dropped",
+      "outcome": "killed",
+      "description": "Drop business bytes coalesced with a validated HTTP CONNECT reply."
+    },
+    {
+      "id": "runtime-http-response-head-not-counted",
+      "outcome": "killed",
+      "description": "Lose account of HTTP response head bytes during handshake download metering."
+    },
+    {
+      "id": "runtime-http-upload-bytes-not-counted",
+      "outcome": "killed",
+      "description": "Lose account of HTTP CONNECT upload bytes during partial write metering."
+    },
+    {
+      "id": "runtime-http-head-cap-boundary-shifted",
+      "outcome": "killed",
+      "description": "Shift the HTTP response head cap check past the exact maximum buffer size."
+    },
+    {
+      "id": "runtime-socks-auth-downgrade-accepted",
+      "outcome": "killed",
+      "description": "Allow a SOCKS upstream to select unauthenticated no-auth when credentials were configured."
+    },
+    {
+      "id": "runtime-socks-reserved-byte-ignored",
+      "outcome": "killed",
+      "description": "Ignore a nonzero reserved byte in a SOCKS5 CONNECT reply."
+    },
+    {
+      "id": "runtime-socks-unknown-reply-generalized",
+      "outcome": "killed",
+      "description": "Report an unassigned SOCKS5 reply code as a known general failure."
+    },
+    {
+      "id": "ffi-duplicate-method-last-wins",
+      "outcome": "killed",
+      "description": "Accept a duplicate JSON envelope method instead of rejecting ambiguous requests."
+    },
+    {
+      "id": "ffi-duplicate-params-last-wins",
+      "outcome": "killed",
+      "description": "Accept a duplicate JSON envelope params field instead of rejecting ambiguity."
+    },
+    {
+      "id": "ffi-unknown-request-field-ignored",
+      "outcome": "killed",
+      "description": "Consume and ignore unknown top-level JSON envelope fields."
+    },
+    {
+      "id": "ffi-duplicate-param-key-last-wins",
+      "outcome": "killed",
+      "description": "Accept duplicate keys inside params by overwriting instead of marking the object ambiguous."
+    },
+    {
+      "id": "ffi-create-unknown-fields-ignored",
+      "outcome": "killed",
+      "description": "Drop strict extra-field rejection from runtime.create params."
+    },
+    {
+      "id": "ffi-request-size-cap-disabled",
+      "outcome": "killed",
+      "description": "Stop enforcing the 2 MiB JSON request size limit at dispatch."
+    },
+    {
+      "id": "ffi-plain-error-invents-rule-index",
+      "outcome": "killed",
+      "description": "Attach a fabricated zero rule_index to plain API errors."
+    },
+    {
+      "id": "ffi-invalid-param-message-leaks-serde-detail",
+      "outcome": "killed",
+      "description": "Expose raw Serde diagnostics in the public INVALID_PARAMS message."
+    }
+  ],
+  "summary": {
+    "selected": 51,
+    "killed": 51,
+    "survived": 0,
+    "invalid_compile": 0,
+    "error": 0,
+    "detection_percent": 100.0,
+    "all_selected_killed": true
+  },
+  "unverified": [
+    "This bounded selected campaign is not a whole-program mutation score and does not establish all equivalent or surviving mutants.",
+    "No enforced mutation threshold, security/protocol mutation suite, continuous campaign or clean-host CI is claimed."
+  ],
+  "limitations": [
+    "Each mutation is a reviewed semantic replacement in one production crate source; tests are the existing workspace package suite, not an independent oracle rerun.",
+    "Compilation failures are excluded as invalid, never counted as kills; runner errors abort without a passing report.",
+    "Killed mutants show sensitivity of existing tests to those edits only; device, real-account and live-network behavior remain outside this campaign."
+  ]
+}

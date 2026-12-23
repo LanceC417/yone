@@ -1,0 +1,26 @@
+{
+  "schema": "yone.q0.msrv-execution.v1",
+  "declared_msrv": "1.85",
+  "rustc": "rustc 1.85.0 (4d91de4e4 2025-02-17)",
+  "cargo": "cargo 1.85.0 (d73d2caf9 2024-12-31)",
+  "host": "aarch64-apple-darwin",
+  "command": "cargo test --workspace --locked --offline",
+  "network_mode": "offline",
+  "toolchain_isolation": "isolated rustup home; repository and user toolchains untouched",
+  "status": "passed",
+  "exit_code": 0,
+  "suites": 60,
+  "doc_test_suites": 4,
+  "totals": {
+    "passed": 306,
+    "failed": 0,
+    "ignored": 0
+  },
+  "packages": {
+    "yone-core": 76,
+    "yone-runtime": 85,
+    "yone-ffi": 38,
+    "yone-testkit": 107
+  },
+  "scope": "Recorded local execution on the working tree of 2026-12-23 with the declared minimum; no claim about future revisions or other hosts. This file is evidence, not an installation request."
+}

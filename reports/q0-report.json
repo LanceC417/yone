@@ -1,0 +1,1077 @@
+{
+  "schema": "yone.q0.evidence-report.v1",
+  "generated_by": "scripts/q0_report.py",
+  "status": "incomplete",
+  "environment": {
+    "os": "darwin",
+    "machine": "arm64",
+    "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "note": "local host run without timestamp so the checked-in report is reviewable; rerun for current evidence"
+  },
+  "gates": [
+    {
+      "id": "rustfmt",
+      "status": "pass",
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "workspace-rust-tests",
+      "status": "pass",
+      "totals": {
+        "passed": 306,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0,
+        "executed": 306
+      },
+      "parse_errors": [],
+      "packages": [
+        {
+          "name": "yone-core",
+          "status": "pass",
+          "exit_code": 0,
+          "suites": [
+            {
+              "id": "yone-core::unit:src/lib.rs",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/q0_policy_boundaries.rs",
+              "status": "pass",
+              "passed": 6,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/qf06_hardening.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/qf06_policy.rs",
+              "status": "pass",
+              "passed": 19,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/qf08_random_sentinels.rs",
+              "status": "pass",
+              "passed": 2,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/rules.rs",
+              "status": "pass",
+              "passed": 10,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/s5_import_preview.rs",
+              "status": "pass",
+              "passed": 10,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/s5_named_outbound.rs",
+              "status": "pass",
+              "passed": 16,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::integration:tests/s5_slices.rs",
+              "status": "pass",
+              "passed": 9,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-core::doc:yone_core",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            }
+          ],
+          "totals": {
+            "passed": 76,
+            "failed": 0,
+            "ignored": 0,
+            "measured": 0,
+            "filtered_out": 0
+          },
+          "parse_errors": []
+        },
+        {
+          "name": "yone-runtime",
+          "status": "pass",
+          "exit_code": 0,
+          "suites": [
+            {
+              "id": "yone-runtime::unit:src/lib.rs",
+              "status": "pass",
+              "passed": 19,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/mixed.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/qf08_runtime_gaps.rs",
+              "status": "pass",
+              "passed": 11,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/qf09_tokio_http_relay.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_atomic_reload.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_manual_select_runtime.rs",
+              "status": "pass",
+              "passed": 2,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_named_accounting.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_named_failures.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_named_flows.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_named_matrix.rs",
+              "status": "pass",
+              "passed": 12,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_named_outbound.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_named_plain_http.rs",
+              "status": "pass",
+              "passed": 2,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_named_timers.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_observer_exit.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_observer_exit_registry.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/s5_outbound_fuzz.rs",
+              "status": "pass",
+              "passed": 9,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::doc:yone_runtime",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            }
+          ],
+          "totals": {
+            "passed": 85,
+            "failed": 0,
+            "ignored": 0,
+            "measured": 0,
+            "filtered_out": 0
+          },
+          "parse_errors": []
+        },
+        {
+          "name": "yone-ffi",
+          "status": "pass",
+          "exit_code": 0,
+          "suites": [
+            {
+              "id": "yone-ffi::unit:src/lib.rs",
+              "status": "pass",
+              "passed": 6,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/ffi_contract.rs",
+              "status": "pass",
+              "passed": 20,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/qf07_concurrency.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/qf07_start_destroy_race.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/qf08_random_responses.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/qf08_request_error_redaction.rs",
+              "status": "pass",
+              "passed": 2,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/s5_named_ffi.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/s5_named_fuzz.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/strict_object_contract.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::doc:yone_ffi",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            }
+          ],
+          "totals": {
+            "passed": 38,
+            "failed": 0,
+            "ignored": 0,
+            "measured": 0,
+            "filtered_out": 0
+          },
+          "parse_errors": []
+        },
+        {
+          "name": "yone-testkit",
+          "status": "pass",
+          "exit_code": 0,
+          "suites": [
+            {
+              "id": "yone-testkit::unit:src/lib.rs",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/clock_contract.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/dns_contract.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/fault_plan.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/network_contract.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/q0_network_boundaries.rs",
+              "status": "pass",
+              "passed": 10,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/q0_scripted_peer_boundaries.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf02_library_waits.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf02_relay_handshake_deadline.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf02_stop_cancellation.rs",
+              "status": "pass",
+              "passed": 2,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf04_bind_accept_faults.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf04_faults.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf04_operation_faults.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf04_peers.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf05_budget_observation.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf05_lifecycle_boundaries.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf05_mixed_stop_matrix.rs",
+              "status": "pass",
+              "passed": 2,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf05_resource_probe.rs",
+              "status": "pass",
+              "passed": 7,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf05_stop_races.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf08_engine_debug.rs",
+              "status": "pass",
+              "passed": 2,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf08_tracked_lifecycle.rs",
+              "status": "pass",
+              "passed": 7,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf09_plain_http_isolation.rs",
+              "status": "pass",
+              "passed": 7,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/runtime_deterministic.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/shared_env_contract.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/shared_stream_contract.rs",
+              "status": "pass",
+              "passed": 3,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/stream_contract.rs",
+              "status": "pass",
+              "passed": 4,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::doc:yone_testkit",
+              "status": "pass",
+              "passed": 0,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            }
+          ],
+          "totals": {
+            "passed": 107,
+            "failed": 0,
+            "ignored": 0,
+            "measured": 0,
+            "filtered_out": 0
+          },
+          "parse_errors": []
+        }
+      ],
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "documentation-structure",
+      "status": "pass",
+      "counts": {
+        "paired documents": 43,
+        "explicit language switches": 86,
+        "stable IDs per pair": 224,
+        "local links": 394,
+        "repository paths checked": 412,
+        "root file references checked": 44,
+        "headings": 740,
+        "table rows": 986,
+        "Mermaid diagrams": 20,
+        "public C header references checked": 8,
+        "documented path placeholders": 8,
+        "external links (not fetched)": 2,
+        "anchored links checked": 8
+      },
+      "scope": "structural and public-context checks only; semantic and translation quality are not machine-proven",
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "report-generator-self-tests",
+      "status": "pass",
+      "tests_run": 25,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "fuzz-runner-self-tests",
+      "status": "pass",
+      "tests_run": 20,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "coverage-runner-self-tests",
+      "status": "pass",
+      "tests_run": 10,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "mutation-runner-self-tests",
+      "status": "pass",
+      "tests_run": 14,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "semantic-runner-self-tests",
+      "status": "pass",
+      "tests_run": 10,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "interop-runner-self-tests",
+      "status": "pass",
+      "tests_run": 8,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "corpus-runner-self-tests",
+      "status": "pass",
+      "tests_run": 18,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "bounded-config-fuzz-smoke",
+      "seed": 1498369605,
+      "rounds_completed": 256,
+      "max_bytes": 8192,
+      "outcome": "no_findings_observed",
+      "probe_origin": "trusted_local_build",
+      "responses": {
+        "err": 156,
+        "invalid_utf8": 61,
+        "ok": 39
+      },
+      "mutation_kind_counts": {
+        "byte": 107,
+        "line": 99,
+        "structured": 106,
+        "truncate": 99,
+        "unicode_boundary": 100
+      },
+      "status": "pass",
+      "scope": "one fixed-seed bounded parser campaign; clean means no listed oracle failure was observed, not absence of defects or coverage",
+      "matches_checked_in_report": true,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "bounded-semantic-config-fuzz-smoke",
+      "status": "pass",
+      "seed": 1498369605,
+      "configs": 64,
+      "requests": 7729,
+      "scope": "one fixed-seed bounded valid-config normalization and decision-oracle campaign; no finding is not proof of absence or measured coverage",
+      "matches_checked_in_report": true,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "bounded-live-independent-peer-smoke",
+      "status": "pass",
+      "case_count": 4,
+      "scope": "four bounded loopback cases through the standalone runtime example and independent Python fixtures; no finding is not proof of absence, remote protocol interoperability or measured coverage",
+      "matches_checked_in_report": true,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "bounded-persistent-corpus-smoke",
+      "status": "pass",
+      "seed": 1498369605,
+      "generated_rounds": 4096,
+      "corpus_entry_replays": 11,
+      "checks_total": 4107,
+      "scope": "one fixed-seed bounded campaign of eight derived parser batches plus eleven checked-in recipe replays; no coverage, semantic correctness, remote protocol or continuous fuzzing is tested and it is not proof of absence",
+      "matches_checked_in_report": true,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "bounded-selected-workspace-mutation-smoke",
+      "status": "pass",
+      "exit_code": 0,
+      "baseline_tests_passed": 199,
+      "baseline_tests_failed": 0,
+      "baselines": [
+        {
+          "crate": "yone-core",
+          "path": "crates/yone-core/src/lib.rs",
+          "tests_passed": 76,
+          "tests_failed": 0
+        },
+        {
+          "crate": "yone-runtime",
+          "path": "crates/yone-runtime/src/outbound.rs",
+          "tests_passed": 85,
+          "tests_failed": 0
+        },
+        {
+          "crate": "yone-ffi",
+          "path": "crates/yone-ffi/src/lib.rs",
+          "tests_passed": 38,
+          "tests_failed": 0
+        }
+      ],
+      "selected_mutants": 51,
+      "killed": 51,
+      "survived": 0,
+      "invalid_compile": 0,
+      "runner_errors": 0,
+      "detection_percent": 100.0,
+      "all_selected_killed": true,
+      "by_crate": {
+        "yone-core": {
+          "baseline_tests": 76,
+          "selected_mutants": 34,
+          "killed": 34,
+          "survived": 0,
+          "invalid_compile": 0
+        },
+        "yone-runtime": {
+          "baseline_tests": 85,
+          "selected_mutants": 9,
+          "killed": 9,
+          "survived": 0,
+          "invalid_compile": 0
+        },
+        "yone-ffi": {
+          "baseline_tests": 38,
+          "selected_mutants": 8,
+          "killed": 8,
+          "survived": 0,
+          "invalid_compile": 0
+        }
+      },
+      "report_status": "all_selected_mutants_killed",
+      "scope": "51 reviewed semantic mutations across production sources in yone-core, yone-runtime, yone-ffi; each was compiled and run once against its package's existing offline tests in a fresh isolated workspace. This is selected-only sensitivity evidence, not a whole-program mutation score, enforced threshold or CI.",
+      "note": "invalid_compile outcomes are reported separately and never counted as killed; nonzero runner errors abort without a report and survived or invalid mutants cannot pass this gate",
+      "matches_checked_in_report": true,
+      "evidence_origin": "current_run"
+    },
+    {
+      "id": "coverage-baseline-audit",
+      "evidence_origin": "checked_in_local_measurement",
+      "fresh_measurement": false,
+      "path": "reports/q0-coverage.json",
+      "recorded_sha256": "90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd",
+      "sha256": "90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd",
+      "sha256_matches_recorded": true,
+      "recomputed": {
+        "scopes": {
+          "core": {
+            "lines": {
+              "count": 1554,
+              "covered": 1535,
+              "available": true,
+              "percent": 98.78
+            },
+            "functions": {
+              "count": 151,
+              "covered": 150,
+              "available": true,
+              "percent": 99.34
+            },
+            "regions": {
+              "count": 1023,
+              "covered": 1011,
+              "available": true,
+              "percent": 98.83
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          },
+          "runtime": {
+            "lines": {
+              "count": 3438,
+              "covered": 3162,
+              "available": true,
+              "percent": 91.97
+            },
+            "functions": {
+              "count": 265,
+              "covered": 251,
+              "available": true,
+              "percent": 94.72
+            },
+            "regions": {
+              "count": 1806,
+              "covered": 1563,
+              "available": true,
+              "percent": 86.54
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          },
+          "ffi": {
+            "lines": {
+              "count": 680,
+              "covered": 645,
+              "available": true,
+              "percent": 94.85
+            },
+            "functions": {
+              "count": 66,
+              "covered": 54,
+              "available": true,
+              "percent": 81.82
+            },
+            "regions": {
+              "count": 356,
+              "covered": 328,
+              "available": true,
+              "percent": 92.13
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          },
+          "testkit_dev": {
+            "lines": {
+              "count": 1785,
+              "covered": 1683,
+              "available": true,
+              "percent": 94.29
+            },
+            "functions": {
+              "count": 239,
+              "covered": 213,
+              "available": true,
+              "percent": 89.12
+            },
+            "regions": {
+              "count": 798,
+              "covered": 714,
+              "available": true,
+              "percent": 89.47
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          },
+          "production": {
+            "lines": {
+              "count": 5672,
+              "covered": 5342,
+              "available": true,
+              "percent": 94.18
+            },
+            "functions": {
+              "count": 482,
+              "covered": 455,
+              "available": true,
+              "percent": 94.4
+            },
+            "regions": {
+              "count": 3185,
+              "covered": 2902,
+              "available": true,
+              "percent": 91.11
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          }
+        },
+        "file_count": 17,
+        "production_file_count": 9
+      },
+      "status": "pass",
+      "reason": "checked-in locally measured raw-src coverage record matches its digest, self-consistent toolchain, recomputes consistently and its source inventory matches the current workspace; q0_report.py does not rerun coverage and this is not a production-only claim"
+    }
+  ],
+  "evidence_model": {
+    "fresh_this_invocation": [
+      "rustfmt",
+      "workspace-rust-tests",
+      "documentation-structure",
+      "report-generator-self-tests",
+      "fuzz-runner-self-tests",
+      "coverage-runner-self-tests",
+      "mutation-runner-self-tests",
+      "semantic-runner-self-tests",
+      "interop-runner-self-tests",
+      "corpus-runner-self-tests",
+      "bounded-config-fuzz-smoke",
+      "bounded-semantic-config-fuzz-smoke",
+      "bounded-live-independent-peer-smoke",
+      "bounded-persistent-corpus-smoke",
+      "bounded-selected-workspace-mutation-smoke"
+    ],
+    "checked_in_local_measurement_only": [
+      "coverage-baseline-audit"
+    ],
+    "note": "Gates in fresh_this_invocation were executed by this invocation. coverage-baseline-audit has fresh_measurement=false: it audits the checked-in locally measured raw-src record's digest, self-consistent toolchain provenance, exact current source inventory and recomputed metrics; it does not run coverage or turn it into production-only coverage. A mismatched recorded toolchain, changed limitations or source inventory drift makes that gate unverified, not a fresh pass; drift lists recorded-versus-disk paths only. Unverified entries remain explicit non-claims."
+  },
+  "skipped": [],
+  "unverified": [
+    {
+      "id": "qf01-resource-budgets-and-sink",
+      "status": "unverified",
+      "reason": "A finite session admission budget and bounded observation sink exist through RuntimeEnv and pass shared TokioEnv/TestEnv checks; testkit-only operation-level connect/resolve/bind/accept error/stall rules pass targeted engine cases on both adapters, including ten injected binding/accept error kinds and cancellation of stalled lifecycle operations; ProbeEnv counts runtime task/timeout lifecycle on both adapters. These are not production fault injection or measured OS failure coverage: broader real OS fault kinds, socket/buffer/DNS-admission probes and operational slow-sink stress are still unmeasured."
+    },
+    {
+      "id": "qf02-retries-library-waits-real-clock",
+      "status": "unverified",
+      "reason": "Development-only QF-02 tests drive Tokio Notify, Semaphore, mpsc, oneshot and Mutex waits through explicit RuntimeEnv timeouts: a ManualClock exact deadline cancels all five pending waits; a stored notification remains available, the semaphore permit stays held, a queued mpsc message remains receivable, the dropped oneshot receiver is reported to its sender and the cancelled mutex waiter does not retain ownership. Early completion and task abort remove timers on both TokioEnv and TestEnv. Two development-only cases cancel an in-progress Engine::stop with cleanup pending on both adapters: a same-port restart waits for prior listener completion instead of BIND_FAILED, and a later stop waits for cleanup, joins an admitted session and publishes cancelled:1 with zero bytes before stopped, with ordered observations and no active resources; both passed 30 repetitions. Three manual-clock TestEnv regressions (ADR-0015) verify that an established HTTP CONNECT, SOCKS5 CONNECT or streaming plain-HTTP relay releases the handshake timeout and survives a ten-second advance without leaking a pending timer or dropping later bytes. They are development-deterministic tests, not a real-clock exact-boundary suite. No production retry/backoff policy exists; the later ADR-0013 C ABI request-error and ADR-0014 strict HTTP request-validation regressions add no clock or retry evidence, nor do the two ADR-0016 authority-consistent Host-forwarding or two ADR-0017 Connection-option cases add clock or retry evidence."
+    },
+    {
+      "id": "qf05-probes-and-race-rollback",
+      "status": "unverified",
+      "reason": "Session active/peak/waiting snapshots, bounded observation drops and sink-panic isolation, startup/shutdown boundary cases, explicit cancellation terminal accounting and zero-byte events during stopped stalled dial/partial handshake/active relay pass on both adapters. ProbeEnv task/timeout lifecycle counts and real Tokio expiry cases pass; six additional live runtime tests cover malformed heads/authorities, bad forward targets, SOCKS replies, observer outcomes and bind recovery. Four development-only cases on both adapters inject five error kinds at bind and accept: typed BIND_FAILED leaves no state/listener/session/resource/event and recovers on retry; cancelled stalled bind releases start serialization; accept errors admit/account no session; stalled accept stops without admitting or emitting a session. Hits, exhaustion and bounded observations are asserted; these are testkit-only rules. Separately, a real C ABI start-versus-destroy regression now passes after per-handle lifecycle serialization and permanent retirement. Cancellation-safe engine lifecycle completion (ADR-0012) adds two development-only cases on both adapters covering restart and later-stop cancellation accounting. These cover reported lifecycle races, not socket buffers, DNS permits, OS threads/FDs, multi-resource rollback or all stop/interleaving matrices. ADR-0015 fixes the handshake-timeout scope so established relays no longer retain it; a ProbeEnv expectation was corrected accordingly. Its three new regressions use deterministic TestEnv only, not real OS resource probes. Partial-relay byte accounting remains unmeasured. The later ADR-0013 FFI request-error regressions, two ADR-0014 strict pre-dial HTTP request-validation regressions two ADR-0016 authority-consistent Host-forwarding tests and two ADR-0017 Connection-option regressions add neither lifecycle nor resource-probe evidence."
+    },
+    {
+      "id": "qf06-persistent-fuzz-and-minimizer",
+      "status": "unverified",
+      "reason": "A local bounded parser fuzz runner/ddmin and an independent seeded configuration/decision semantic oracle exist (64 configs, 7729 recorded requests). The persistent-corpus runner replays 11 checked-in recipe-only entries and runs eight derived batches of 512 parser probes (4096 generated, 4107 checks overall in the recorded smoke), with recipe regeneration, state/artifact validation and 18 self-tests. No continuous or long-horizon campaign, broader semantic corpus or measured trace coverage exists."
+    },
+    {
+      "id": "qf08-wrapper-logs-panic-crash-output",
+      "status": "unverified",
+      "reason": "Randomized core sentinels, a runtime observation Debug/JSON rejection scenario, two Engine wrapper Debug tests using fresh OS-random 48-character secrets (development and default production environments, before/after start, only control/resource metadata admitted) and a 24-round randomized real C ABI error/success response audit exclude tested secrets; three real C ABI nested-Tokio-host calls exercise generic panic containment and destroy restore. The latest real C ABI request-shape handling (ADR-0013) no longer reflects unknown methods, malformed envelopes or invalid typed parameters through serde or error text; a 24-round real-export OS-random sentinel regression and a control test preserving ordinary business names passed 30 consecutive full runs. Separately, two ADR-0014 runtime regressions verify strict pre-dial HTTP request validation and rejection diagnostics, not logging/tracing, raw panic/stderr payloads, OS crash dumps or the host native bridge; those remain unverified. The two later ADR-0016 absolute-form Host-forwarding regressions and two ADR-0017 Connection-option forwarding/rejection regressions do not change the FFI messages, logging, tracing or redaction boundaries."
+    },
+    {
+      "id": "qf09-remote-interop-and-persistent-fuzz",
+      "status": "unverified",
+      "reason": "Bounded offline parser, persistent-corpus recipe replay, and independent semantic configuration/decision campaigns plus testkit-only faults run locally. Six earlier actual-runtime tests exercise malformed HTTP/SOCKS input and bind failures; two later real-TokioEnv regressions reject eleven malformed or ambiguous plain-HTTP forms with exact 400 before origin dial, refuse three unsupported body forms without dialing and forward one ordinary GET once, with failed/direct byte accounting. Two later real-TokioEnv regressions (ADR-0016) verify absolute-form forwarding derives and replaces or inserts Host from the dialed target authority without transmitting a conflicting client Host. Two later real-TokioEnv regressions (ADR-0017) remove Connection-nominated custom fields across multiple headers, including case-insensitive ordinary names, before forwarding; five invalid or routing-sensitive Connection option cases return exact 400 before dialing. The live loopback smoke drives the production runtime via the standalone example with independently implemented Python origin/raw-echo/HTTP-proxy/SOCKS5 clients (four cases); no independent remote HTTP/SOCKS/SS/VMess/VLESS/Trojan/WireGuard/TLS peer, broad interoperability matrix or continuous fuzzing exists."
+    },
+    {
+      "id": "coverage-line-branch",
+      "status": "unverified",
+      "reason": "A fresh local raw-src coverage baseline for this delivery is checked in at reports/q0-coverage.json, measured by scripts/q0_coverage.py under exact MSRV Rust/Cargo 1.85.0 with matching rustup llvm-tools LLVM 19.1.7. The strict runner exited 0 with no LLVM diagnostics. This host's active Rust 1.95.0 / LLVM 22.1.2 with matching isolated llvm-tools also ran but was refused because llvm-cov export emitted warning: 94 functions have mismatched data despite exit 0; that warning was not ignored and no report from that run was accepted. Current scopes: core src 1535/1554 lines (98.78%), runtime src 3162/3438 (91.97%), ffi src 645/680 (94.85%), production src aggregate 5342/5672 (94.18%) and dev-only testkit src 1683/1785 (94.29%); functions core 150/151, runtime 251/265, ffi 54/66, production aggregate 455/482, testkit dev 213/239. The report includes the new preview.rs, outbound.rs and inline snapshot_tests.rs source; the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, so these numbers are not production-only. reports/q0-coverage.json SHA-256 90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd. q0_report.py audits that previously captured local measurement but does not rerun coverage; branch coverage remains unmeasured (no branch counters are emitted), and thresholds, critical-path/trajectory coverage and production-only metrics remain unverified."
+    },
+    {
+      "id": "mutation-fault-detection",
+      "status": "unverified",
+      "reason": "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (76 core, 85 runtime and 38 FFI baseline tests; 199 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."
+    },
+    {
+      "id": "release-ci-and-clean-host",
+      "status": "unverified",
+      "reason": "This report records commands on one local host; no project release CI, clean-host build matrix or external real-device rerun is claimed."
+    },
+    {
+      "id": "real-device-external-host",
+      "status": "unverified",
+      "reason": "The earlier HarmonyOS device checks belong to a temporary external host integration and are historical evidence, not rerun or generalized by this local Rust workspace."
+    }
+  ],
+  "limitations": [
+    "Only the gate entries above are executed observations; unverified entries are explicit non-claims, not successes.",
+    "Passing tests do not establish coverage or mutation thresholds, protocol interoperability, or platform release readiness.",
+    "The report is a point-in-time local record and must be regenerated after changes."
+  ]
+}

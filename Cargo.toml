@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/yone-core", "crates/yone-runtime", "crates/yone-ffi", "crates/yone-testkit"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+description = "A Rust-native network proxy kernel built for all major platforms and device classes."
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9.34"
+tokio = { version = "1.40", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = 0
+strip = "debuginfo"
+panic = "unwind"

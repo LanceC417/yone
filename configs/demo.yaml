@@ -1,0 +1,15 @@
+# Yone v0.1 演示配置：仅回环代理，无真实远端节点。
+# 该配置只验证配置加载、规则判定、生命周期和直连/拒绝数据面。
+mode: rule
+mixed-port: 17890
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+rules:
+  - DOMAIN-SUFFIX,ads.invalid,REJECT
+  - DOMAIN,blocked.invalid,REJECT
+  - DOMAIN-SUFFIX,example.com,DIRECT
+  - DOMAIN,localhost,DIRECT
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR6,::1/128,DIRECT,no-resolve
+  - MATCH,REJECT

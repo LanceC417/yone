@@ -1,0 +1,380 @@
+{
+  "schema": "yone.q0-corpus-fuzz.report.v1",
+  "kind": "bounded_corpus_campaign",
+  "status": "no-findings-observed",
+  "campaign": {
+    "master_seed": 1498369605,
+    "batches_requested": 8,
+    "batches_completed": 8,
+    "rounds_per_batch": 512,
+    "rounds_requested": 4096,
+    "rounds_generated": 4096,
+    "rounds_completed": 4096,
+    "max_bytes": 8192,
+    "timeout_seconds": 2.0,
+    "batch_seeds": [
+      1500688388923092539,
+      1631277105383345927,
+      1590772075773111685,
+      5100436514586442064,
+      7902965373942261668,
+      409684472222319719,
+      1044421983605574156,
+      8965742897187992685
+    ],
+    "batches": [
+      {
+        "batch": 1,
+        "seed": 1500688388923092539,
+        "rounds_completed": 512,
+        "responses": {
+          "err": 344,
+          "invalid_utf8": 106,
+          "ok": 62
+        },
+        "mutation_kind_counts": {
+          "byte": 208,
+          "line": 214,
+          "structured": 207,
+          "truncate": 195,
+          "unicode_boundary": 186
+        },
+        "min_generated_bytes": 0,
+        "max_generated_bytes": 636
+      },
+      {
+        "batch": 2,
+        "seed": 1631277105383345927,
+        "rounds_completed": 512,
+        "responses": {
+          "err": 338,
+          "invalid_utf8": 115,
+          "ok": 59
+        },
+        "mutation_kind_counts": {
+          "byte": 196,
+          "line": 203,
+          "structured": 219,
+          "truncate": 207,
+          "unicode_boundary": 200
+        },
+        "min_generated_bytes": 0,
+        "max_generated_bytes": 633
+      },
+      {
+        "batch": 3,
+        "seed": 1590772075773111685,
+        "rounds_completed": 512,
+        "responses": {
+          "err": 328,
+          "invalid_utf8": 131,
+          "ok": 53
+        },
+        "mutation_kind_counts": {
+          "byte": 205,
+          "line": 217,
+          "structured": 229,
+          "truncate": 202,
+          "unicode_boundary": 182
+        },
+        "min_generated_bytes": 0,
+        "max_generated_bytes": 632
+      },
+      {
+        "batch": 4,
+        "seed": 5100436514586442064,
+        "rounds_completed": 512,
+        "responses": {
+          "err": 337,
+          "invalid_utf8": 116,
+          "ok": 59
+        },
+        "mutation_kind_counts": {
+          "byte": 198,
+          "line": 241,
+          "structured": 192,
+          "truncate": 200,
+          "unicode_boundary": 209
+        },
+        "min_generated_bytes": 0,
+        "max_generated_bytes": 639
+      },
+      {
+        "batch": 5,
+        "seed": 7902965373942261668,
+        "rounds_completed": 512,
+        "responses": {
+          "err": 323,
+          "invalid_utf8": 126,
+          "ok": 63
+        },
+        "mutation_kind_counts": {
+          "byte": 182,
+          "line": 202,
+          "structured": 194,
+          "truncate": 217,
+          "unicode_boundary": 221
+        },
+        "min_generated_bytes": 0,
+        "max_generated_bytes": 642
+      },
+      {
+        "batch": 6,
+        "seed": 409684472222319719,
+        "rounds_completed": 512,
+        "responses": {
+          "err": 335,
+          "invalid_utf8": 133,
+          "ok": 44
+        },
+        "mutation_kind_counts": {
+          "byte": 216,
+          "line": 201,
+          "structured": 211,
+          "truncate": 212,
+          "unicode_boundary": 208
+        },
+        "min_generated_bytes": 0,
+        "max_generated_bytes": 664
+      },
+      {
+        "batch": 7,
+        "seed": 1044421983605574156,
+        "rounds_completed": 512,
+        "responses": {
+          "err": 333,
+          "invalid_utf8": 124,
+          "ok": 55
+        },
+        "mutation_kind_counts": {
+          "byte": 172,
+          "line": 202,
+          "structured": 209,
+          "truncate": 209,
+          "unicode_boundary": 234
+        },
+        "min_generated_bytes": 0,
+        "max_generated_bytes": 671
+      },
+      {
+        "batch": 8,
+        "seed": 8965742897187992685,
+        "rounds_completed": 512,
+        "responses": {
+          "err": 344,
+          "invalid_utf8": 95,
+          "ok": 73
+        },
+        "mutation_kind_counts": {
+          "byte": 209,
+          "line": 202,
+          "structured": 213,
+          "truncate": 196,
+          "unicode_boundary": 179
+        },
+        "min_generated_bytes": 2,
+        "max_generated_bytes": 654
+      }
+    ]
+  },
+  "corpus": {
+    "entries_replayed": 11,
+    "entries_passed": 11,
+    "entries_failed": 0,
+    "findings_replayed": 0,
+    "findings_reproduced": 0,
+    "entries_newly_persisted": 0,
+    "entries_capacity_skipped": 0,
+    "state_updated": false,
+    "entries": [
+      {
+        "id": "gen-03a7de70a8e528a7",
+        "seed": 1498369605,
+        "round": 1,
+        "max_bytes": 8192,
+        "mutations": [
+          "line:join",
+          "structured:append_fragment",
+          "structured:insert_snippet"
+        ],
+        "config_hex_sha256": "2dd507589d7cc04e4fc48e9534c55f1539827681825bd1c1bf9cbaec055aef52",
+        "config_length": 116
+      },
+      {
+        "id": "gen-ea5ed586f4e66822",
+        "seed": 1498369605,
+        "round": 2,
+        "max_bytes": 8192,
+        "mutations": [
+          "line:duplicate"
+        ],
+        "config_hex_sha256": "ffd5bbecc51aa0ccb663e30ecc5731505df007466faaaddaa7ce493b18832f22",
+        "config_length": 137
+      },
+      {
+        "id": "gen-a8b941c41af0b0a7",
+        "seed": 1498369605,
+        "round": 6,
+        "max_bytes": 8192,
+        "mutations": [
+          "structured:indent_dedent",
+          "truncate:cut",
+          "unicode_boundary:insert_boundary_token"
+        ],
+        "config_hex_sha256": "f7aeb81d0a3f23aa398192c482fb338b90e52ac894454937462eb16baf4d4487",
+        "config_length": 40
+      },
+      {
+        "id": "gen-aebbdccb45779953",
+        "seed": 1498369605,
+        "round": 7,
+        "max_bytes": 8192,
+        "mutations": [
+          "truncate:cut"
+        ],
+        "config_hex_sha256": "0362016ac5f952199d7d2149f48a1c5669806937ea87dbe4c21a0073ff9e866e",
+        "config_length": 7
+      },
+      {
+        "id": "gen-438e141941f02e77",
+        "seed": 1498369605,
+        "round": 9,
+        "max_bytes": 8192,
+        "mutations": [
+          "unicode_boundary:cut_inside_multibyte",
+          "structured:append_fragment"
+        ],
+        "config_hex_sha256": "3551564c3d1ed9082c050f6dd9dafbee88a43769d959bb1448b080f021c71877",
+        "config_length": 98
+      },
+      {
+        "id": "gen-a85d7f026f6c8464",
+        "seed": 1498369605,
+        "round": 11,
+        "max_bytes": 8192,
+        "mutations": [
+          "structured:indent_dedent",
+          "byte:delete_range"
+        ],
+        "config_hex_sha256": "8f21e0f6b2cbd68f76ce112f8ee758522eb0a3458dba1f5137b962d4467b86c0",
+        "config_length": 58
+      },
+      {
+        "id": "gen-c9313af0c4d37d53",
+        "seed": 1498369605,
+        "round": 12,
+        "max_bytes": 8192,
+        "mutations": [
+          "unicode_boundary:replace_multibyte_byte",
+          "truncate:cut",
+          "unicode_boundary:insert_boundary_token"
+        ],
+        "config_hex_sha256": "86e29fa8df7a9818bddc67b0799f507fa4e4ea636ed252a7b906ca7e7d33a843",
+        "config_length": 24
+      },
+      {
+        "id": "gen-e53f379fd8cc1f10",
+        "seed": 1498369605,
+        "round": 19,
+        "max_bytes": 8192,
+        "mutations": [
+          "byte:insert",
+          "unicode_boundary:cut_inside_multibyte",
+          "line:delete"
+        ],
+        "config_hex_sha256": "3ee1a6f83425ee34de8078e7597aee745145465c72e2b5e157dc3179e03a4e8a",
+        "config_length": 61
+      },
+      {
+        "id": "gen-38295b863f923571",
+        "seed": 1498369605,
+        "round": 21,
+        "max_bytes": 8192,
+        "mutations": [
+          "byte:bit_flip",
+          "structured:indent_dedent",
+          "byte:overwrite"
+        ],
+        "config_hex_sha256": "42ea8c16e30bf9511d0330f7209e7175b4f6abbcd2fe4167b864f99303ccc053",
+        "config_length": 67
+      },
+      {
+        "id": "gen-1546ce9e22d24d74",
+        "seed": 1498369605,
+        "round": 23,
+        "max_bytes": 8192,
+        "mutations": [
+          "byte:delete_range"
+        ],
+        "config_hex_sha256": "dc974e8a134742edc611d42cfed7fdb79973cad057b7627e11832c525db6b9ab",
+        "config_length": 579
+      },
+      {
+        "id": "gen-ad1b877d9629cf93",
+        "seed": 1498369605,
+        "round": 160,
+        "max_bytes": 8192,
+        "mutations": [
+          "structured:indent_dedent",
+          "unicode_boundary:insert_boundary_token",
+          "structured:perturb_sequence"
+        ],
+        "config_hex_sha256": "2692cdfa0a1481070a5f09ac102a315ce9df53dc5914f6dffe0c45dcc470e32a",
+        "config_length": 317
+      }
+    ]
+  },
+  "totals": {
+    "generated_rounds": 4096,
+    "corpus_entry_replays": 11,
+    "stored_finding_replays": 0,
+    "checks_total": 4107,
+    "digest_checks": 11
+  },
+  "findings": [],
+  "errors": [],
+  "scope": {
+    "entry_point": "yone_core::parse_config via development-only config_probe line protocol",
+    "generator": "scripts/q0_fuzz.py CaseGenerator",
+    "mutation_families": [
+      "structured",
+      "byte",
+      "line",
+      "unicode_boundary",
+      "truncate"
+    ],
+    "failure_oracle": "q0_fuzz.ProbeSession/observe_once: Rust panic, nonzero exit, timeout, protocol anomaly",
+    "coverage_measured": false,
+    "semantic_conformance_judged": false,
+    "generated_inputs": "synthetic schema-boundary configurations and mutations; no real subscriptions or credentials are accepted as CLI inputs",
+    "report_policy": "no raw configuration bytes, no input hex, no probe stdout/stderr diagnostics, no timestamps or workspace absolute paths"
+  },
+  "limits": {
+    "defaults": {
+      "master_seed": 1498369605,
+      "batches": 8,
+      "rounds_per_batch": 512,
+      "max_bytes": 8192,
+      "timeout_seconds": 2.0
+    },
+    "bounds": {
+      "max_batches": 16,
+      "max_rounds_per_batch": 4096,
+      "max_total_rounds": 8192,
+      "max_generated_bytes": 65536,
+      "max_corpus_entries": 128,
+      "max_findings": 16,
+      "max_reduce_attempts": 4096,
+      "max_manifest_bytes": 524288,
+      "max_artifact_bytes": 262144
+    },
+    "not_proven": [
+      "No source or branch coverage is measured; mutation adequacy is not established.",
+      "Only Rust panic, nonzero exit, per-request timeout and response-protocol anomalies reported by q0_fuzz are detected; semantic correctness and secret reflection by future bugs are not judged.",
+      "Generated inputs are bounded by batch count, rounds, max_bytes and timeout; checked-in entries are a curated fixed set, not evidence of broad corpus coverage.",
+      "Delta debugging is deterministic deletion-only minimization (1-minimal-ish under its line-then-byte fixed point), not global minimality; reduction may stop at its attempt budget.",
+      "Only the configuration parser via the development-only config_probe example is exercised; no protocol peers, network, FFI, runtime, CI scheduling or long-running fuzzing are covered."
+    ]
+  },
+  "disclaimer": "Bounded fixed-seed generated batches plus corpus replay only. No coverage is measured, only the q0_fuzz failure categories are checked, semantic conformance is not judged, and the report omits raw inputs by design. A clean run is not proof of absence of defects, not continuous fuzzing, and does not close QF-06, QF-09 or Q0."
+}

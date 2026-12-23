@@ -1,0 +1,18 @@
+{
+  "schema": "yone.q0.semantic-fuzz.report.v1",
+  "generator": "scripts/q0_semantic_fuzz.py",
+  "oracle": "independent-structured-policy-v1",
+  "status": "no-findings-observed",
+  "seed": 1498369605,
+  "configs": 64,
+  "requests": 7729,
+  "timeout_seconds": 10.0,
+  "bounded": true,
+  "scope": "generated valid configs, normalize/rule order/action and invalid hosts/ports",
+  "limitations": [
+    "not proof of absence",
+    "not parser syntax fuzzing",
+    "generated inputs are valid configurations",
+    "does not measure line/branch coverage or mutation detection"
+  ]
+}

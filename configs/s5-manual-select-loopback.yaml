@@ -1,0 +1,46 @@
+# Proposed candidate example for ADR-0029: both exact opt-ins are required.
+# Synthetic loopback data only; no listener is started and nothing here is
+# an approved or default route. Selection follows only the explicit select
+# edges; candidate order and health are never consulted.
+mode: rule
+mixed-port: 17893
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+s5-outbound: named-tcp-v1
+s5-select: manual-select-v1
+proxies:
+  - name: loopback-http-auth
+    type: http
+    server: 127.0.0.1
+    port: 18082
+    username: synthetic-manual-http-user
+    password: synthetic-manual-http-password
+  - name: loopback-socks-noauth
+    type: socks5
+    server: 127.0.0.1
+    port: 11082
+  - name: loopback-socks-auth
+    type: socks5
+    server: 127.0.0.1
+    port: 11083
+    username: synthetic-manual-socks-user
+    password: synthetic-manual-socks-password
+proxy-groups:
+  - name: primary-select
+    type: select
+    proxies:
+      - loopback-socks-noauth
+      - loopback-http-auth
+    select: loopback-http-auth
+  - name: nested-select
+    type: select
+    proxies:
+      - primary-select
+      - loopback-socks-auth
+    select: primary-select
+rules:
+  - DOMAIN,nested.s5.invalid,nested-select
+  - DOMAIN,manual.s5.invalid,primary-select
+  - DOMAIN,noauth.s5.invalid,loopback-socks-noauth
+  - MATCH,primary-select

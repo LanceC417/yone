@@ -1,0 +1,22 @@
+# B-only synthetic loopback example for s5-outbound: named-tcp-v1.
+# loopback-http is an executable declaration whose upstream would be HTTP
+# CONNECT at 127.0.0.1:18080. Credentials are synthetic placeholders for
+# future proxy authentication; this file starts no listener or connection.
+mode: rule
+mixed-port: 17891
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+s5-outbound: named-tcp-v1
+proxies:
+  - name: loopback-http
+    type: http
+    server: 127.0.0.1
+    port: 18080
+    username: synthetic-http-user
+    password: synthetic-http-password
+rules:
+  - DOMAIN,http.s5.invalid,loopback-http
+  - DOMAIN,blocked.s5.invalid,REJECT
+  - DOMAIN-SUFFIX,localhost,DIRECT
+  - MATCH,REJECT

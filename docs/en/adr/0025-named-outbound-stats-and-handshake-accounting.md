@@ -1,0 +1,65 @@
+English | [简体中文](../../zh-CN/adr/0025-named-outbound-stats-and-handshake-accounting.md)
+
+# ADR-0025: Named outbound transports, handshake accounting and additive stats
+
+- Status: Proposed — runtime-s5 delivery candidate in isolated staging; project-owner review and integration are required.
+- Date: 2026-12-22
+- Scope: `crates/yone-runtime` named-route session handling (`outbound.rs` and the narrow integration in `lib.rs`), with the `named-tcp-v1` configuration contract owned by `yone-core`. This record is additive and does not amend an accepted baseline.
+
+## Context
+
+Legacy DIRECT, REJECT and Unsupported routing, plain HTTP GET/HEAD response-only forwarding and their statistics remain the baseline. The opt-in strict configuration adds named upstream nodes using HTTP CONNECT (RFC 9110) or SOCKS5 TCP CONNECT (RFC 1928/1929). A named session must never dial the requested origin directly, must never fall back to DIRECT or another node, and must not expose inbound proxy credentials, upstream credentials or arbitrary remote error bytes.
+
+The existing runtime stats are a flat JSON shape. Adding named counters must not change legacy output or count a named success as DIRECT. The handshake timer must also be distinguished from the established tunnel lifetime: a long-lived CONNECT tunnel must survive the handshake deadline, while a stalled handshake must fail, release leases and expose only a generic client error.
+
+## Decision
+
+### 1. Opt-in route selection and no fallback
+
+Only a configuration selecting the strict named outbound mode can produce a named route. Legacy configurations keep their existing DIRECT/REJECT/Unsupported behavior. The runtime asks core to resolve the already-made decision; the returned endpoint is the only node the outbound path may resolve/connect. Only the configured node hostname may be resolved locally. The target hostname is sent as an authority to that node and is not resolved or connected by the proxy. REJECT and Unsupported terminate before any origin or upstream dial. Any named dial, handshake, reply or write error finishes as that named failure; there is no alternate node or DIRECT fallback.
+
+### 2. Outbound protocol modules
+
+The outbound state machine is separate from the inbound HTTP/SOCKS5 parsers.
+
+- **HTTP CONNECT:** send `CONNECT authority HTTP/1.1`, a matching `Host: authority`, and, when configured, `Proxy-Authorization: Basic base64(username:password)`. IPv6 authorities are bracketed; target ports must be nonzero. Response heads are limited to 32 KiB and require strict HTTP/1.0 or HTTP/1.1 syntax, a three-digit status, and valid header lines. Only a validated 2xx establishes a tunnel. 1xx, 3xx, 4xx, 5xx, unknown status codes, malformed headers, truncation, EOF and oversized heads are separate sanitized failure classes; non-2xx bodies and headers are never forwarded. Bytes read after a successful head are preserved once as tunnel payload. This ADR covers plaintext transport only; no TLS-to-upstream claim is made and HTTP Basic credentials are not confidential against an on-path observer.
+- **SOCKS5:** the client greeting offers `[0x05, 0x01, 0x00]` without configured credentials and only `[0x05, 0x01, 0x02]` with credentials. The server method must be one actually offered; `0xFF`, no common method and downgrade to no-auth are failures. RFC 1929 username/password lengths and reply status are strict. The CONNECT request uses an IPv4/IPv6 literal for literal targets or a domain name (ATYP 3, length 1..255) for domain targets, with a big-endian port. The reply parses VER, REP, RSV, exact address form and port; REP values 1..8 have distinct sanitized codes and unknown values fail separately. No read overruns the exact reply frame, so first tunnel payload remains in the socket and is relayed once.
+
+An established named tunnel forwards any prefetched bytes from either direction once and in order before bidirectional copying. Half-close behavior is retained. For an inbound SOCKS5 client, the CONNECT success reply is sent only after the upstream node has confirmed success. For HTTP CONNECT the client's `200 Connection Established` is sent only after upstream CONNECT success. A failed named session never receives a success reply.
+
+### 3. Named plain HTTP and established forwarding
+
+Inbound HTTP GET/HEAD with no request body may use the same named endpoint. Once the upstream tunnel is established, the proxy writes the existing validated rewritten ordinary HTTP headers through it exactly once, then copies only upstream-to-client response data with the existing EOF/flush/shutdown and bounded client-discard safety. Client bytes after the request head are never forwarded. Hop-by-hop and proxy-only headers, including inbound `Proxy-Authorization`, are not sent through the tunnel. Upstream CONNECT/SOCKS5 credentials remain in the outer upstream handshake and never enter forwarded headers or replies.
+
+### 4. Handshake deadlines and resource cleanup
+
+The existing runtime-environment timeout is the only clock. Dial and protocol handshake use the handshake budget; the timer covers negotiation, upstream dial, protocol handshake and writing the client's handshake success/failure reply. It is not applied to the established bidirectional relay. A tunnel that has completed its handshake therefore remains usable when a manual clock is advanced far beyond the deadline, while a stalled negotiation expires, releases its lease/permits and is reaped. Cancellation through engine stop remains distinct from failure: a named cancelled session counts as cancelled, not named_failed, and commits no business bytes.
+
+### 5. Raw-size boundary semantics and additive stats
+
+`StatsSnapshot` keeps its nine legacy fields and their JSON names/order. Four additive fields serialize only when nonzero:
+
+| Field | Meaning |
+| --- | --- |
+| `proxied` | Successful terminal named sessions (HTTP CONNECT or SOCKS5 upstream). Never increments `direct`. |
+| `named_failed` | Failed named-route sessions, a diagnostic subset of `failed`, not a separate terminal state. |
+| `handshake_bytes_up` | Named-route handshake request bytes sent by the client side and proxy-to-upstream request/auth/command bytes actually written. |
+| `handshake_bytes_down` | Named-route handshake bytes actually read from the upstream per protocol and complete client handshake replies successfully written. On a successful named terminal only, the exact upstream prefetched payload is reclassified into business `bytes_down`; on failure or cancellation all upstream bytes read remain here. |
+
+Legacy JSON is unchanged when the additive counters are zero. Terminal conservation remains `accepted = active + direct + proxied + rejected + unsupported + failed + cancelled`; `named_failed` is already included in `failed`. Bytes are recorded as follows.
+
+- `bytes_up`/`bytes_down` are business bytes only: tunneled payload plus ordinary HTTP headers/response bytes as in the baseline. Upstream/client handshake frames are separate. Tunnel payload, including bytes coalesced with an upstream HTTP CONNECT success reply, is never double-counted as handshake.
+- Named business bytes are committed only by a successful named terminal. `NamedFailed` and cancelled sessions commit no tunnel business bytes, including bytes already moved during the attempt. A successful established relay's counters are committed at terminal completion rather than progressively while active.
+- Upstream HTTP/SOCKS5 handshake bytes enter the counters only after each actual successful read or write, for bytes actually accepted by the socket. No intended, unsent or failed write is charged. If the handshake is cancelled or timed out, only upstream bytes already counted remain in `handshake_bytes_up/down`.
+- Client-facing handshake replies are counted only after their complete `write_all` succeeds. A partial/failed generic HTTP error reply contributes zero; the inbound SOCKS5 method-selection reply is not counted. Client handshake input (the inbound CONNECT/plain request/SOCKS5 greeting and request bytes) is added when that named handshake starts.
+- For HTTP CONNECT upstream, each received read, including payload coalesced with a validated 2xx reply, stays in handshake-down while the attempt runs. Only the successful named terminal reclassifies the exact upstream prefetched payload length from handshake-down into business `bytes_down`; this is an accounting reclassification, not a second wire read. On non-2xx, malformed, truncated or timed-out replies no prefetched payload is forwarded. If a relay is established and payload is forwarded but the session later ends as `NamedFailed`, is cancelled or panics, all upstream bytes actually read stay in handshake-down and no tunnel business bytes are committed, even if the peer already received some of them. For SOCKS5 only exact reply frames are read and accounted as handshake-down; any first payload remains outside the handshake reads and follows the same success-only business commit rule.
+
+The generic client failure response is a fixed local 502 for inbound HTTP or SOCKS5 reply code 1 for inbound SOCKS5, never remote status, reason phrase, headers, body, bound address, credentials or internal error details. Diagnostics use closed uppercase error codes with no interpolated remote bytes. This is not a claim of complete memory zeroization, TLS authentication or resistance to a malicious local process. Exact client-reply accounting can depend on the wire completing before cancellation; when a timeout or reset truncates a generic reply, its bytes are not claimed as a delivered complete reply.
+
+### 6. Verification evidence
+
+Runtime verification uses real loopback sockets, scripted independent upstream listeners and real target listeners; the scripted upstream is test-only and not production forwarding code. On 2026-12-23 the isolated runtime package run passed 77 tests, 0 failed, 0 ignored (15 library/unit tests including five focused outbound test groups alongside ten baseline tests, plus integration tests). `s5_named_outbound.rs` (4) covers inbound HTTP CONNECT and SOCKS5 through named HTTP CONNECT, inbound HTTP CONNECT through authenticated named SOCKS5, and inbound SOCKS5 no-auth through named SOCKS5 no-auth with coalesced success reply and first payload. `s5_named_plain_http.rs` (2) covers rewritten GET/HEAD response-only flows over named HTTP and SOCKS5 nodes. `s5_named_timers.rs` (3) uses a manual-clock RuntimeEnv to show an established tunnel survives a clock advance, a stalled handshake expires and reaps, and stopping during named SOCKS negotiation cancels and reaps. `s5_named_matrix.rs` (12) exercises inbound plain GET, HTTP CONNECT and SOCKS5 no-auth against named HTTP no-auth/Basic and SOCKS5 no-auth/RFC 1929 nodes, checking synthetic wire bytes, statistics and resource release; this is loopback coverage, not a complete authentication matrix or external interoperability claim. `s5_named_accounting.rs` (3) checks prefetched upstream bytes after an established relay fails or is cancelled; its first run exposed the earlier loss (actual `handshake_bytes_down=122` instead of `173`, a 51-byte prefetched payload) and the fixed implementation retains those bytes as handshake-down and passes 173. `s5_named_failures.rs` (3) checks HTTP 407/403/302/101/500, malformed, truncated and oversized replies, SOCKS5 greeting/method/RFC 1929/reply-version/reserved-field/address/status failures, generic replies, secret-marker non-disclosure, zero business bytes on failure and zero DIRECT canary hits. `s5_named_flows.rs` (3) checks 2 MiB-class bidirectional streams under slow-reader backpressure plus HTTP CONNECT and SOCKS5 first-payload and half-close behavior beyond the handshake deadline. `s5_manual_select_runtime.rs` (2) verifies a nested manual selection reaches its explicitly selected HTTP Basic node without trying an unselected earlier candidate, and a selected-node failure is a generic named failure without fallback. `s5_outbound_fuzz.rs` (9) is a fixed-seed deterministic property regression over 401 synthetic protocol rounds (HTTP 155 and SOCKS5 242, plus manual-clock timeout/cancel tests) and one early-client-RST accounting regression; it includes a test-local independent SOCKS oracle and is not a production fuzzer, proof of safety or fresh coverage measurement. Whole-workspace tests, review and acceptance decisions remain with the integration owner; these results do not mark this ADR Accepted or authorize real credentials.
+
+## Consequences and limits
+
+This is a proposed staged candidate, not an acceptance or release approval. HTTP upstream authentication is plaintext Basic without protected TLS; SOCKS5 carries RFC 1929 credentials without transport protection. The runtime provides no fallback to legacy routing when a named route fails. Non-ASCII credential bytes are sent transparently as bytes without a cross-vendor character-set guarantee. Remote upstream behavior, packet timing and external network conditions are outside the deterministic loopback evidence.

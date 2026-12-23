@@ -1,0 +1,13 @@
+/target
+/.local/
+**/*.rs.bk
+.DS_Store
+*.p12
+*.p7b
+*.cer
+*.csr
+*.hap
+local.properties
+.hvigor
+.idea
+oh_modules

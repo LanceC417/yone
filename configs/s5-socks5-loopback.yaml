@@ -1,0 +1,25 @@
+# B-only synthetic loopback example for s5-outbound: named-tcp-v1.
+# Both nodes are executable SOCKS5 CONNECT declarations on 127.0.0.1:
+# 11080 uses no authentication, 11081 uses synthetic RFC 1929 credentials.
+# This file starts no listener or connection and contains no real secret.
+mode: rule
+mixed-port: 17892
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+s5-outbound: named-tcp-v1
+proxies:
+  - name: loopback-socks5-noauth
+    type: socks5
+    server: 127.0.0.1
+    port: 11080
+  - name: loopback-socks5-auth
+    type: socks5
+    server: 127.0.0.1
+    port: 11081
+    username: synthetic-socks-user
+    password: synthetic-socks-password
+rules:
+  - DOMAIN,auth.s5.invalid,loopback-socks5-auth
+  - DOMAIN,noauth.s5.invalid,loopback-socks5-noauth
+  - MATCH,DIRECT

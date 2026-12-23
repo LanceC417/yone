@@ -1,0 +1,15 @@
+[package]
+name = "yone-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Deterministic, dev-only test facilities for Yone runtime environments."
+
+[dependencies]
+tokio.workspace = true
+yone-runtime = { path = "../yone-runtime" }
+
+[dev-dependencies]
+yone-core = { path = "../yone-core" }
+serde_json.workspace = true
