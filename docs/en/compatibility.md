@@ -4,7 +4,7 @@ English | [简体中文](../zh-CN/compatibility.md)
 
 | Item | Content |
 | --- | --- |
-| Status | v1.0 scope baseline established 2026-12-21; calibrated 2026-12-23 for the v0.2.0 local documentation baseline and its recorded implementation boundaries. It is not a list of delivered catalog features, a public release notice, or a fresh verification report |
+| Status | v1.0 scope baseline established 2026-12-21; calibrated 2026-12-23 for the v0.2.0 local documentation baseline and its recorded implementation boundaries. It is not a list of delivered catalog features, a public release notice, or a fresh verification report. The recorded ordinary host uses rustc/cargo 1.95.0; exact-minimum Rust 1.88 execution is not recorded. |
 | Authoritative scope | Compatibility claim rules, protocol/transport catalog, phased scope, configuration/rules/groups/DNS targets, and addition and retirement processes |
 | Exclusions | Does not replace the [architecture invariants](architecture.md), [testing gates](testing.md), [Q0 blueprint](test-foundation.md), [import baseline](import.md), or current code and measurement records |
 | Naming reference | Fixed version of the [official mihomo meta-docs](https://github.com/MetaCubeX/meta-docs/tree/0ec4dad4496d905b42db3794c49b2ce690a13a5b), used to check for omissions and verify names; not an implementation source, and does not imply behavioral equivalence with any mihomo release |

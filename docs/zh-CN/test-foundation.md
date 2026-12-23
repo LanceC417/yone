@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 2026-12-23 事实校准：`v0.1.0` 是唯一的历史带签名注释标签，为有限回环基线。记录的 v0.2.0 workspace 基线在本私有仓库本地验证，本身不创建标签或发布。默认旧运行时不变；显式有界 full-v2 运行时路径集成 `yone-transport` 原语。本地运行时回环测试正向转发明文 HTTP/SOCKS5，并经测试内合成对端正向转发命名 Shadowsocks（AES-128-GCM 或 AES-256-GCM）与原始明文 TCP 上的 VLESS v0（`tls: false`、无 flow）。HTTPS CONNECT 与 Trojan 只有针对不受信任本地 TLS 端点的负向运行时检查。这些合成对端不是独立生产实现；不建立公共 WebPKI 下的正向 TLS、VLESS over TLS/WebSocket、运行时 ChaCha 中继或真实远端互操作。`yone-dns` 仍独立，未接入运行时路由；`yone-import` 纯离线，`yone-transport` 还维护有界集成与独立契约。ADR-0018–0021 作为提议被拒绝；ADR-0022–0031 仅在各自记录的有界范围内接受。本次不声称新的聚合测试总数或覆盖率通过；入库报告是带日期的历史证据。声明的 MSRV 是 Rust 1.88。尚未记录最低版本精确 Rust 1.88 执行。Q0 仍为 incomplete，尚未退出；不声称独立审计、认证或生产就绪保证。 |
+| 状态 | 2026-12-23 事实校准：`v0.1.0` 是唯一的历史带签名注释标签，为有限回环基线。记录的 v0.2.0 workspace 基线在本私有仓库本地验证，本身不创建标签或发布。默认旧运行时不变；显式有界 full-v2 运行时路径集成 `yone-transport` 原语。本地运行时回环测试正向转发明文 HTTP/SOCKS5，并经测试内合成对端正向转发命名 Shadowsocks（AES-128-GCM 或 AES-256-GCM）与原始明文 TCP 上的 VLESS v0（`tls: false`、无 flow）。HTTPS CONNECT 与 Trojan 只有针对不受信任本地 TLS 端点的负向运行时检查。这些合成对端不是独立生产实现；不建立公共 WebPKI 下的正向 TLS、VLESS over TLS/WebSocket、运行时 ChaCha 中继或真实远端互操作。`yone-dns` 仍独立，未接入运行时路由；`yone-import` 纯离线，`yone-transport` 还维护有界集成与独立契约。ADR-0018–0021 作为提议被拒绝；ADR-0022–0031 仅在各自记录的有界范围内接受。本次不声称新的聚合测试总数或覆盖率通过；入库报告是带日期的历史证据。声明的 MSRV 是 Rust 1.88。记录的普通宿主使用 rustc/cargo 1.95.0；尚未记录最低版本精确 Rust 1.88 执行。Q0 仍为 incomplete，尚未退出；不声称独立审计、认证或生产就绪保证。 |
 | 目标 | 将「测试很多」转化为可施工的确定性测试底座：代码可信、协议独立验证、故障可控、证据可追溯，早期不依赖用户充当 QA |
 | 基线 | [整体架构](architecture.md)、[测试工程标准](testing.md)、[路线图](roadmap.md) |
 
