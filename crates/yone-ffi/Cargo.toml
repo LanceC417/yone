@@ -12,6 +12,7 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 yone-core = { path = "../yone-core" }
 yone-runtime = { path = "../yone-runtime" }
+yone-import = { path = "../yone-import" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

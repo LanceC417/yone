@@ -168,6 +168,43 @@ impl<'de> Deserialize<'de> for Envelope {
 struct CreateParams {
     config: String,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewConfigParams {
+    config: String,
+    #[serde(default)]
+    baseline: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportPreviewParams {
+    input: String,
+    #[serde(default)]
+    collect: bool,
+}
+
+/// Metadata-only projection of an offline import. Secrets and raw payload
+/// bytes stay inside the library and never cross the C ABI.
+fn redacted_import_preview(report: &yone_import::ImportReport) -> Value {
+    json!({
+        "format": report.format.as_str(),
+        "base64_layers": report.base64_layers,
+        "inner_format": report.inner_format.map(|format| format.as_str()),
+        "nodes": report.nodes.iter().map(|node| json!({
+            "name": node.name,
+            "server": node.server,
+            "port": node.port,
+            "protocol": node.protocol_name(),
+        })).collect::<Vec<_>>(),
+        "rejected": report.rejected.iter().map(|item| json!({
+            "index": item.index,
+            "code": item.error.code(),
+            "message": item.error.description(),
+        })).collect::<Vec<_>>(),
+    })
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuntimeParams {
@@ -430,6 +467,47 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                 "candidate": true,
                 "accepted": false
             }))
+        }
+        // Additive offline diagnostics: bounded inputs only, no network,
+        // no file access and no runtime state mutation.
+        "core.preview_config" => {
+            let request: PreviewConfigParams = params(envelope.params)?;
+            if request.config.len() > yone_core::MAX_CONFIG_BYTES
+                || request
+                    .baseline
+                    .as_ref()
+                    .is_some_and(|baseline| baseline.len() > yone_core::MAX_CONFIG_BYTES)
+            {
+                return Err(ApiError::new(
+                    "CONFIG_TOO_LARGE",
+                    format!(
+                        "configuration exceeds {} bytes",
+                        yone_core::MAX_CONFIG_BYTES
+                    ),
+                ));
+            }
+            Ok(json!(yone_core::preview_config_bytes(
+                request.config.as_bytes(),
+                request.baseline.as_deref().map(str::as_bytes),
+            )))
+        }
+        "core.import_preview" => {
+            let request: ImportPreviewParams = params(envelope.params)?;
+            if request.input.len() > yone_import::MAX_INPUT_BYTES {
+                return Err(ApiError::new(
+                    "INPUT_TOO_LARGE",
+                    format!("input exceeds {} bytes", yone_import::MAX_INPUT_BYTES),
+                ));
+            }
+            let options = if request.collect {
+                yone_import::ImportOptions::collect()
+            } else {
+                yone_import::ImportOptions::strict()
+            };
+            let report =
+                yone_import::import_subscription_with_options(request.input.as_bytes(), options)
+                    .map_err(|error| ApiError::new(error.code(), error.description()))?;
+            Ok(redacted_import_preview(&report))
         }
         "runtime.create" => {
             let request: CreateParams = params(envelope.params)?;
@@ -953,6 +1031,54 @@ mod tests {
             Some(1)
         );
     }
+    #[test]
+    fn offline_preview_and_import_are_additive_redacted_and_bounded() {
+        let config = "mixed-port: 0\nrules:\n  - MATCH,DIRECT\n";
+        let preview = call(json!({
+            "method": "core.preview_config",
+            "params": {"config": config}
+        }));
+        assert_eq!(preview["ok"], true);
+        assert_eq!(preview["data"]["candidate"]["status"], "valid");
+        assert_eq!(preview["data"]["schema"], "yone.import-preview.draft-v1");
+        assert_eq!(preview["data"]["offline_only"], true);
+
+        let oversized = call(json!({
+            "method": "core.preview_config",
+            "params": {"config": "x".repeat(yone_core::MAX_CONFIG_BYTES + 1)}
+        }));
+        assert_eq!(oversized["error"]["code"], "CONFIG_TOO_LARGE");
+
+        let imported = call(json!({
+            "method": "core.import_preview",
+            "params": {
+                "input": "ss://YWVzLTEyOC1nY206c3VwZXItc2VjcmV0@proxy.example:8388#Node"
+            }
+        }));
+        assert_eq!(imported["ok"], true);
+        assert_eq!(imported["data"]["nodes"][0]["name"], "Node");
+        assert_eq!(imported["data"]["nodes"][0]["protocol"], "ss");
+        let rendered = imported.to_string();
+        assert!(!rendered.contains("super-secret"));
+        assert!(!rendered.contains("YWVz"));
+
+        let rejected = call(json!({
+            "method": "core.import_preview",
+            "params": {"input": "not-a-subscription", "collect": true}
+        }));
+        let rendered = rejected.to_string();
+        assert!(!rendered.contains("not-a-subscription"));
+        if rejected["ok"] == true {
+            let code = rejected["data"]["rejected"][0]["code"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            assert!(!code.is_empty());
+        } else {
+            assert_eq!(rejected["error"]["code"].as_str().is_some(), true);
+        }
+    }
+
     #[test]
     fn retired_handle_rejects_queued_start_and_restore_makes_it_usable() {
         use std::future::Future;
