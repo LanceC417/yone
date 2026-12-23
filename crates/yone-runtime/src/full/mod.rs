@@ -6,10 +6,12 @@
 //! SOCKS5, Shadowsocks, Trojan or VLESS nodes. It never falls back to DIRECT
 //! for an unsupported route or transport.
 mod context;
+mod import_apply;
 mod session;
 mod stats;
 mod upstream;
 
+pub use import_apply::{ImportApplyReceipt, ImportCollisionPolicy};
 pub use stats::{FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot};
 
 use crate::{ReloadReceipt, RuntimeError};

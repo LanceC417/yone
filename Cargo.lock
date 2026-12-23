@@ -1205,10 +1205,12 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "serde_yaml",
  "sha2",
  "tokio",
  "tokio-rustls",
  "yone-core",
+ "yone-import",
  "yone-transport",
 ]
 

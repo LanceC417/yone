@@ -16,7 +16,7 @@ pub use budget::{ResourceSnapshot, DEFAULT_SESSION_LIMIT};
 pub use env::{Elapsed, RuntimeEnv, TokioEnv};
 pub use full::{
     FullEngine, FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot, FullStatus,
-    GroupSelectionReceipt,
+    GroupSelectionReceipt, ImportApplyReceipt, ImportCollisionPolicy,
 };
 pub use host::{RuntimeEngine, RuntimeStatus};
 pub use observer::{
@@ -24,6 +24,8 @@ pub use observer::{
     ObservationSnapshot, ObservationTarget, ObservationWorkers, ObservedOutcome,
     RuntimeObservation,
 };
+/// Offline subscription import options accepted by [`FullEngine::apply_import`].
+pub use yone_import::{ImportOptions, ItemErrorPolicy};
 /// Caller-selected trust source for strict [`FullEngine::with_trust_anchors`].
 pub use yone_transport::TrustAnchors;
 
