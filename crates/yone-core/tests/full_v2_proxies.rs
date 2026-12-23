@@ -34,7 +34,7 @@ fn expect_extra_code(extra: &str, code: &str) -> ConfigError {
 }
 
 #[test]
-fn executable_proxy_profiles_expose_strict_options() {
+fn proxy_profiles_expose_strict_options_and_vmess_is_config_only() {
     let extra = r#"
 proxies:
   - name: hop-http
@@ -123,7 +123,26 @@ proxies:
             "hop-h2"
         ]
     );
-    assert!(nodes.iter().all(ProxyNode::is_executable));
+    assert_eq!(
+        nodes
+            .iter()
+            .filter(|node| node.is_executable())
+            .map(|node| node.name())
+            .collect::<Vec<_>>(),
+        [
+            "hop-http",
+            "hop-socks",
+            "hop-ss",
+            "hop-vless",
+            "hop-trojan",
+            "hop-h2"
+        ]
+    );
+    let vmess_node = config.proxy_node("hop-vmess").unwrap();
+    assert_eq!(vmess_node.kind(), "vmess");
+    assert!(!vmess_node.is_executable());
+    assert!(!vmess_node.protocol().is_executable());
+    assert!(matches!(vmess_node.protocol(), ProtocolProfile::Vmess(_)));
     let node = config.proxy_node("hop-http").unwrap();
     assert_eq!(
         (node.server(), node.port(), node.kind()),
@@ -215,16 +234,27 @@ proxies:
         }
         other => panic!("wrong protocol: {other:?}"),
     }
-    let ctx = RouteContext::new("vmess.example", 443);
-    let d = config.decide_context(&ctx).unwrap();
-    assert_eq!(d.action, ProfileAction::NamedProxy);
-    assert_eq!(d.target, "hop-vmess");
+    let vless_ctx = RouteContext::new("vless.example", 443);
+    let vless_decision = config.decide_context(&vless_ctx).unwrap();
+    assert_eq!(vless_decision.target, "hop-vless");
     match config
-        .resolve_context_plan(&ctx, &d, &GroupInput::new())
+        .resolve_context_plan(&vless_ctx, &vless_decision, &GroupInput::new())
         .unwrap()
     {
-        ProfileRoutePlan::NamedProxy(n) => assert_eq!(n.name(), "hop-vmess"),
-        other => panic!("expected named proxy plan, got {other:?}"),
+        ProfileRoutePlan::NamedProxy(n) => assert_eq!(n.name(), "hop-vless"),
+        other => panic!("expected executable Vless named proxy plan, got {other:?}"),
+    }
+    let vmess_ctx = RouteContext::new("vmess.example", 443);
+    let vmess_decision = config.decide_context(&vmess_ctx).unwrap();
+    assert_eq!(vmess_decision.action, ProfileAction::NamedProxy);
+    assert_eq!(vmess_decision.target, "hop-vmess");
+    match config.resolve_context_plan(&vmess_ctx, &vmess_decision, &GroupInput::new()) {
+        Err(err) => assert_eq!(err.code, "UNSUPPORTED_OUTBOUND_TYPE"),
+        Ok(plan) => panic!("VMess must never resolve to an executable plan: {plan:?}"),
+    }
+    match config.route_context_plan(&vmess_ctx, &GroupInput::new()) {
+        Err(err) => assert_eq!(err.code, "UNSUPPORTED_OUTBOUND_TYPE"),
+        Ok(plan) => panic!("VMess must never route to an executable plan: {plan:?}"),
     }
     let direct_ctx = RouteContext::new("elsewhere.test", 443);
     match config
@@ -233,6 +263,81 @@ proxies:
     {
         ProfileRoutePlan::NamedProxy(n) => assert_eq!(n.name(), "hop-http"),
         other => panic!("expected named proxy plan, got {other:?}"),
+    }
+}
+
+#[test]
+fn vmess_never_resolves_to_named_proxy_or_executable_group_plan() {
+    let extra = r#"
+proxies:
+  - name: vmess-hop
+    type: vmess
+    server: vmess.example
+    port: 443
+    uuid: 12345678-1234-4abc-8abc-1234567890ab
+  - name: fallback-http
+    type: http
+    server: http.example
+    port: 8080
+proxy-groups:
+  - name: VSelect
+    type: select
+    proxies: [vmess-hop]
+  - name: VAuto
+    type: url-test
+    proxies: [vmess-hop]
+    url: https://probe.example/204
+    interval: 300
+    timeout: 5
+  - name: VRelay
+    type: relay
+    proxies: [vmess-hop, fallback-http]
+"#;
+    let rules = [
+        "DOMAIN,select.example,VSelect",
+        "DOMAIN,auto.example,VAuto",
+        "DOMAIN,relay.example,VRelay",
+        "MATCH,DIRECT",
+    ];
+    let config =
+        parse_with_rules(extra, &rules).unwrap_or_else(|e| panic!("{}: {}", e.code, e.message));
+    let vmess = config.proxy_node("vmess-hop").unwrap();
+    assert_eq!(vmess.kind(), "vmess");
+    assert!(!vmess.is_executable());
+    assert!(!vmess.protocol().is_executable());
+    assert_eq!(
+        vmess.protocol().uuid(),
+        Some("12345678-1234-4abc-8abc-1234567890ab")
+    );
+    assert!(config.proxy_node("fallback-http").unwrap().is_executable());
+
+    let candidates = config.group_candidates("VSelect").unwrap();
+    assert_eq!(candidates.nodes.len(), 1);
+    assert_eq!(candidates.nodes[0].name(), "vmess-hop");
+    assert!(!candidates.nodes[0].is_executable());
+
+    let input = GroupInput::new().with_health("vmess-hop", true, 5);
+    for (group, host, target) in [
+        ("VSelect", "select.example", "VSelect"),
+        ("VAuto", "auto.example", "VAuto"),
+        ("VRelay", "relay.example", "VRelay"),
+    ] {
+        match config.plan_group(group, &input) {
+            Err(err) => assert_eq!(err.code, "UNSUPPORTED_OUTBOUND_TYPE", "group {group}"),
+            Ok(plan) => panic!("VMess group {group} must not yield an executable plan: {plan:?}"),
+        }
+        let ctx = RouteContext::new(host, 443);
+        let decision = config.decide_context(&ctx).unwrap();
+        assert_eq!(decision.action, ProfileAction::NamedProxy);
+        assert_eq!(decision.target, target);
+        match config.resolve_context_plan(&ctx, &decision, &input) {
+            Err(err) => assert_eq!(err.code, "UNSUPPORTED_OUTBOUND_TYPE", "group {group}"),
+            Ok(plan) => panic!("VMess group {group} must not resolve to NamedProxy: {plan:?}"),
+        }
+        match config.route_context_plan(&ctx, &input) {
+            Err(err) => assert_eq!(err.code, "UNSUPPORTED_OUTBOUND_TYPE", "group {group}"),
+            Ok(plan) => panic!("VMess group {group} must not route to NamedProxy: {plan:?}"),
+        }
     }
 }
 

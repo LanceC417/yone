@@ -258,9 +258,12 @@ pub struct AnytlsOptions {
     pub tls: TlsOptions,
 }
 
-/// Protocol configuration. Http, Socks5, Ss, Vmess, Vless and Trojan are
-/// executable by a full-v2 runtime; Wireguard, Hysteria2, Tuic and Anytls are
-/// configuration-only in core and return UNSUPPORTED_OUTBOUND_TYPE from plans.
+/// Protocol configuration. Http, Socks5, Ss, Vless and Trojan are executable
+/// by the full-v2 runtime. Vmess is configuration-only: core keeps strict
+/// parsing, accessors and secret redaction, but neither a direct node plan nor
+/// a group plan can select it. Wireguard, Hysteria2, Tuic and Anytls are also
+/// configuration-only. Every configuration-only protocol makes resolution
+/// return UNSUPPORTED_OUTBOUND_TYPE.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProtocolProfile {
     Http(HttpOptions),
@@ -290,15 +293,14 @@ impl ProtocolProfile {
             Self::Anytls(_) => "anytls",
         }
     }
+    /// Reports whether a route plan may select this protocol. A false result
+    /// is a capability statement, not a parsing failure: configuration-only
+    /// protocols (including Vmess) remain readable but return
+    /// UNSUPPORTED_OUTBOUND_TYPE when resolving a named node or group plan.
     pub fn is_executable(&self) -> bool {
         matches!(
             self,
-            Self::Http(_)
-                | Self::Socks5(_)
-                | Self::Ss(_)
-                | Self::Vmess(_)
-                | Self::Vless(_)
-                | Self::Trojan(_)
+            Self::Http(_) | Self::Socks5(_) | Self::Ss(_) | Self::Vless(_) | Self::Trojan(_)
         )
     }
     pub fn tls(&self) -> Option<&TlsOptions> {
