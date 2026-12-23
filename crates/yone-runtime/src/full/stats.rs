@@ -197,7 +197,6 @@ impl Drop for SessionGuard {
             .fetch_add(self.handshake_up, Ordering::Relaxed);
         s.handshake_bytes_down
             .fetch_add(self.handshake_down, Ordering::Relaxed);
-        s.active.fetch_sub(1, Ordering::Relaxed);
         let end = match self.end {
             Some(end) => end,
             None if std::thread::panicking() => {
@@ -210,6 +209,9 @@ impl Drop for SessionGuard {
             None => {
                 s.cancelled.fetch_add(1, Ordering::Relaxed);
                 self.attribute_cancelled();
+                // Public active is the quiescence signal: publish all terminal
+                // attribution for this session before decrementing it.
+                s.active.fetch_sub(1, Ordering::Release);
                 return;
             }
         };
@@ -231,6 +233,7 @@ impl Drop for SessionGuard {
                 if drop {
                     s.reject_drop.fetch_add(1, Ordering::Relaxed);
                 }
+                s.active.fetch_sub(1, Ordering::Release);
                 return;
             }
             SessionEnd::Unsupported => {
@@ -248,6 +251,7 @@ impl Drop for SessionGuard {
             }
         };
         self.attribute(end_name, bytes);
+        s.active.fetch_sub(1, Ordering::Release);
     }
 }
 

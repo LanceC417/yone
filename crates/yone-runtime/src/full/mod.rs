@@ -350,7 +350,12 @@ impl FullEngine {
             let pending = {
                 let control = self.inner.lock();
                 match control.running.as_ref() {
-                    Some(running) if !running.stopping => return Ok(self.status()),
+                    Some(running) if !running.stopping => {
+                        // Never re-enter status() (which locks control) while
+                        // the guard is held by this same thread.
+                        drop(control);
+                        return Ok(self.status());
+                    }
                     Some(running) => Some(running.done_rx.clone()),
                     None => None,
                 }
@@ -360,7 +365,7 @@ impl FullEngine {
             };
             let _ = done.wait_for(|finished| *finished).await;
         }
-        let (config, generation) = {
+        let (config, _generation) = {
             let control = self.inner.lock();
             (
                 control.published.config.clone(),
@@ -446,7 +451,11 @@ impl FullEngine {
             let action = {
                 let mut control = self.inner.lock();
                 match control.running.as_mut() {
-                    None => return self.status(),
+                    None => {
+                        // status() takes the control mutex; release ours first.
+                        drop(control);
+                        return self.status();
+                    }
                     Some(running) if !running.stopping => {
                         running.stopping = true;
                         Action::Stop {

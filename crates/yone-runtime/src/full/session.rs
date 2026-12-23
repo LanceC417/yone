@@ -409,7 +409,7 @@ async fn handle_socks5(
             SessionEnd::Rejected { drop }
         }
         ResolvedRoute::Direct => {
-            let Ok(mut upstream) = dial_direct(&host, port).await else {
+            let Ok(upstream) = dial_direct(&host, port).await else {
                 let _ = send_socks(client, 5, guard).await;
                 return SessionEnd::Failed;
             };
