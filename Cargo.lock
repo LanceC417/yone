@@ -961,6 +961,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "yone-import"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml",
+]
+
+[[package]]
 name = "yone-runtime"
 version = "0.1.0"
 dependencies = [
