@@ -4,10 +4,10 @@ English | [简体中文](../zh-CN/import.md)
 
 | Item | Content |
 | --- | --- |
-| Status | v1.0, established 2026-12-21; an import scope and acceptance baseline, not a list of implemented features |
+| Status | v1.0, established 2026-12-21 as the import scope and acceptance baseline; calibrated 2026-12-23 with recorded released and unreleased limits. Future channels and targets are not delivered features |
 | Authoritative scope | How users hand nodes and configuration to Yone: channels, data formats, share links, subscriptions, QR codes, preview, and update rules |
 | Companion documents | Protocol and field capabilities: [compatibility baseline](compatibility.md); test gates: [testing engineering standard](testing.md); stages: [roadmap](roadmap.md) |
-| Current conclusion | v0.1 accepts only embedded YAML strings through FFI; **no user-facing import from files, paste, QR scans, clipboard, sharing, or subscriptions exists yet** |
+| Current conclusion | Released `v0.1.0` accepts only embedded YAML through the legacy FFI runtime. The unreleased workspace adds a pure offline bounded parser, CLI preview/redacted import inspection, additive offline FFI inspection and pure opt-in full-v2 policy models. It still has no user-facing GUI file picker, paste/clipboard automation, QR scanning, subscription fetching/update, save, install, activation or execution of imported nodes. |
 
 ## 1. Import compatibility is a separate layer
 
@@ -31,16 +31,16 @@ flowchart LR
 
 ## 2. Current measured state and target boundaries
 
-| Capability | Actual as of 2026-12-21 | Target attribution |
+| Capability | Actual recorded state (2026-12-23) | Target attribution |
 | --- | --- | --- |
-| Kernel configuration intake | The FFI `runtime.create` accepts UTF-8 Clash/mihomo-style YAML strings, parses them, and validates the Section 2 compatibility subset; an external, temporary HarmonyOS host integration passed in an embedded demo configuration at startup (that host integration and its N-API/UI work are outside this Rust-only repository) | Internal development interface, not a user import feature; execution of real nodes is not supported |
-| Paste / file / clipboard / system sharing | No user-facing implementation exists; the core has no file or clipboard API (host file selection, clipboard access, and system sharing are outside this Rust-only repository) | IM1/IM2, planned and not implemented |
-| QR code | No camera scanning, gallery recognition, or QR code generation/sharing | IM1, planned and not implemented; claimed only after host-permission and real-device evidence |
-| Subscription URL, automatic update | Does not fetch URLs, store subscriptions or tokens, or update automatically | IM1 manual import/refresh; IM2 update lifecycle |
-| Share links and Base64 lists | Does not parse URIs, decode subscriptions, or execute the corresponding nodes | IM1, accepted per protocol and per format |
-| Provider download | `proxy-providers`/`rule-providers` are not part of the currently implemented capabilities | Implemented separately with the Provider feature in compatibility §6.1; not equivalent to initial import |
+| Kernel configuration intake | The released `v0.1.0` FFI `runtime.create` accepts bounded UTF-8 embedded Clash/mihomo-style YAML and validates its strict legacy subset; historical external HarmonyOS host integration is outside this repository and not rerun here. The default runtime and accepted configuration subset are unchanged by the unreleased additions. | Internal development interface, not a general user import feature; executing real remote nodes is not accepted. |
+| Paste / file / clipboard / system sharing | No GUI picker, clipboard access or system-share automation exists. The unreleased CLI `yone preview` and `yone import` read only an already-supplied `--config`/`--input` path or stdin as bounded bytes; additive FFI preview/import accept bounded strings. CLI stdin is an explicit text stream, not clipboard integration. | IM1/IM2 GUI and system channels remain planned; local explicit CLI/stdin is only an offline inspection surface, not save or enablement. |
+| QR code | No camera scanning, gallery recognition, QR decoding from images, generation or sharing exists in the shipped workspace or the unreleased libraries. | IM1, planned; claimed only after host-permission and real-device evidence. |
+| Subscription URL, automatic update | No component in this workspace fetches a URL, stores a subscription or token, schedules refresh or updates automatically. Offline preview/import never performs network access. | IM1 manual import/refresh; IM2 update lifecycle remain future targets. |
+| Share links and Base64 lists | Released runtime does not import these forms. Unreleased `yone-import` parses already-supplied plaintext URI lists/single links, Base64/Base64url wrappers and SIP008 JSON into typed models, using strict whole-input validation or collecting rejected entries. `yone preview`/`yone import` and additive FFI expose bounded redacted inspection only. Parsing never dials, executes or saves; many parsed schemes have no runtime protocol implementation. | IM1 per-protocol/per-format acceptance remains future; format parsing is not runtime support or interoperability. |
+| Provider download | `proxy-providers`/`rule-providers` are not acquired, parsed as executable policy or applied by the runtime. The pure opt-in full-v2 core can model/validate declarations in local tests, and the standalone importer handles already-fetched proxy text only; neither performs provider download, periodic update or activation. | Implemented only with a separately accepted Provider feature in compatibility `6.1; not equivalent to initial import. |
 
-IM1–IM3 in the table are delivery dependency batches and carry no release-date commitment; before the B1/B2 protocols are available, their share links can only be recognized as “well-formed but not executable”.
+IM1–IM3 are delivery dependency batches without release-date commitments. Before a corresponding runtime protocol is accepted, a share link may be parsed into a typed model yet the runtime cannot execute it: “well-formed” is not “available” or “executable”. No Proposed runtime profile is promoted by this importer calibration.
 
 ## 3. Import channel catalog
 

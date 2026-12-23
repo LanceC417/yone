@@ -11,9 +11,9 @@ Yone 仍处于早期阶段。条目只说明某版本实现了什么，不构成
 ### Added
 
 <!-- 可向后兼容的新增内容准备公开时记录在这里。 -->
-- **未发布的运行时工作：** 显式启用的明文 `named-tcp-v1` HTTP CONNECT/SOCKS5 命名出站、成对的确定性 `manual-select-v1` 选择单个已验证端点、加性能力/统计契约及非阻塞观测工作线程销毁。回环测试使用合成凭据与本地自编对端；不是生产 TLS、自动故障切换、真实远端互操作或已发布功能承诺。
-- **未发布的重载与诊断：** 显式进程内原子 `Engine::reload_config`、本地 CLI 控制路由与加性 `runtime.reload`，以及 `yone preview`/`yone import` 与加性离线 FFI `core.preview_config`/`core.import_preview`。输入有界，导入输出脱敏；不包含抓取、安装、应用、文件监视、远程控制或会话迁移。
-- **未发布的库工作：** 独立的 `yone-dns`、`yone-import` 与 `yone-transport` crate 及本地合成测试。它们不证明生产级运行时集成、一般加密上游支持或独立互操作。
+- **未发布的运行时工作：** 显式启用的明文 `named-tcp-v1` HTTP CONNECT/SOCKS5 命名出站、配对的确定性 `manual-select-v1`（只选择一个已验证端点）、加性运行时统计及观测工作线程销毁。除非选择受支持的显式配置档，默认旧引擎不变；针对这些工作的已编译 FFI 发现标记仍为 `candidate: true, accepted: false`。回环测试使用合成凭据与本地自编对端；不是生产 TLS、自动健康检查/故障切换、运行时加密上游或真实远端互操作。
+- **未发布的重载与诊断：** 显式进程内原子 `Engine::reload_config`、加性 `runtime.reload`、带本地 `serve` 控制路由的 `yone` CLI，以及有界的 `yone preview`/`yone import` 和加性离线 FFI `core.preview_config`/`core.import_preview`。绑定地址、端口与日志级别保持不可变。输入有界，导入输出脱敏；不包含抓取、保存、安装、应用、文件监视/SIGHUP、会话迁移或远程管理。纯显式启用的 `full-v2` 核心模块不由 runtime、CLI 或 FFI 暴露或执行。
+- **未发布的库工作：** 独立的 `yone-dns`、`yone-import` 与 `yone-transport` crate 及本地合成测试。`yone-dns` 有 DNS 线格式/缓存/桩解析逻辑、fake-IP 分配与内置 UDP/TCP/DoT/DoH 传输（DoT/DoH 使用严格 TLS；未接入运行时，不使用系统 DNS，无 DNSSEC/DoQ）。`yone-import` 把已取得的 Clash 代理 YAML、分享 URI 列表/单链接、Base64 包装与 SIP008 解析为类型化模型，支持严格整份导入或收集被拒项；绝不拨号/执行、抓取/保存/应用，也没有二维码相机路径。`yone-transport` 包含独立的严格 TLS、WebSocket/WSS、Shadowsocks SIP004 AEAD、Trojan 与 VLESS v0 TCP 客户端原语；REALITY/Vision/VLESS 加密或流控、UDP、复用、VMess/mTLS 与服务端监听不在其中。它们都不构成运行时集成、生产加密上游或真实远端互操作证据。
 - **发布治理：** 完整的 [MIT](LICENSE-MIT) 与 [Apache-2.0](LICENSE-APACHE) 文本、[SECURITY.md](SECURITY.md)、双语贡献/发布政策、固定版本的只读 CI 与仅生成制品的人工发布工作流，以及带自测的离线发布一致性检查器。这些文件不改变标签 `v0.1.0`，也不宣布公开发布。
 
 ### Changed

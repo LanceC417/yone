@@ -4,12 +4,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | v1.0，2026-12-21 制定；是范围和验收基线，不是已实现清单 |
+| 状态 | v1.0，2026-12-21 制定为范围和验收基线；2026-12-23 按记录的已发布/未发布实现边界校准。它不是已交付功能清单或新的验证报告 |
 | 权威范围 | 兼容声明口径、协议/传输目录、分批范围、配置/规则/组/DNS 目标、新增与退役流程 |
 | 不做的事 | 不替代[架构不变量](architecture.md)、[测试门禁](testing.md)、[Q0 蓝图](test-foundation.md)、[导入基线](import.md)或当前代码与实测记录 |
 | 命名参照 | 固定版本的 [mihomo 官方元文档](https://github.com/MetaCubeX/meta-docs/tree/0ec4dad4496d905b42db3794c49b2ce690a13a5b)，用于查漏和核对名称；不是实现来源，也不表示与任一 mihomo 发行版行为等价 |
 
-「必须/不得」是立项约束；**B1–B4 是交付依赖顺序，不是日期承诺**。表中的「计划」不表示代码已经存在。只有实测证据、版本、范围和限制齐全的能力，才可以写入「已实测」；当前只有第 2 节列出的回环切片。
+「必须/不得」是立项约束；**B1–B4 是交付依赖顺序，不是日期承诺**。表中「计划」不表示代码已存在。只有 `v0.1.0` 已打标签；未发布 workspace 只有第 2 节所述有界本地证据，不构成普遍支持。只有实测证据、版本、范围和限制齐全的能力才可以标记「已实测」；不声称笼统兼容。
 
 ## 1. 兼容声明口径
 
@@ -27,44 +27,31 @@ Yone 接受 Clash/mihomo 风格配置作为长期迁移入口，但把兼容分�
 - **兼容不等于复刻缺陷或内部实现**：Yone 不承诺相同日志文案、内存布局、错误内部细节、脚本运行时或性能跑分。参照实现的明显漏洞或不安全默认不得继承为产品默认；需要放行时，只能由显式配置承担风险，不得静默降级。
 - **适用规则的表述不越界**：mihomo 的规则、组、DNS、嗅探/假 IP、平台接入和控制接口按类别逐类登记。本文列出的类别构成已知全量目录；这不等于已为所有字段或组合编写验收向量。新增项按第 8 节扩展，已在目录中的 B3/B4 项不因尚未施工而消失。
 
-## 2. 当前实测边界（v0.1 回环切片）
+## 2. 当前记录边界（v0.1.0 标签与未发布工作）
 
-**当前记录状态（2026-12-23 验收续作；已记录本轮新鲜本地候选实跑，Q0 仍未完成）。** 下文的 v0.1 回环边界与此前已接受基线仍为已交付内容；早先带日期的聚合总数是历史记录。本轮续作记录 **306 项 Rust 测试通过（0 失败、0 忽略）**——core 76、runtime 85、FFI 38、testkit 107——以及 Python 3.15.3 与 3.9.6 下各 **161 项自测通过**。Q0 仍为 incomplete，尚未退出。新鲜本地原始源码覆盖率在匹配的 Rust 1.85.0 / LLVM 19.1.7 工具下测得；它含内联测试，不是仅生产代码。S5 的 ADR-0023 至 ADR-0031 切片仍为 Proposed；C3/C4 现有有界、默认关闭、仅 Rust 的实验候选，并非已接受能力或生产部署。
+**记录边界（2026-12-23）。** 只有 `v0.1.0` 已打标签，其内容是冻结的有限回环基线。该标签之后的 workspace 工作尚未发布，不暗示日期、功能承诺或 `v0.2.0` 已发布。本文不声称新的聚合测试计数、覆盖率或真实远端互操作结果；入库报告是带日期的历史证据。Q0 仍为 incomplete，尚未退出。[ADR 索引](adr/index.md)是决策状态的权威：ADR-0022–0026 与 0028–0031 仅在各自声明的限制内已接受，ADR-0018–0021 与 0027 仍为 Proposed。不声称独立安全审计、外部合规认证或生产就绪保证。
 
-生命周期批（沿用 ADR-0012 既有完成语义，不改写该已接受 ADR）在运行期间回收已完成的跟踪任务，不再只在关停时 join。ProbeEnv 测试观察真实跟踪集合而非只看 active 计数：串行和有界并发战役各自超过 128 次会话；空闲时真实长度回到零，持有会话时峰值受并发上限约束并达到上限，资源租约归零；stop 回收全部在途任务，分别记录正常完成、零字节取消与 panic/错误。未首次 poll 的 accept 任务完成守卫关闭启动/重绑幽灵 `running` 窗口；取消 stop 等待不会提前发布清理完成，后续 stop/status/start 观察真实清理，最后 Engine 所有者 Drop 不在析构内阻塞。显式 stop 仍等待清理；最后所有者 Drop 是非阻塞协作兜底。FFI 退役、回滚和幂等约束不变。这是有界本地证据，不证明所有停止交错或真实时钟时延；见 [TokioEnv 退出契约](architecture.md)。
-
-普通 HTTP 批把普通转发与隧道分开（已先实现，但受 [ADR-0022](adr/0022-plain-http-response-only-relay-amendment.md) 的项目所有者决定约束，该 ADR 为 Proposed）。经校验的无请求体 GET/HEAD 只重写并提交一次，之后只有上游响应字节流回客户端；随头部预取或后来到达的客户端字节均不转发；上游正常 EOF 即使客户端仍保持写半关，也正常完成响应、字节计数和许可释放。CONNECT 与 SOCKS5 保持双向半关闭和初始负载；建立后的中继不受握手计时器约束。Connection 提名字段按大小写不敏感剥离，绝对形式 Host 按实际拨号 authority 重写；分帧只认 Transfer-Encoding，与逐跳元数据 TE 分开；Trailer、Upgrade 和不适用代理认证字段在本子集丢弃。Content-Length 仅经 SP/HTAB 裁剪后校验 ASCII 数字；端口只接受十进制数字；畸形/不支持的 400/501 行为在拨号前测试。SOCKS5 非零 RSV 在 DNS/拨号前拒绝。实际绑定地址回报和更细拨号失败映射仍未实现，见 [ADR-0021](adr/0021-socks5-reply-address-and-failure-mapping.md) 提案。可控分段与独立 Tokio 回环源站覆盖普通 HTTP/1.0 与 1.1 GET/HEAD、响应 EOF、慢速流、取消，以及拒绝时零 DNS、零连接、零上行业务字节；不证明完整 RFC 9110/9112 一致性、跨平台延迟数据关闭行为、普遍防走私或响应总时限/大小上限。
-
-FFI 批要求最外层 JSON 为对象、`runtime.*` 参数为对象（`core.info` 可省略或为 null）；使用保留顺序的严格反序列化器在重复键所在层级拒绝，而非先转 Value；未知字段、类型、编码、大小和脱敏规则保持。原始 JSON 经真实导出符号覆盖等长位置数组、重复字段、正常参数换序、稳定错误码及无句柄/监听/实例副作用。两个 unsafe 析构函数写明有效 NUL 终止输入、缓冲区存活、同库一次释放、NULL 与 unwind 前提。请求字符串先按 C 字符串读取，再实施解码后的 2 MiB 上限，宿主必须预检分配；符号、ABI 版本、信封、依赖及全局注册表上限均未改变。见 [FFI 契约](ffi.md) 与[双语错误码目录](error-codes.md)。
-
-开发工具批使模糊回放只接受数据，执行程序来自可信本机构建或显式本地 probe，限制回放大小/时限并脱敏公开报告；覆盖率明确标记原始 `src` 含内联测试，拒绝工具链不匹配、工具成功退出时的 LLVM 警告及畸形/漂移证据，并记录新鲜本地原始源码基线。声明的 MSRV 是 Rust 1.88（由锁定的 DNS/URL 依赖图抬高；尚未记录 1.88 精确最低版本执行）；`scripts/check_toolchain.py` 从 Cargo.toml 读取它，要求活动 rustc/cargo 不低于该版本，并核验 [reports/msrv-1.85-execution.json](../../reports/msrv-1.85-execution.json) 中隔离精确最低版本实跑证据。2026-12-23 rustc/cargo 1.85.0 通过 `cargo test --workspace --locked --offline`（306 项通过、0 失败、0 忽略）；普通宿主验证使用 rustc/cargo 1.95.0。Python 工具旧语法声明与实测记录见[测试门禁](testing.md)（3.9.6 与 3.15.3 各 161 项自测）。Clippy 是无需全局 allow 的可重复严格门禁。
-
-配置/testkit 批新增 6 项核心边界测试和 15 项 testkit 边界测试，覆盖 DOMAIN-KEYWORD 不可匹配值、原始 Unicode 与 ASCII A-label 域名、IPv6 校验/no-resolve 边界（保留 IPv6 文字地址可被关键词命中的既有事实）、MemoryNetwork 取消安全的 Connect 等待者、临时端口耗尽/游标/范围复用，以及 scripted peer 有界 ReadHead 达到上限仍无终止符时及时失败。生产配置语义不变；[ADR-0018](adr/0018-domain-keyword-validation-and-leading-dot-semantics.md)、[ADR-0019](adr/0019-explicit-unicode-idna-and-a-label-boundary.md)、[ADR-0020](adr/0020-yaml-parser-replacement-compatibility-and-regression.md) 仍为 Proposed，本轮不替换 `serde_yaml`。
-供所有者评审的 S5 候选记录仍在 [ADR-0023 至 ADR-0031](adr/index.md) 下保持提议状态，均非已接受基线决定。仅精确顶层 `s5-outbound: named-tcp-v1` 设置启用严格校验的纯 TCP HTTP 代理（CONNECT，可选 Basic 认证）和 SOCKS5（无认证或 RFC 1929 用户名/密码）命名出站路径；缺省、null 或其他旧声明保持原行为。[ADR-0029](adr/0029-explicit-manual-select-groups-candidate.md)（**C2**）仍是候选核心策略：仅与精确命名 profile 一起的精确 `s5-select: manual-select-v1` 解析确定性显式手工选择组；没有健康探测、按排序择优、故障转移、回退、重试或自动 DIRECT。候选不增加 TLS 或 UDP；ADR-0027 仍是未来信任边界提议。[ADR-0028](adr/0028-dns-responsibility-and-target-preservation.md)（**C1**）仍是提议中的边界澄清与纯核心契约。[ADR-0030](adr/0030-atomic-config-snapshot-reload.md)（**C3**，Proposed）现有默认关闭、仅 Rust 实验 API `Engine::reload_config`：不可变完整快照、单调代际、原子拒绝、连接固定、stop 优先生命周期及最后租约回收；无 FFI、CLI、文件监视、信号、重新绑定或会话迁移。[ADR-0031](adr/0031-offline-import-preview.md)（**C4**，Proposed）现有纯 Rust 实验 API `preview_config_bytes`：有界候选与可选显式基线字节、全有或全无严格解析、最小化非秘密投影与粗粒度语义差异；无 FFI、CLI、文件读取、应用权限或生产启用。两者均未接受；有界合成回环测试不建立真实远端互操作、生产就绪或 Q0 退出。
-
-**早先快照是历史，不是当前总数。** 修复前 2026-12-22 记录为 162 项 Rust 测试（core 35、runtime 17、FFI 32、testkit 78），其覆盖率混用 rustc LLVM 22.1.2 与 Apple LLVM 21.0.0 工具；原始源码数字（95.97%，1998/2082）虽含内联测试却被误标生产，当前工具拒绝该不匹配。被取代的基线 181 变异战役与更早报告仍为历史。本轮续作有意将 [reports/q0-coverage.json](../../reports/q0-coverage.json) 替换为 2026-12-23 在精确 Rust/Cargo 1.85.0 与匹配 LLVM 19.1.7 下测得的新鲜原始源码基线（SHA-256 `90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd`）：生产范围原始聚合行 94.18%（5342/5672）、core 98.78%、runtime 91.97%、FFI 94.85%、仅开发 testkit 94.29%。活动宿主 Rust 1.95.0 / 匹配 LLVM 22.1.2 运行虽退出 0，仍因 `warning: 94 functions have mismatched data` 被拒绝。当前覆盖是含内联测试的原始源码，不是仅生产代码；分支覆盖不可用且阈值仍未验证。
-
-| 配置/行为 | v0.1 实际状态 | 边界 |
+| 领域 | 当前记录状态（2026-12-23） | 不作声明 |
 | --- | --- | --- |
-| YAML 顶层 mapping；数字标量；`mode`、`mixed-port`、`bind-address`、`allow-lan` | 支持子集，含明确默认值与容差 | 非法 YAML 语法/限制、空文档和非 mapping 根值报错。超出 YAML/u64 可表示范围的数字标量在解析层以 `CONFIG_YAML_INVALID` 失败，不是 `INVALID_PORT`。`mode` 省略/null 默认 `rule`；仅接受 `rule`/`direct` 的 ASCII 大小写变体并规范为小写，其他字符串为 `UNSUPPORTED_MODE`，非字符串为 `INVALID_CONFIG`。`mixed-port` 省略/null 默认 7890；0 请求操作系统分配端口，其余只接受 0..65535 的整数（否则 `INVALID_PORT`）。`bind-address` 省略/null 默认 `127.0.0.1`；存在的字符串去除首尾空白后解析为 IP 字面量，且仅允许回环绑定。`allow-lan` 只接受 `false`（或省略/null）；`true` 为 `UNSUPPORTED_FIELD`，其他类型为 `INVALID_CONFIG`。 |
-| `proxies`、`proxy-groups` | 仅声明 | 保留脱敏摘要用于诊断；选到节点返回 `unsupported` 并拒绝，不连接、不回退 |
-| `log-level`、`ipv6`；`dns`、`tun` 等其他顶层段 | 解析/校验，或忽略并警告 | `log-level` 省略/null 默认 `info`；存在的字符串规范为 ASCII 小写，必须是 `silent`、`error`、`warning`、`info` 或 `debug`，否则为 `INVALID_CONFIG`（含非字符串）。`ipv6` 边界详见下文。上述行为均不表示日志、IPv6、DNS 防泄漏或 TUN 已实现；**v0.1 忽略 `dns`/`tun` 只是当前边界，目标版本必须按第 6 节在不满足启用条件时拒绝** |
-| 规则 | `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR`、`IP-CIDR6`、末尾 `MATCH` | 精确域不匹配子域；后缀匹配遵守标签边界；IP 规则必须显式使用 `no-resolve` 且只匹配 IP 字面量；必须有且仅有一个末尾 `MATCH`；其他规则明确拒绝 |
-| 入站 | 回环 `mixed`：HTTP CONNECT、纯 HTTP GET/HEAD 正向代理、SOCKS5 无认证 CONNECT | 无 UDP ASSOCIATE、认证、TUN/透明接管、系统 VPN 或服务端监听 |
-| 出站 | 仅 `DIRECT`、`REJECT` | 对 HTTP CONNECT、纯 HTTP GET/HEAD、SOCKS5 CONNECT 的直连与拒绝处理；无远端代理、命名组、健康检查或故障转移 |
-| 控制/观测 | 进程内 C ABI / NAPI 与有限 UI 计数（宿主、NAPI 与 UI 工作位于本仓库之外）；配置只由运行时嵌入/FFI 传入 | 无 mihomo 外部控制 API；无面向用户的文件、粘贴、剪贴板、分享或扫码导入；无订阅拉取或更新；无动态配置；无独立服务。见[导入基线](import.md) |
+| 已发布标签 `v0.1.0` | 带签名注释标签覆盖四个 crate：下文严格 YAML/规则子集与有限回环转发。标签内容不受本次校准影响；该快照本不含后来新增的治理文件。 | 任何后来未发布工作都不属于该发布；不声称生产就绪通用代理。 |
+| 标签之后默认运行时 | 旧引擎仍为默认。精确显式明文 `s5-outbound: named-tcp-v1` 支持 HTTP CONNECT 与 SOCKS5 TCP 上游，成对 `s5-select: manual-select-v1` 确定性地选择一个已验证端点。加性计数/统计与观测工作线程销毁伴随显式进程内原子 `Engine::reload_config`。绑定地址、端口与日志级别保持不可变。有限新增的已编译 FFI 发现标记仍为 `candidate: true, accepted: false`。 | 不是生产 TLS 或运行时加密上游。无自动健康探测、负载均衡、重试、故障切换或回退。无文件监视/SIGHUP、会话迁移、持久化或远程管理。 |
+| 离线预览、导入检查与 CLI | 未发布 `yone` 可执行文件提供版本/帮助、离线 `check`/`explain`、有界 `preview`/`import` 与本地回环 `serve`（可选令牌保护控制路由）。离线 FFI 方法 `core.preview_config` 与 `core.import_preview` 接收有界输入，不改变运行时注册表、不访问网络或文件系统，返回脱敏投影。`runtime.reload` 为加性方法。 | 不抓取、保存、安装、应用或激活配置；无 GUI 或 mihomo REST/WebSocket 管理 API。脱敏是响应契约，不是审计。 |
+| 独立 `yone-dns` 库 | DNS 线格式编解码、缓存/桩解析器、显式 hosts/回退策略、TTL/负缓存/合并查询、fake-IP 分配器，以及内置 UDP/TCP/DoT/DoH 客户端传输（DoT/DoH 使用严格 rustls 证书校验）。存在注入 `DnsTransport` 的接缝；要求 `respect_rules` 时内置传输以 `RoutingUnavailable` 失败关闭。 | 未接入运行时或会话路由，绝不使用系统解析器，不保证 DNS 防泄漏或 TUN 拦截。无 DNSSEC、DoQ、OS 解析器集成，也不声称生产 DNS 服务。 |
+| 独立 `yone-import` 库 | 纯离线有界解析已取得的 Clash 代理 YAML、明文分享 URI 列表、单链接、Base64/Base64url 包装与 SIP008 JSON 为类型化模型。默认严格整份校验，或 `ItemErrorPolicy::Collect` 收集被拒项；始终拒绝 `allowInsecure`/跳过证书校验形式。 | 解析或收集分享链接不执行、拨号、验证运行时能力或保存。无网络/文件 I/O、订阅下载、自动更新、二维码相机/生成、安装或应用。显式 Rust 导出可包含秘密；只有脱敏检查结果可过 CLI/FFI。 |
+| 独立 `yone-transport` 库 | 严格 TLS（证书与主机名校验）、RFC6455 WebSocket/WSS 字节流、Shadowsocks SIP004 AEAD（AES-128-GCM、AES-256-GCM、ChaCha20-IETF-Poly1305）、基于调用方 TLS 的 Trojan 握手，以及 VLESS v0 原始 TCP 请求/响应原语，经显式配置/连接器 API 使用。 | 不接入运行时，也没有真实远端互操作证据。不含 REALITY、Vision/VLESS 加密或流控、UDP、服务端监听、HTTP CONNECT、非 TCP/QUIC、旧 Shadowsocks 流密码、WebSocket 扩展/子协议、复用与 VMess/mTLS。 |
+| 显式启用的纯 `full-v2` 核心模块 | 纯策略模型、规则、组、DNS 与 provider 声明，带校验与本地测试；无 I/O，也无生产运行时接线。 | runtime、CLI 与 FFI 均不暴露或执行它。其存在不表示接受运行时实现，也不改变默认引擎边界。 |
 
-审查任何「已支持」声明时，以本表和可重跑证据为准；下文的 B1–B4 都是目标。
+**已发布标签内容。** `v0.1.0` 基线比未发布 workspace 更窄。以下记录子集是历史发布范围，不是对全部后来工作的声明：
 
-以下边界是本切片对六类规则和 `ipv6` 的实测口径，仅描述当前核心，不构成对 mihomo 配置或路由全面兼容的声明。
+| 配置/行为 | 记录的 v0.1 状态 | 边界 |
+| --- | --- | --- |
+| 配置子集 | 严格单文件 YAML：`mode`（`rule`/`direct`）、数字 `mixed-port`、回环 `bind-address`、`log-level` 与 `rules`，并带已记录默认值；`proxies` 与 `proxy-groups` 仅用于声明诊断。 | 畸形、不安全或不支持的激活字段被拒绝，不静默当作可执行。 |
+| 规则 | `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR` 与 `IP-CIDR6`；IP 规则要求字面量 `no-resolve`。`rule` 列表必须以终结 `MATCH` 结束。 | 缺少或过早 `MATCH` 及隐式 `DIRECT` 回退都被拒绝。不是完整 mihomo 规则兼容。 |
+| 出站选择 | 只有 `DIRECT` 与 `REJECT` 可执行。 | 选择已声明远端代理会报告不支持并拒绝，绝不改道 `DIRECT`；该基线不交付远端代理、命名组、健康检查或故障切换。 |
+| 入站 | 回环 `mixed` 监听：HTTP `CONNECT`、一次转发且仅回传响应的普通 HTTP `GET`/`HEAD`、SOCKS5 无认证 `CONNECT`，带连接/字节计数。 | 不声称 UDP ASSOCIATE、认证、TUN/透明捕获或非回环暴露。 |
+| 控制与观测 | 进程内 C ABI v1/JSON 运行时与仅开发用 testkit，用于本地证据。 | 不交付 GUI、OS 服务、外部控制 API 或宿主适配器；外部历史宿主检查不是当前仓库验证。 |
 
-- **主机规范化与 A-label。** 目的主机先去掉首尾 Unicode 空白；去空白后最多 255 字节。带方括号的主机必须是 IPv6 字面量。否则先尝试标准库 IPv4/IPv6 解析器，并采用其规范文本。其余主机按 ASCII 转小写，去掉一个末尾根点，长度必须为 1–253 字节，且仅接受 ASCII 字母、数字、`-`、`_`、`.`，不得含空标签。原始非 ASCII 主机标签（如 `bücher.example` 或 `例え.example`）返回 `INVALID_HOST`。不做 IDNA/UTS #46 映射、punycode 编解码或非 ASCII 大小写折叠。ASCII `xn--` 标签只是不透明域文本：拼写按 ASCII 转小写，但不校验其载荷，也不与 Unicode 拼写比较；因此 `bücher.example` 规则和 `xn--bcher-kva.example` 规则彼此不同。
-- **域规则值。** `DOMAIN` 与 `DOMAIN-SUFFIX` 的值先去掉首尾空白以及首尾所有点，再按 ASCII 转小写并执行同一套 ASCII 域校验；值内部不得出现空标签。`DOMAIN` 只匹配完整规范化主机；`DOMAIN-SUFFIX` 只匹配后缀本身或标签边界点之后的后缀，不匹配任意部分标签。
-- **关键词规则值与匹配。** `DOMAIN-KEYWORD` 的值去掉开头所有 ASCII 点并按 ASCII 转小写后保存。末尾点有语义，其他位置的点按字面参与匹配。保存值必须非空，且不得含 ASCII 空白或 ASCII 控制字节。其他字节按原样接受，包括 `*`、`?`、`/`、`[`、`]`、全角冒号、Unicode 字母以及值内部的非 ASCII 标点或空白；其中一些永远不可能出现在规范化主机中。匹配就是规范化主机上的普通子串包含判断，也作用于规范化的 IP 文本。因此标点或 ASCII 冒号关键词可以命中 IPv6 字面量；`DOMAIN-KEYWORD` 没有字面量类型闸门，也没有域语法白名单。规则按配置顺序求值，所以 IP 规则之前的关键词可先命中字面量，而命中的 IP 规则之后的关键词不会到达。
-- **IP 规则与 `no-resolve`。** `IP-CIDR` 只接受 IPv4 网络，`IP-CIDR6` 只接受 IPv6 网络。两者都要求显式第四字段为 `no-resolve`（ASCII 大小写不敏感）；省略或提供其他选项会被拒绝。它们只匹配已被识别为自身地址族的 IP 字面量且位于网络内的目的主机；IPv4 映射的 IPv6 字面量仍是 IPv6。域名、看似地址的名称或另一地址族的字面量不会命中，也不会触发解析。`no-resolve` 记录这种仅字面量行为，不是启用 DNS 或隐藏查询的开关。
-- **`ipv6` 开关。** `ipv6` 可以省略、为 `null`、`true` 或 `false`；其他值（包括带引号字符串和数字）返回 `INVALID_CONFIG`，消息为 `ipv6 must be a boolean`。接受的开关不保留在解析摘要里，也不启用、停用或改变核心路由与监听选择。无论开关省略还是为 false，`IP-CIDR6` 都仍对 IPv6 字面量分类，回环 IPv6 `bind-address` 也仍走现有回环绑定检查。这是配置与判定证据，不是对端到端 IPv6 代理或系统栈支持的声明。
-
-**尚待决定的提案，不是已接受基线决定：** [ADR-0018](adr/0018-domain-keyword-validation-and-leading-dot-semantics.md)、[ADR-0019](adr/0019-explicit-unicode-idna-and-a-label-boundary.md)、[ADR-0020](adr/0020-yaml-parser-replacement-compatibility-and-regression.md)、[ADR-0021](adr/0021-socks5-reply-address-and-failure-mapping.md) 及直到 ADR-0031 的记录仍为 Proposed。ADR-0018–0020 探讨更严格关键词配置、显式 Unicode/IDNA 边界与未来 YAML 解析器替换要求；均未接受。[ADR-0022](adr/0022-plain-http-response-only-relay-amendment.md) 记录本地已实现的纯 HTTP 修复方向修订，也仍为 Proposed 待所有者决定。ADR-0023–0031 同样仍为 Proposed：命名出站/手工选择及 C3/C4 是本地合成证据候选；C3/C4 仅 Rust 实验 API 不授权生产启用、FFI/CLI 暴露、自动重载/应用或接受。已交付基线行为的断言仍有效。
+**证据与实现限制。** 上表已发布范围与后来的有界本地测试不是新的聚合总数或独立远端对端矩阵。特别地，独立库测试使用本地合成对端，附限制的已接受 ADR 状态不会把 Proposed 候选升格。仍需要的证据见[测试工程标准](testing.md)与[导入基线](import.md)。
 
 ## 3. 远端出站协议目录
 
@@ -103,11 +90,13 @@ FFI 批要求最外层 JSON 为对象、`runtime.*` 参数为对象（`core.info
 - 旧版本、旧算法、专有协议或实验特性，只有单列 profile 并有实测证据才可以声明。因缺少合法规范、维护中的库或独立对端而无法验证的项保持条件状态。没有安全默认可用时，Yone 必须明确拒绝，不得以兼容为名恢复过时弱密码套件。
 - 仅复用公开协议规范、行为观察、标准和自建测试。不得把 GPL 参照实现的源码复制进 Yone。许可证、依赖与商标边界遵循[架构基线](architecture.md)和项目 [README](../../README.zh-CN.md)。
 
+**当前实现说明（2026-12-23）：** 出站目录是目标范围，不是可用运行时协议清单。运行时可执行范围仍是旧回环基线加第 2 节有限显式明文命名 TCP 配置档。`yone-import` 可把其中许多模型/分享链接格式解析为类型化数据而不执行；`yone-transport` 提供独立的严格 TLS、WebSocket/WSS、Shadowsocks SIP004 AEAD、Trojan 与 VLESS v0 TCP 客户端原语，但未接入运行时，也不构成真实远端互操作证据。其余目录项和提议 ADR 保持目标/Proposed 状态。
+
 ## 4. 入站与系统接管
 
 | 能力 | 目标范围 | 当前与边界 |
 | --- | --- | --- |
-| 本地代理入站 | HTTP、SOCKS5、Mixed；认证、IPv4/IPv6/域名、TCP/UDP ASSOCIATE、错误与限额完整 | 当前仅有回环子集；非回环监听必须有明确授权与认证策略；不得默认暴露开放代理 |
+| 本地代理入站 | HTTP、SOCKS5、Mixed；认证、IPv4/IPv6/域名、TCP/UDP ASSOCIATE、错误与限额完整 | 已发布 v0.1.0 仅在 mixed 监听提供回环 HTTP CONNECT/普通 GET/HEAD 与 SOCKS5 无认证 CONNECT。未发布显式配置档只增加明文命名 TCP HTTP CONNECT/SOCKS5 上游；无 UDP、认证、非回环监听或 TUN。未来非回环监听必须明确授权与认证策略 |
 | TUN | 各 P0 平台通过平台桥提供虚拟网卡/系统路由；内核只运行与平台无关的数据面；流/DNS/ICMP/分片/MTU 语义明确 | 规划；由 S6 与 L3 数据面专项推进。Rust 协议能正常工作并不代表 VPN 可用，不得如此宣称 |
 | Redirect / TProxy | 确实支持的宿主（例如 Linux）提供透明捕获，并明确平台与权限限制 | 规划，按平台适配；不得推广为全平台通用 |
 | 服务端代理监听 | 对应出站协议已验证后，为目标协议提供 mihomo 风格的服务端监听：HTTP/SOCKS5/Mixed、Shadowsocks、VMess、VLESS、Trojan、AnyTLS、Snell、Mieru、Sudoku、TrustTunnel，以及 QUIC 类协议 Hysteria2（含 Realm）、TUIC v4/v5、ShadowQUIC | 规划且独立声明；出站成功不推出服务端支持。每项必须有独立的客户端→Yone 对端实测、认证/滥用限额与资源隔离 |
@@ -128,6 +117,8 @@ FFI 批要求最外层 JSON 为对象、`runtime.*` 参数为对象（`core.info
 | QUIC 基础 | 标准 QUIC/TLS 1.3、流控、连接迁移/超时/0-RTT 的明确选择、拥塞控制与安全边界；由 Hysteria2/TUIC/ShadowQUIC/MASQUE 等需求驱动 | 随 B2；首个 QUIC 协议即验证基础 |
 | 协议扩展 | Hysteria2 的 Salamander/端口跳跃/Realm，AnyTLS padding/session、gRPC 多路复用等特性各自有独立开关与验收；基础互通不自动代表支持附加扩展 | 随所属协议逐项 |
 
+**当前实现说明（2026-12-23）：** 传输/安全层表是规划的覆盖目录。只有 `yone-transport` 原语（严格 TLS；RFC6455 WebSocket/WSS 字节流；Shadowsocks SIP004 AEAD，AES-128-GCM、AES-256-GCM 或 ChaCha20-IETF-Poly1305；基于调用方 TLS 的 Trojan；VLESS v0 原始 TCP）有本地合成测试，另有独立 DNS UDP/TCP/DoT/DoH 客户端传输。它们未接入运行时。REALITY、Vision/VLESS 加密或流控、复用、QUIC/UDP、服务端监听、旧密码、VMess/mTLS 及其他所列扩展/协议均未作为已接受运行时能力实现。
+
 ## 6. 配置、规则、组、DNS 与控制面目标
 
 ### 6.1 配置、订阅与 Provider
@@ -135,10 +126,10 @@ FFI 批要求最外层 JSON 为对象、`runtime.*` 参数为对象（`core.info
 | 范围 | 目标 | 边界 |
 | --- | --- | --- |
 | Clash/mihomo 风格配置 | 按所属能力接受 `proxies`、`proxy-groups`、`rules`、`sub-rules`、`proxy-providers`、`rule-providers`、`dns`、`tun/listeners`、`tunnels`、`mode`，以及常规端口/绑定/日志/嗅探/性能开关，或明确拒绝 | 目标不是只解析字符串；影响激活的未支持字段不得忽略。非行为元数据（例如图标/展示）可以忽略并告知，分类表随实现推进而固化 |
-| 配置模式 | `rule`、`global`、`direct` 及现有严格 `rule` 模式的目标语义；切换原子生效，失败时保留上一代次 | 当前只支持 `rule`/`direct` 子集；`direct`/`global` 是目标，不声称已经实现 |
-| Proxy / Rule Provider | 本地文件、HTTP(S) 获取、周期更新、请求头、ETag/条件缓存、格式/大小/行为类型限制、规则集格式及本地回退策略 | 当前未实现；下载与解析分离，缓存与响应有界，凭据不进入 URL 日志。允许的 Provider 字段以实际实现的子系统为准；缺少能力必须拒绝，而不是空表运行 |
-| 配置导入与订阅获取 | 统一候选管线：YAML 文件/粘贴、协议分享链接、明文或 Base64 URI 列表、SIP008、二维码等输入；渠道、格式适配、预览、原子保存、显式启用与订阅更新规则遵循[导入基线](import.md) | 当前只有通过 FFI 传入内嵌 YAML 字符串的路径；无面向用户的导入渠道，也无订阅下载或刷新。不得把分享链接冒称为 YAML 的等价替代；只有对应协议明确验证过的模式才可以执行。解析与能力诊断不输出凭据；未支持的激活字段拒绝 |
-| 外部控制 API / UI | 可选的 mihomo 外部控制 REST/WebSocket 兼容适配器：状态、配置/组/节点切换、重载、连接/流量/日志脱敏、代理延迟等能力，以固定版本下的子集提供；独立认证默认仅本地受控访问 | 不是完成首批协议闭环的前置条件，不承诺所有 dashboard 私有扩展；内部稳定的控制/FFI 接口仍是主接口，不开放未授权远程管理面 |
+| 配置模式 | `rule`、`global`、`direct` 及现有严格 `rule` 模式的目标语义；切换原子生效，失败保留上一代次 | 默认运行时仍为旧 `rule`/`direct` 子集。显式精确明文命名出站/手动选择仅以有限 ADR-0023/0029 接受；显式进程内原子 `Engine::reload_config` 不提供 `global` 或完整模式切换界面。纯 full-v2 策略模型不是运行时执行 |
+| Proxy / Rule Provider | 本地文件、HTTP(S) 获取、周期更新、请求头、ETag/条件缓存、格式/大小/行为类型限制、规则集格式及本地回退策略 | 运行时获取或执行均未实现。未发布独立导入器只把已取得文本解析成类型化模型；运行时不抓取或执行 provider。缺少能力必须拒绝，不能空表运行 |
+| 配置导入与订阅获取 | 统一候选管线：YAML 文件/粘贴、协议分享链接、明文或 Base64 URI 列表、SIP008、二维码等输入；渠道、格式适配、预览、原子保存、显式启用与订阅更新规则遵循[导入基线](import.md) | 已发布标签只有旧 FFI 内嵌 YAML 入口。未发布 `yone-import`、CLI 检查及加性 FFI 预览/导入把有界离线数据解析为类型化/脱敏模型；它们不抓取订阅、不保存/安装/应用、不启用节点、不从相机接受二维码，也不暗示运行时协议支持。解析成功不是执行；脱敏诊断不出现秘密 |
+| 外部控制 API / UI | 可选的 mihomo 外部控制 REST/WebSocket 兼容适配器：状态、配置/组/节点切换、重载、连接/流量/日志脱敏、代理延迟等能力，以固定版本下的子集提供；独立认证默认仅本地受控访问 | 未实现外部适配器或 GUI。未发布 CLI 只有带可选令牌的本地回环 `serve` 控制路由；它不是 mihomo REST/WebSocket 兼容、远程管理授权或开放未认证控制面的许可 |
 
 ### 6.2 规则与内置动作
 
@@ -170,6 +161,8 @@ FFI 批要求最外层 JSON 为对象、`runtime.*` 参数为对象（`core.info
 | D3 集成型解析器 | `system`、`dhcp`、`tailscale`、`easytier` 仅在对应平台或网络适配器已实现并完成实测后启用；平台无法提供的来源必须明确报错，不得假称可用 |
 
 DNS 是可观察策略的一部分：解析器请求必须遵循声明的出口/路由，分流域名解析与代理服务器主机名自举必须防环。证书校验、事务 ID/大小端、截断回退与防伪造按各传输能力验证。缓存与 `fake-ip` 以兼容为目标，不得以牺牲泄漏边界或无限增长换取字段齐全。
+
+**当前实现说明（2026-12-23）：** `yone-dns` 是独立有限库，含 DNS 线格式编解码、缓存桩解析器、hosts/回退策略、fake-IP 分配器与经本地测试的内置 UDP/TCP/DoT/DoH 客户端传输（DoT/DoH 使用严格 TLS）。它未接入运行时或会话策略，绝不静默回退系统解析器，不提供系统 DNS 拦截/泄漏保证，也没有 DNSSEC 或 DoQ。要求 `respect_rules` 时内置传输以 `RoutingUnavailable` 失败关闭；纯显式 full-v2 DNS 声明不是运行时行为。
 
 ## 7. 兼容状态、验收与声明
 
