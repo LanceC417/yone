@@ -12,10 +12,11 @@ use yone_cli::control::ControlServer;
 use yone_cli::operator::{decode_config, read_bounded, redacted_import_preview};
 use yone_core::{Config, ConfigError, RouteError};
 use yone_import::{ImportError, ImportOptions};
-use yone_runtime::{Engine, RuntimeError};
+use yone_runtime::{RuntimeEngine, RuntimeError, RuntimeStatus};
 
 const USAGE: &str = "yone <command>\n\nCommands:\n  version\n  check --config <file|->\n  explain --config <file|-> <host> <port>\n  preview --config <file|-> [--baseline <file|->]\n  import [--collect] --input <file|->\n  serve --config <file|-> [--control <loopback-addr> --control-token-env <ENV>]\n";
 
+#[derive(Debug)]
 enum CliError {
     Usage(&'static str),
     Io(&'static str),
@@ -213,6 +214,21 @@ fn take_value(
     args.get(*index).cloned().ok_or(CliError::Usage(option))
 }
 
+/// Resolve one offline explanation through the runtime facade. Legacy
+/// decisions keep their frozen JSON shape and route-error exit semantics;
+/// full-v2 decisions are exactly the sanitized JSON produced by the facade.
+fn offline_explain(config: Config, host: &str, port: u16) -> Result<Value, CliError> {
+    let engine = RuntimeEngine::from_config(config);
+    match engine.explain(host, port) {
+        Ok(decision) => Ok(decision),
+        Err(error) if !engine.is_full() => Err(CliError::Route(RouteError {
+            code: error.code,
+            message: error.message,
+        })),
+        Err(error) => Err(CliError::Runtime(error)),
+    }
+}
+
 struct ServeArgs {
     config: String,
     control: Option<SocketAddr>,
@@ -283,8 +299,12 @@ async fn serve(args: ServeArgs) -> Result<(), CliError> {
         },
         None => None,
     };
-    let engine = Engine::new(config);
+    let engine = RuntimeEngine::from_config(config);
     let status = engine.start().await?;
+    let mixed_address = match &status {
+        RuntimeStatus::Legacy(status) => status.mixed_address.clone(),
+        RuntimeStatus::Full(status) => status.mixed_address.clone(),
+    };
     let control = match (args.control, control_token) {
         (Some(addr), Some(token)) => {
             match ControlServer::start(engine.clone(), addr, token).await {
@@ -299,7 +319,7 @@ async fn serve(args: ServeArgs) -> Result<(), CliError> {
     };
     let mut startup = json!({
         "event": "started",
-        "mixed_address": status.mixed_address,
+        "mixed_address": mixed_address,
         "config_generation": engine.config_generation(),
     });
     if let Some(server) = &control {
@@ -366,7 +386,7 @@ async fn run() -> Result<(), CliError> {
                 .ok()
                 .filter(|port| *port != 0)
                 .ok_or(CliError::Usage("EXPLAIN_INVALID_PORT"))?;
-            let decision = config.decide(&rest[2], port)?;
+            let decision = offline_explain(config, &rest[2], port)?;
             print_json(&json!({"ok": true, "data": decision}));
             Ok(())
         }
@@ -405,6 +425,57 @@ fn main() -> ExitCode {
                 json!({"ok": false, "error": {"code": error.code(), "message": error.message()}})
             );
             ExitCode::from(code)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEGACY: &str = "mixed-port: 0\nbind-address: 127.0.0.1\nmode: rule\nrules:\n  - DOMAIN,blocked.invalid,REJECT\n  - MATCH,DIRECT\n";
+    const FULL: &str = "yone-profile: full-v2\nmode: rule\nmixed-port: 0\nbind-address: 127.0.0.1\nrules:\n  - DOMAIN,blocked.invalid,REJECT\n  - MATCH,DIRECT\n";
+
+    #[test]
+    fn offline_explain_preserves_legacy_shape_and_route_errors() {
+        let config = yone_core::parse_config(LEGACY).unwrap();
+        let decision = offline_explain(config.clone(), "blocked.invalid", 443).unwrap();
+        assert_eq!(decision["action"], "REJECT");
+        assert_eq!(decision["target"], "REJECT");
+        assert_eq!(decision["rule"], "DOMAIN,blocked.invalid,REJECT");
+        assert_eq!(decision["rule_index"], 1);
+        assert_eq!(decision["host"], "blocked.invalid");
+        assert_eq!(decision["port"], 443);
+        assert_eq!(decision.as_object().unwrap().len(), 6);
+
+        let invalid = offline_explain(config.clone(), "blocked.invalid", 0).unwrap_err();
+        assert!(matches!(&invalid, CliError::Route(error) if error.code == "INVALID_PORT"));
+        assert_eq!(invalid.code(), "INVALID_PORT");
+        assert_eq!(invalid.exit_code(), 4);
+        let malformed = offline_explain(config, "bad..host", 443).unwrap_err();
+        assert!(matches!(&malformed, CliError::Route(_)));
+        assert_eq!(malformed.exit_code(), 4);
+    }
+
+    #[test]
+    fn offline_explain_routes_full_profile_through_facade() {
+        let config = yone_core::parse_config(FULL).unwrap();
+        let engine = RuntimeEngine::from_config(config.clone());
+        assert!(engine.is_full());
+        // The CLI delegates to the facade for full-v2 configs. While the
+        // facade explainer is still pending this is a sanitized runtime error
+        // (never a legacy route error); once it lands the value must match.
+        match engine.explain("blocked.invalid", 443) {
+            Ok(expected) => {
+                let decision = offline_explain(config, "blocked.invalid", 443).unwrap();
+                assert_eq!(decision, expected);
+            }
+            Err(error) => {
+                let projected = offline_explain(config, "blocked.invalid", 443).unwrap_err();
+                assert!(matches!(&projected, CliError::Runtime(inner) if inner.code == error.code));
+                assert_eq!(projected.exit_code(), 1);
+                assert!(!projected.message().contains("full-runtime-secret"));
+            }
         }
     }
 }
