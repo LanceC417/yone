@@ -109,7 +109,7 @@ flowchart TB
 | 单元 | 必须负责 | 不得负责 | 现况 |
 | --- | --- | --- | --- |
 | `yone-core` | 纯模型、解析与语义校验、规则/策略、编译快照、诊断与脱敏类型；不进行套接字、DNS 查询、等待或宿主调用 | Tokio、OS API、文件/网络获取订阅、UI、在日志中输出秘密信息 | v0.1.0 基线只有严格旧 YAML/规则子集。v0.2.0 保持默认并增加显式启用命名出站/手动选择策略、预览辅助，以及单独门控的纯 `full-v2` 模块，含类型化模型、规则、组、DNS/provider 声明与校验。`FullEngine` 消费有界可执行子集；模型被接受本身不等于协议执行。core 仍不做网络、文件系统、计时或宿主 I/O |
-| `yone-runtime` | `RuntimeEnv` 注入、引擎监督、会话/连接编排、DNS 服务、协议/传输/出站实现、资源/取消与观测 | UI、平台特定授权流程、绕过 core 的第二套策略 | 旧版运行时仍为默认。显式启用的明文 `named-tcp-v1`/`manual-select-v1` 扩展仍有界；显式 `yone-profile: full-v2` 选择 `FullEngine`，提供一个回环 mixed 入站、有界可执行规则/动作、经 `yone-transport` 原语接入的命名 HTTP/SOCKS5/Shadowsocks/Trojan/VLESS 出站、手动 `select`、扩展统计与原子进程内重载。TLS 严格校验：`FullEngine::new` 默认使用内置 WebPKI 根，加性嵌入 API `FullEngine::with_trust_anchors(config, trust)` 接受显式 `TrustAnchors` 信任源（由 `yone-runtime` 从 `yone-transport` 重导出），用于 HTTP、SOCKS5、Trojan 与 VLESS TLS 上游。该信任源贯穿启动/重载的选择校验、explain，以及由实际 HTTP CONNECT/SOCKS5 入站会话发起的 TLS 上游拨号；YAML、CLI 与 FFI 不能选择它，证书/主机名校验仍为强制。`yone-dns` 未接入，运行时启用 DNS 被拒绝。尚未发布的加性、仅嵌入使用的 `FullEngine::apply_import(...)` 可将调用方已取得的有限导入字节离线在内存中应用到运行中的显式 full-v2 引擎；它不经 YAML、CLI、FFI 或控制面暴露，也不增加下载或持久化。不声明 UDP/TUN 中继、自动健康/故障切换/均衡/嵌套组、文件监视/SIGHUP、重绑、会话迁移、持久化、远程控制或加密上游真实远端互操作证据 |
+| `yone-runtime` | `RuntimeEnv` 注入、引擎监督、会话/连接编排、DNS 服务、协议/传输/出站实现、资源/取消与观测 | UI、平台特定授权流程、绕过 core 的第二套策略 | 旧版运行时仍为默认。显式启用的明文 `named-tcp-v1`/`manual-select-v1` 扩展仍有界；显式 `yone-profile: full-v2` 选择 `FullEngine`，提供一个回环 mixed 入站、有界可执行规则/动作、经 `yone-transport` 原语接入的命名 HTTP/SOCKS5/Shadowsocks/Trojan/VLESS 出站、手动 `select`、扩展统计与原子进程内重载。TLS 严格校验：`FullEngine::new` 默认使用内置 WebPKI 根，加性嵌入 API `FullEngine::with_trust_anchors(config, trust)` 接受显式 `TrustAnchors` 信任源（由 `yone-runtime` 从 `yone-transport` 重导出），用于 HTTP、SOCKS5、Trojan 与 VLESS TLS 上游。该信任源贯穿启动/重载的选择校验、explain，以及由实际 HTTP CONNECT/SOCKS5 入站会话发起的 TLS 上游拨号；YAML、CLI 与 FFI 不能选择它，证书/主机名校验仍为强制。尚未发布的显式 full-v2 在 `dns.enable: true` 时只通过 `yone-dns` 执行有界子集：数字 IP 的 UDP/TCP/DoT 名称服务器（DoT `server_name` 必须等于该 IP 字面量）、URL 主机为 IP 字面量的 DoH、精确 ASCII nameserver-policy 模式/hosts、缓存与 IPv6 控制；加性、仅嵌入使用的 `FullEngine::with_dns_transport(config, trust, dns_transport)` 可注入传输，内置 DoT/DoH 使用严格 WebPKI TLS。不支持的 DNS 字段在启动/重载时原子拒绝；解析器与缓存按 generation 发布，在成功重载/重启/应用导入时重建，在停止或启动失败时清空。尚未发布的加性、仅嵌入使用的 `FullEngine::apply_import(...)` 可将调用方已取得的有限导入字节离线在内存中应用到运行中的显式 full-v2 引擎；它不经 YAML、CLI、FFI 或控制面暴露，也不增加下载或持久化。不声明 UDP/TUN 中继、自动健康/故障切换/均衡/嵌套组、文件监视/SIGHUP、重绑、会话迁移、持久化、远程控制或加密上游真实远端互操作证据 |
 | `yone-ffi` | 稳定 C ABI、句柄存活/代次、版本、序列化校验、错误映射、线程/所有权、禁止 unwind 跨边界 | 路由/规则、网络策略、把 Rust 内部布局暴露给宿主 | C ABI v1 保留三个冻结符号、严格 JSON 信封、有界所有权字符串与 panic 围栏。v0.2.0 增加计算型 `core.capabilities`（含有界 `full_v2` 功能声明）、有界脱敏离线 `core.preview_config`/`core.import_preview`，以及加性运行时重载/组/选择操作。编译旧版发现标记仍为 `candidate: true, accepted: false`；`core.info.version` 历史冻结，`core.capabilities.version` 报告包版本。全量 full-v2 门面 explain 仍是已知缺口。宿主原生桥留在本仓库之外 |
 | 平台适配器（按需新增） | OS 系统接口、事件循环桥、权限/后台/TUN/网络通知；尽量薄且有契约测试 | 复制路由/规则/DNS 策略、持有节点秘密缓存的另一份副本 | 仍按需规划；本 workspace 不交付适配器。此前外部鸿蒙宿主验证是仓库外历史证据且未重跑；不声称移动/OHOS 真机验证 |
 | `yone-testkit`（开发专用） | 受控时钟/解析/拨号/流、脚本对端、仅测试设施故障、任务/超时探针与有界资源/观测计数 | 进入发布库、暴露生产测试后门、依赖应用 UI | 仅开发用 crate，不是产品功能或部署依赖。为本地回归套件提供确定性时钟、有界内存流/网络、脚本对端与资源/观测探针。包括针对测试内合成对端的 full-v2 回环检查在内的有限合成验证，不证明独立协议一致性、真实远端互操作、物理真机覆盖、全面 OS 故障行为或生产就绪 |
@@ -184,10 +184,12 @@ flowchart TD
 - **安全默认值**：TLS/QUIC 等使用维护中的库，校验证书链、有效时间与主机名/SNI/ALPN；不得实现自创密码。协议设计本身不安全时不得靠包装成自定义 Rust 实现宣称安全。密钥/认证数据只进协议必要接口。
 - **先具体后抽象**：Q0 只建立已证实需要的注入点；首个真实远端协议和其独立互操作测试应推动流/数据报/能力接口定形，不能先为想象的所有协议写万能框架。
 
-## 8. DNS 服务与泄漏边界（运行时服务为规划；目前只有独立库）
+## 8. DNS 服务与泄漏边界（有界解析尚未发布；更完整服务仍为规划）
 
 
-**当前边界（2026-12-23）：** `yone-dns` 只是独立的有限库，附本地合成测试：DNS 线格式编解码、缓存桩解析器、显式 hosts/回退策略、fake-IP 分配器，以及内置 UDP/TCP/DoT/DoH 客户端传输（DoT/DoH 使用严格 TLS 校验）。它未接入 `RuntimeEngine` 或会话策略，绝不回退到系统解析器，也不提供系统 DNS 拦截；未实现 DNSSEC 与 DoQ。运行时拒绝启用 DNS 的 full-v2 配置，不可得路由事实失败关闭。存在可注入 `DnsTransport` 接缝供未来集成，而内置传输被要求遵守尚未接线的路由规则时会以 `RoutingUnavailable` 失败关闭。下文的运行时 DNS 服务与泄漏边界仍是规划要求，不是已交付行为。
+**当前边界（2026-12-23）：** `yone-dns` 仍是有限库；尚未发布的显式 full-v2 运行时在 `dns.enable: true` 时只消费其中受限的 DNS 子集：经 UDP、TCP 或 DoT 访问数字 IP 名称服务器（DoT `server_name` 必须等于该 IP 字面量）、URL 主机为 IP 字面量的 DoH、纯精确 ASCII `nameserver-policy` 模式与精确 `hosts` 条目、`dns.cache`（解析器 `cache_enabled`）与 `ipv6`。该 crate 还提供超出此路径范围的策略与 fake-IP 分配器。不支持的 DNS 字段在启动与重载时原子拒绝；不提供系统 DNS、bootstrap、fallback、`respect-rules`、`fake-ip`、`redir-host`、DNS 入站监听器、DoQ 或 DNSSEC，也不提供系统 DNS 拦截或防泄漏保证。内置 DoT/DoH 使用严格 WebPKI TLS；加性、仅嵌入使用的 `FullEngine::with_dns_transport(config, trust, dns_transport)` 可提供显式传输，不经 YAML、CLI、FFI 或控制面暴露，目标来源仍是经校验的已发布 YAML。
+
+只有规则需要 `resolved_ips` 或最终 `DIRECT` 域时才查询 DNS。`DIRECT` 用请求端口直接拨返回的数字 IP，不重新解析；命名上游保留原域名，`no-resolve` 保持仅字面量。查询失败、NXDOMAIN、SERVFAIL、超时或空结果均失败关闭，无系统解析器或 `DIRECT` 回退。解析器与缓存属于已发布 generation：成功重载、重启与应用导入从新快照重建；停止与启动失败清空；重载被拒时保留先前快照、解析器与缓存。未启用 DNS 时原路径不变。下文的更完整运行时 DNS 服务与泄漏边界仍是规划要求，不是已交付行为。
 DNS 同时服务两类调用者：拦截的本机/局域网 DNS 请求，以及策略或直连在运行时需要的名称解析。两者共用明确策略与缓存语义，但来源和目的写入请求上下文。
 
 ```mermaid
@@ -204,7 +206,7 @@ flowchart LR
 - **上游必须显式**：默认不使用宿主系统 DNS 兜底，除非配置明确声明；解析 DoH/DoT/域名型上游服务器自身的地址需要显式 bootstrap 方案，防自举环和策略绕行。
 - **防环与分类**：DNS 查询自身走策略并带「正在解析 DNS」上下文，循环到同一解析需求时能够被检测并失败；异常/失败可计入独立诊断但不得无限重试。
 - **缓存与隐私**：缓存键包含解析路径/代次等影响结果的域，避免不同上游/出口串数据；必须遵守正/负缓存 TTL 与容量上限；若支持 ECS，必须显式配置且成为缓存键一部分，不得默认泄漏更细客户端定位。
-- **假 IP/嗅探等扩展需单独 ADR**：影响会话目标、域名还原、持久映射与泄漏面的能力不得随手塞进缓存；须先固定其生命周期、重启与兼容语义。独立的 `yone-dns` crate 只包含 fake-IP 分配器；它未接入运行时，没有拦截、还原、持久化或会话集成。
+- **假 IP/嗅探等扩展需单独 ADR**：影响会话目标、域名还原、持久映射与泄漏面的能力不得随手塞进缓存；须先固定其生命周期、重启与兼容语义。`yone-dns` crate 包含 fake-IP 分配器，但它未接入运行时；尚未发布的有界解析路径不实现 fake-IP、拦截、还原、持久化或会话集成。
 - **验证不止解析成功**：覆盖劫持/伪造响应防护（按选定传输的安全属性）、TTL/负缓存、同时查询合并有界、上游超时/部分响应、策略拒绝和 DNS 绕行/泄漏负向测试。
 
 ## 9. 运行时监管、并发与资源模型

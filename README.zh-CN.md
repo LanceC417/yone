@@ -17,18 +17,24 @@ Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认
 - **两种显式运行时档案。** 默认旧版档案保留 v0.1 回环引擎，并新增显式启用的明文 `named-tcp-v1` HTTP CONNECT/SOCKS5 上游及成对 `manual-select-v1`。只有显式 `yone-profile: full-v2` 配置才会通过 `RuntimeEngine`、CLI 与 FFI `runtime.create` 选择 `FullEngine`；旧版与 full-v2 配置不会静默互转。
 - **有界 full-v2 运行时。** 入站是单个回环 mixed 监听，不允许 LAN 访问：经 TCP 提供 HTTP CONNECT、普通 HTTP GET/HEAD 与 SOCKS5 无认证 CONNECT。动作包括 DIRECT、REJECT、REJECT-DROP 与显式手动选择；不支持的动作或节点绝不回退 DIRECT。不提供 UDP、TUN、自动组选择或其他入站监听器。
 - **命名上游。** HTTP CONNECT 可选 Basic 凭据与可选 TLS；SOCKS5 支持无认证或 RFC 1929 凭据及可选 TLS；Shadowsocks 使用 SIP004 AEAD，算法为 `aes-128-gcm`、`aes-256-gcm` 或 `chacha20-ietf-poly1305`；Trojan 为强制 TLS 的 TCP；VLESS 为无 flow 的 v0 TCP，可裸连或 TLS，并可选 WebSocket path。出站 TLS 严格校验证书链与主机名，无跳过校验开关，也不提供逐节点自定义 CA 与系统 CA 的区分配置。TLS 终止于命名上游；这不是目标 TLS 窃听/终止，也不构成生产安全保证。
-- **规则与支持限制。** 纯 `full-v2` 核心建模了文档化的规则条件、动作及组/协议声明；只有 `FullEngine` 实际接线的有界子集可执行。运行时缺少的事实（例如已解析 DNS 地址、用户/UID、进程信息）若被求值到达，则失败关闭。VMess 仅为配置模型；WireGuard、Hysteria2、TUIC、AnyTLS 不支持。不提供自动 url-test、fallback、load-balance、relay、嵌套组执行或多跳。
+- **规则与支持限制。** 纯 `full-v2` 核心建模了文档化的规则条件、动作及组/协议声明；只有 `FullEngine` 实际接线的有界子集可执行。求值仍缺少的事实（例如用户/UID、进程信息，或未启用或未提供结果的有界运行时 DNS 所对应的已解析 DNS 地址）若被求值到达，则失败关闭。VMess 仅为配置模型；WireGuard、Hysteria2、TUIC、AnyTLS 不支持。不提供自动 url-test、fallback、load-balance、relay、嵌套组执行或多跳。
 - **本地生命周期与诊断。** `yone` 可执行文件提供版本、帮助、配置检查、预览、脱敏导入检查、前台 `serve`，以及回环控制路由：状态、重载、解释、组与手动选择。两个后端均发布不可变进程内快照，将已接受连接固定于所选快照，并在成功重载后递增配置 generation。监听地址、端口与日志级别保持不可变；没有文件监视、SIGHUP 重载、重新绑定、会话迁移、持久化或远程管理。
 - **离线检查。** `yone preview`、`yone import`、FFI `core.preview_config` 与 `core.import_preview` 只检查调用方已提供的有界输入，不创建运行时、不抓取订阅、不写文件、不安装也不应用任何内容。导入检查只返回脱敏元数据，不执行节点，也不是协议支持承诺。
 - **治理与发布工程。** 完整 MIT/Apache-2.0 文本、安全与贡献政策、双语变更日志、固定版本只读 CI、仅生成制品的人工发布工作流，以及带自测的离线版本/变更日志检查器。这些门禁本身不会公开仓库或创建发布。
 
 ## 已记录 v0.2.0 限制
 
-- **yone-dns 仍独立。** 该 crate 提供有界 DNS 线格式编解码、缓存/桩解析、fake-IP 分配，以及内置 UDP/TCP/DoT/DoH 客户端传输，DoT/DoH 使用严格 TLS；它未接入 `RuntimeEngine`。`dns.enable: true` 的 full-v2 配置会被拒绝；没有运行时 DNS 策略执行、系统解析器拦截、防泄漏保证、DNSSEC 或 DoQ。
+- **已记录 v0.2.0 基线中的 yone-dns 仍独立。** 该 crate 提供有界 DNS 线格式编解码、缓存/桩解析、fake-IP 分配，以及内置 UDP/TCP/DoT/DoH 客户端传输，DoT/DoH 使用严格 TLS；v0.2.0 未将其接入 `RuntimeEngine`，并会拒绝 `dns.enable: true` 的 full-v2 配置。现在由显式 full-v2 执行、尚未发布的有界子集见下文；系统解析器拦截、防泄漏保证、DNSSEC 与 DoQ 仍不可用。
 - **yone-import 仅离线。** 它把已取得的 Clash 代理 YAML、单条分享链接或 URI 列表、Base64/Base64url 包装和 SIP008 JSON 解析为类型化模型，拒绝不安全 TLS 选项并可在收集模式报告逐条错误。能解析某 scheme 不等于能执行该协议。独立 crate 本身绝不抓取、保存、安装、应用或公开渲染凭据，也没有订阅自动更新或二维码摄像头/生成路径；应用已解析导入是另一项尚未发布、由嵌入方显式调用的运行时 API，见下文。
 - **受保护上游证据有限。** full-v2 运行时已集成 `yone-transport` 上游路径。本地合成回环运行时检查正向转发明文 HTTP/SOCKS5，并针对测试内合成对端正向转发命名 Shadowsocks（AES-128-GCM 或 AES-256-GCM）与原始明文 TCP 上的 VLESS v0（`tls: false`，无 flow/加密）。加性嵌入 API `FullEngine::with_trust_anchors(config, trust)` 可传入显式 `TrustAnchors` 信任源（由 `yone-runtime` 从 `yone-transport` 重导出），用于 HTTP、SOCKS5、Trojan 与 VLESS TLS 上游的严格证书及主机名校验；`FullEngine::new` 保持内置 WebPKI 默认根。信任锚不能经 YAML、CLI 或 FFI 配置，校验不可关闭。`crates/yone-runtime/tests/full_tls_trust.rs` 的四个通过测试中，三个将仓库测试 CA 显式设为受信源，针对 `127.0.0.1` 上测试内合成 TLS 对端正向覆盖：带 ALPN `http/1.1` 的 HTTP CONNECT、SOCKS5 与 Trojan 认证及载荷中继通过；第四个验证默认 WebPKI 与错误的自定义 CA 拒绝该 TLS HTTP CONNECT 对端且无直连回退。这些测试未正向实测 VLESS over TLS。合成对端不是独立生产实现。不声明公共 WebPKI 下的正向 TLS、VLESS over TLS/WebSocket、运行时 ChaCha 中继或真实远端互操作证据，也不声称完成移动端/OHOS 真机验证。
 - **已知接口缺口。** 本构建中 `RuntimeEngine::explain` 对 full-v2 句柄仍返回 `UNSUPPORTED_PROFILE_FEATURE`。因此 CLI 离线 `explain`、控制路由 `GET /v1/explain` 与 FFI `runtime.explain` 仍只暴露旧版解释；内部 plan-aware full-v2 解释器尚未通过公开入口接线。这不影响已接受的重载、状态或手动选择操作。
 - **其他非目标。** 不提供 GUI、系统代理接管、TUN/VPN 服务、UDP/QUIC 中继、TLS 服务器入站、VMess 执行、REALITY、VLESS 加密/flow、gRPC/H2、复用、自动健康探测/故障转移/负载均衡、provider 下载、运行时 rule/proxy provider、SIGHUP/文件监视、认证控制面、远程管理或多跳路由。运行时绝不暗示生产加固、审计或认证。
+
+## 尚未发布：有界运行时 DNS 解析（不在 v0.2.0 中）
+
+- **执行范围。** 尚未发布的显式 full-v2 在 `dns.enable: true` 时通过 `yone-dns` 执行有界子集：经 UDP、TCP 或 DoT 访问数字 IP 名称服务器（DoT `server_name` 必须等于该 IP 字面量），以及URL 主机为 IP 字面量的 DoH；纯精确 ASCII `nameserver-policy` 模式与精确 `hosts` 条目；`dns.cache`（解析器 `cache_enabled`）与 `ipv6`。不提供系统 DNS、bootstrap、fallback、`respect-rules`、`fake-ip`、`redir-host`、DNS 入站监听器、DoQ 或 DNSSEC。不支持的 DNS 字段在启动与重载时被原子拒绝。内置 DoT/DoH 使用严格 WebPKI TLS。加性、仅嵌入使用的 `FullEngine::with_dns_transport(config, trust, dns_transport)` 可注入传输；它不是 YAML、CLI、FFI 或控制面设置，目标仍来自经校验的已发布 YAML。
+- **解析与发布。** 只有求值需要 `resolved_ips` 的规则或最终 `DIRECT` 域时才查询 DNS。`DIRECT` 用请求端口直接拨返回的数字 IP，不重新解析；命名上游保留原域名，`no-resolve` 保持仅字面量。NXDOMAIN、SERVFAIL、超时、空结果或其他失败均失败关闭，无系统解析器或 `DIRECT` 回退。解析器与缓存属于已发布 generation：成功重载、重启及应用导入从新快照重建；停止与启动失败清空；重载被拒时保留先前快照、解析器与缓存。导入发布仍是原子的。
+- **有限证据。** `crates/yone-runtime/tests/runtime_dns.rs` 的十一个测试使用本地 `127.0.0.1` 合成 UDP/TCP DNS 服务器与回显对端；十个覆盖运行时解析、失败、缓存、不支持字段与注入传输，一个覆盖应用导入后重建解析器；在适用处正向转发 HTTP CONNECT、SOCKS5 与普通 HTTP GET/HEAD。这不是真实 DoT/DoH、真实递归服务、公共网络互操作、独立生产实现或 DNS 防泄漏保证。
 
 ## 尚未发布：运行时导入应用（不在 v0.2.0 中）
 
