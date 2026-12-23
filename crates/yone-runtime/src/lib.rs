@@ -8,6 +8,7 @@
 mod budget;
 mod env;
 mod full;
+mod host;
 mod observer;
 mod outbound;
 
@@ -17,6 +18,7 @@ pub use full::{
     FullEngine, FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot, FullStatus,
     GroupSelectionReceipt,
 };
+pub use host::{RuntimeEngine, RuntimeStatus};
 pub use observer::{
     observation_workers, wait_for_retired_observation_workers, ObservationSink,
     ObservationSnapshot, ObservationTarget, ObservationWorkers, ObservedOutcome,
