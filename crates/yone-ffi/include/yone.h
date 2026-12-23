@@ -20,11 +20,15 @@ extern "C" {
  * shape as core.info: omitted or null only; any explicit params including {}
  * is INVALID_PARAMS). It alone advertises opt-in named outbound execution.
  * Existing named-tcp-v1 fields are preserved; the additive full_v2 object
- * describes the opt-in `yone-profile: full-v2` scope only: single-hop named
+ * describes the opt-in `yone-profile: full-v2` scope: single-hop named
  * HTTP, SOCKS5, Shadowsocks, Trojan and VLESS outbounds, manual selection
- * in `select` proxy groups, and atomic config reload. DNS, TUN, UDP,
- * automatic group selection and unlisted protocols are not advertised as
- * enabled (dns_enabled, automatic_group_selection, udp and tun are false).
+ * in `select` proxy groups, and atomic config reload. dns_enabled and
+ * automatic_group_selection are true only as conditional implementation
+ * capabilities: the nested dns and automatic_groups records state required
+ * configuration (dns.enable opt-in with explicit numeric endpoints;
+ * explicit health URL, lazy:false, tolerance:0 and flat direct executable
+ * members). Neither feature is active in every profile. UDP, TUN and
+ * unlisted protocols remain false.
  * core.info stays byte-for-byte unchanged. This does not change ABI v1, the
  * three exported symbols, the envelope, or the default legacy behavior.
  * runtime.create takes exact {"config":string}; its parsed config selects

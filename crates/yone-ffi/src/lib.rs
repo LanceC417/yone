@@ -522,8 +522,36 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                     "group_selection_methods": ["runtime.groups", "runtime.select_group"],
                     "atomic_reload": true,
                     "inbounds": ["mixed"],
-                    "dns_enabled": false,
-                    "automatic_group_selection": false,
+                    // These booleans mean the full-v2 runtime has a wired
+                    // implementation, not that every configuration enables
+                    // it. The nested objects state the actual conditions.
+                    "dns_enabled": true,
+                    "dns": {
+                        "conditional": true,
+                        "activation": {
+                            "config_key": "dns.enable",
+                            "default_enabled": false,
+                            "requires_explicit_nameserver": true
+                        },
+                        "executable_transports": ["udp", "tcp", "tls", "https"],
+                        "restrictions": [
+                            "normal enhanced-mode only",
+                            "numeric nameserver endpoints only",
+                            "exact ASCII nameserver-policy hosts only",
+                            "no fallback, bootstrap or respect-rules routing"
+                        ]
+                    },
+                    "automatic_group_selection": true,
+                    "automatic_groups": {
+                        "conditional": true,
+                        "kinds": ["url-test", "fallback", "load-balance"],
+                        "requires": {
+                            "health_url": true,
+                            "lazy": false,
+                            "tolerance": 0,
+                            "flat_direct_executable_members": true
+                        }
+                    },
                     "udp": false,
                     "tun": false
                 }
@@ -926,19 +954,44 @@ mod tests {
         assert_eq!(
             data["full_v2"],
             json!({
-                "opt_in": true,
-                "profile_key": "yone-profile",
-                "profile": "full-v2",
-                "named_outbound_execution": true,
-                "outbound_protocols": ["http", "socks5", "shadowsocks", "trojan", "vless"],
-                "manual_group_selection": true,
-                "group_selection_methods": ["runtime.groups", "runtime.select_group"],
                 "atomic_reload": true,
+                "automatic_group_selection": true,
+                "automatic_groups": {
+                    "conditional": true,
+                    "kinds": ["url-test", "fallback", "load-balance"],
+                    "requires": {
+                        "flat_direct_executable_members": true,
+                        "health_url": true,
+                        "lazy": false,
+                        "tolerance": 0
+                    }
+                },
+                "dns": {
+                    "activation": {
+                        "config_key": "dns.enable",
+                        "default_enabled": false,
+                        "requires_explicit_nameserver": true
+                    },
+                    "conditional": true,
+                    "executable_transports": ["udp", "tcp", "tls", "https"],
+                    "restrictions": [
+                        "normal enhanced-mode only",
+                        "numeric nameserver endpoints only",
+                        "exact ASCII nameserver-policy hosts only",
+                        "no fallback, bootstrap or respect-rules routing"
+                    ]
+                },
+                "dns_enabled": true,
+                "group_selection_methods": ["runtime.groups", "runtime.select_group"],
                 "inbounds": ["mixed"],
-                "dns_enabled": false,
-                "automatic_group_selection": false,
-                "udp": false,
-                "tun": false
+                "manual_group_selection": true,
+                "named_outbound_execution": true,
+                "opt_in": true,
+                "outbound_protocols": ["http", "socks5", "shadowsocks", "trojan", "vless"],
+                "profile": "full-v2",
+                "profile_key": "yone-profile",
+                "tun": false,
+                "udp": false
             })
         );
         // The additive response must not contain any credential-looking fields;

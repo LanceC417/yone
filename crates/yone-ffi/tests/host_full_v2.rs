@@ -214,24 +214,50 @@ fn capabilities_advertise_full_v2_additively_and_keep_frozen_core_info() {
             "zero_values_omitted": true
         })
     );
-    // Only the additive full-v2 scope names the wired protocols and manual
-    // selection; unwired DNS, automatic groups, UDP and TUN stay false.
+    // Additive full-v2 names the wired protocols, manual selection and the
+    // conditional DNS / automatic-group implementations. The nested records
+    // state activation requirements; UDP and TUN remain unsupported.
     assert_eq!(
         data["full_v2"],
         json!({
-            "opt_in": true,
-            "profile_key": "yone-profile",
-            "profile": "full-v2",
-            "named_outbound_execution": true,
-            "outbound_protocols": ["http", "socks5", "shadowsocks", "trojan", "vless"],
-            "manual_group_selection": true,
-            "group_selection_methods": ["runtime.groups", "runtime.select_group"],
             "atomic_reload": true,
+            "automatic_group_selection": true,
+            "automatic_groups": {
+                "conditional": true,
+                "kinds": ["url-test", "fallback", "load-balance"],
+                "requires": {
+                    "flat_direct_executable_members": true,
+                    "health_url": true,
+                    "lazy": false,
+                    "tolerance": 0
+                }
+            },
+            "dns": {
+                "activation": {
+                    "config_key": "dns.enable",
+                    "default_enabled": false,
+                    "requires_explicit_nameserver": true
+                },
+                "conditional": true,
+                "executable_transports": ["udp", "tcp", "tls", "https"],
+                "restrictions": [
+                    "normal enhanced-mode only",
+                    "numeric nameserver endpoints only",
+                    "exact ASCII nameserver-policy hosts only",
+                    "no fallback, bootstrap or respect-rules routing"
+                ]
+            },
+            "dns_enabled": true,
+            "group_selection_methods": ["runtime.groups", "runtime.select_group"],
             "inbounds": ["mixed"],
-            "dns_enabled": false,
-            "automatic_group_selection": false,
-            "udp": false,
-            "tun": false
+            "manual_group_selection": true,
+            "named_outbound_execution": true,
+            "opt_in": true,
+            "outbound_protocols": ["http", "socks5", "shadowsocks", "trojan", "vless"],
+            "profile": "full-v2",
+            "profile_key": "yone-profile",
+            "tun": false,
+            "udp": false
         })
     );
     assert!(!caps_omitted.contains("password") && !caps_omitted.contains("username"));
