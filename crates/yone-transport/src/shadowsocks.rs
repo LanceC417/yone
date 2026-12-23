@@ -264,6 +264,7 @@ pub struct ShadowsocksStream<S> {
     out_pos: usize,
     read_phase: ReadPhase,
     read_cipher: Option<AeadState>,
+    read_authenticated_chunk: bool,
     wire: Vec<u8>,
     wire_pos: usize,
     stage: Vec<u8>,
@@ -302,6 +303,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ShadowsocksStream<S> {
             out_pos: 0,
             read_phase: ReadPhase::NeedSalt,
             read_cipher: None,
+            read_authenticated_chunk: false,
             wire: Vec::new(),
             wire_pos: 0,
             stage: Vec::new(),
@@ -463,8 +465,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for ShadowsocksStream<S> {
                         Poll::Pending => return Poll::Pending,
                         Poll::Ready(Err(err)) => return this.fail(TransportError::Io(err)),
                         Poll::Ready(Ok(false)) => {
-                            // The peer already sent its salt, so EOF before any complete
-                            // frame is a truncated stream, not a clean close.
+                            // EOF between authenticated frames is a normal half-close.
+                            // Before the first authenticated reply and on a partial
+                            // frame, EOF is a truncated stream.
+                            if this.stage.is_empty() && this.read_authenticated_chunk {
+                                this.read_phase = ReadPhase::Closed;
+                                return Poll::Ready(Ok(()));
+                            }
                             return this.fail(ShadowsocksError::Truncated.into());
                         }
                         Poll::Ready(Ok(true)) => {}
@@ -510,6 +517,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for ShadowsocksStream<S> {
                     }
                     this.plain = plain;
                     this.plain_pos = 0;
+                    this.read_authenticated_chunk = true;
                     this.read_phase = ReadPhase::NeedLength;
                 }
             }
