@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(req, expected);
         assert_eq!(req.len(), 56 + 2 + 1 + 1 + 1 + 11 + 2 + 2);
 
-        let v4 = TargetAddr::ip("93.184.216.34".parse().unwrap(), 80);
+        let v4 = TargetAddr::ip("93.184.216.34".parse().unwrap(), 80).unwrap();
         let req4 = build_trojan_request(pwd, &v4, b"hello").unwrap();
         let mut expected4 = Vec::new();
         expected4.extend_from_slice(hash.as_bytes());
@@ -165,7 +165,7 @@ mod tests {
         expected4.extend_from_slice(b"\r\nhello");
         assert_eq!(req4, expected4);
 
-        let v6 = TargetAddr::ip("2001:db8::1".parse().unwrap(), 8443);
+        let v6 = TargetAddr::ip("2001:db8::1".parse().unwrap(), 8443).unwrap();
         let req6 = build_trojan_request(pwd, &v6, b"").unwrap();
         let mut expected6 = Vec::new();
         expected6.extend_from_slice(hash.as_bytes());

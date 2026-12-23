@@ -148,12 +148,12 @@ fn examples(host: &str, port: u16) -> Result<(), Box<dyn std::error::Error>> {
 From the workspace worktree, with the shared target directory:
 
 ```sh
-CARGO_TARGET_DIR=/Users/linksc/Desktop/Linksc/Code/01-active/yone/target cargo test -p yone-transport --offline
-CARGO_TARGET_DIR=/Users/linksc/Desktop/Linksc/Code/01-active/yone/target cargo clippy -p yone-transport --all-targets --offline -- -D warnings
-CARGO_TARGET_DIR=/Users/linksc/Desktop/Linksc/Code/01-active/yone/target cargo fmt -p yone-transport -- --check
+CARGO_TARGET_DIR="$PWD/target" cargo test -p yone-transport --offline
+CARGO_TARGET_DIR="$PWD/target" cargo clippy -p yone-transport --all-targets --offline -- -D warnings
+CARGO_TARGET_DIR="$PWD/target" cargo fmt -p yone-transport -- --check
 ```
 
-The suite uses only local Tokio TCP/DuplexStream loopback peers and test-only certificates under tests/fixtures (server and CA certificates plus test-only server keys; production code embeds no certificates or private keys). It covers 33 unit tests and 39 integration tests:
+The suite uses only local Tokio TCP/DuplexStream loopback peers and test-only certificates under tests/fixtures (server and CA certificates plus test-only server keys; production code embeds no certificates or private keys). It covers 35 unit tests and 39 integration tests:
 
 - tests/tls.rs (7): strict custom-root TLS+ALPN echo, arbitrary-stream wrapping and IP SAN, explicit SNI override verification, untrusted chain rejection, WebPKI default rejection of private CA, hostname mismatch, ALPN mismatch.
 - tests/websocket.rs (9): masked client framing and fragmented binary/text echo with short reads/writes, ping/pong and close handshake, 7/16/64-bit length boundaries, strict 101 validation, malformed frame rejection, plain WS and WSS echo, WSS default-trust rejection.
@@ -165,7 +165,7 @@ No test contacts the public Internet.
 ## Known limitations and non-claims
 
 - Independent local peers validate wire behavior; there is no external interoperability certification against third-party Shadowsocks/Trojan/VLESS servers. Only the specified TCP byte-stream profiles are claimed.
-- Only Shadowsocks SIP004 AEAD with aes-128-gcm, aes-256-gcm and chacha20-ietf-poly1305 is supported. Legacy stream ciphers, other AEAD ciphers, UDP, SIP003 plugins and server implementations are out of scope. SIP004 latest generic-EIH/PSK options are not implemented.
+- Only Shadowsocks SIP004 AEAD with aes-128-gcm, aes-256-gcm and chacha20-ietf-poly1305 is supported. Legacy stream ciphers, other AEAD ciphers, UDP, SIP003 plugins and server implementations are out of scope. SIP004 latest generic-EIH/PSK options are not implemented. SIP004 does not define response-salt replay rejection: the client sends fresh random salts per direction and rejects nonce reuse within a connection, but maintains no cross-connection response-salt cache and claims no anti-replay against a captured response stream.
 - VLESS supports version 0 with TCP command and no addons in requests. Response addons are skipped. REALITY, Vision, VLESS encryption, flow negotiation/rejection (caller must reject unsupported flow in its own configuration layer), UDP and MUX are not implemented.
 - Trojan is the classic SHA224 password request over TLS; no extra transport obfuscation or server implementation.
 - WebSocket supports client masking, binary/text/continuation data, ping/pong/close, optional strict TLS, and bounded frames/messages. Extensions (permessage-deflate), subprotocol negotiation, WebSocket servers and HTTP/2 extended CONNECT are not implemented. Text is UTF-8 validated incrementally across fragments. RFC 6455 requires clients to reject *masked* server frames, and this client does; unmasked server frames are accepted as required. The assignment text said "reject unmasked server frames", which conflicts with RFC 6455; we followed the RFC.

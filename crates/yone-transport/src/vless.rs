@@ -293,7 +293,7 @@ mod tests {
     fn request_bytes_layout_for_ipv4_domain_ipv6() {
         let uuid = Uuid::parse_str(SAMPLE).unwrap();
         // IPv4
-        let target = TargetAddr::ip("1.2.3.4".parse().unwrap(), 8080);
+        let target = TargetAddr::ip("1.2.3.4".parse().unwrap(), 8080).unwrap();
         let req = build_vless_request(&uuid, &target);
         let mut expected = vec![0u8];
         expected.extend_from_slice(uuid.as_bytes());
@@ -308,7 +308,7 @@ mod tests {
         expected.extend_from_slice(b"example.com");
         assert_eq!(req, expected);
         // IPv6 (ATYP 3) followed by port already preceding
-        let target = TargetAddr::ip("2001:db8::1".parse().unwrap(), 443);
+        let target = TargetAddr::ip("2001:db8::1".parse().unwrap(), 443).unwrap();
         let req = build_vless_request(&uuid, &target);
         assert_eq!(req[0], 0);
         // VLESS IPv6 addresses are ATYP 3 followed directly by 16 raw octets.

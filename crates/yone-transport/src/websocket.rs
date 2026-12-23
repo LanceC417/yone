@@ -40,6 +40,10 @@ const MAX_PATH_LEN: usize = 8192;
 /// Application bytes accepted per `poll_write` (one complete masked binary frame).
 const WRITE_CHUNK_SIZE: usize = 16 * 1024;
 const IO_BUFFER_SIZE: usize = 8 * 1024;
+/// Maximum underlying reads performed by one `poll_read` that yielded no
+/// application bytes. Exceeding it cooperatively yields to the executor so a
+/// peer streaming only control frames cannot starve other tasks.
+const MAX_CONTROL_ONLY_READS_PER_POLL: usize = 8;
 
 /// Validated WebSocket client configuration (request target, Host authority and
 /// resource limits).
@@ -539,11 +543,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
         };
         let leftover = raw.split_off(header_end);
         validate_handshake_response(&raw, &key)?;
-        Ok(Self {
-            inner: stream,
+        Ok(Self::from_inner(stream, config, leftover))
+    }
+
+    fn from_inner(inner: S, config: &WebSocketConfig, buffered: Vec<u8>) -> Self {
+        Self {
+            inner,
             max_frame_size: config.max_frame_size,
             max_message_size: config.max_message_size,
-            read_buf: leftover,
+            read_buf: buffered,
             read_pos: 0,
             frame_buf: Vec::new(),
             frame_meta: None,
@@ -556,7 +564,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
             close_sent: false,
             shutdown: false,
             failed: false,
-        })
+        }
     }
 
     /// Borrow the underlying transport.
@@ -758,7 +766,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
                 continue;
             }
             self.frame_buf.clear();
-            self.frame_buf.reserve(payload_len);
+            // The declared length is untrusted until its bytes arrive. Never
+            // reserve it up front: frame_buf grows only from bytes actually
+            // received (already bounded by max_frame_size).
             self.frame_meta = Some(meta);
         }
     }
@@ -868,6 +878,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WebSocketStream<S> {
         if buf.remaining() == 0 {
             return Poll::Ready(Ok(()));
         }
+        let mut reads_without_data = 0usize;
         loop {
             if this.failed {
                 return Poll::Ready(Err(closed_io()));
@@ -891,9 +902,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WebSocketStream<S> {
             }
             // Opportunistically send queued pong/close replies. A pending write
             // only registers the write waker; reading may still proceed.
+            let mut control_write_pending = false;
             if this.queued_len() > 0 {
                 match this.poll_write_queued(cx) {
-                    Poll::Pending => {}
+                    Poll::Pending => control_write_pending = true,
                     Poll::Ready(Err(err)) => {
                         this.failed = true;
                         return Poll::Ready(Err(err));
@@ -903,6 +915,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WebSocketStream<S> {
             }
             if this.copy_out(buf) > 0 {
                 return Poll::Ready(Ok(()));
+            }
+            if control_write_pending {
+                // Writes registered the task waker. Stop ingesting more
+                // control frames until queued replies drain, bounding memory.
+                return Poll::Pending;
             }
             if this.received_close {
                 continue;
@@ -915,7 +932,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WebSocketStream<S> {
                         TransportError::from(WebSocketError::UnexpectedEof).into_io()
                     ));
                 }
-                Poll::Ready(Ok(_)) => {}
+                Poll::Ready(Ok(_)) => {
+                    reads_without_data += 1;
+                    if reads_without_data >= MAX_CONTROL_ONLY_READS_PER_POLL {
+                        cx.waker().wake_by_ref();
+                        return Poll::Pending;
+                    }
+                }
                 Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
             }
         }
@@ -1416,5 +1439,93 @@ mod tests {
         let mut v = Utf8Validator::new();
         // ED A0 is already an invalid surrogate prefix; reject without waiting.
         assert!(v.feed(&[0xED, 0xA0], false).is_err());
+    }
+
+    #[tokio::test]
+    async fn declared_frame_size_does_not_preallocate_absent_payload() {
+        let (inner, mut peer) = tokio::io::duplex(1024);
+        let config = WebSocketConfig::new("/ws", "example.com:80").unwrap();
+        assert_eq!(config.max_frame_size(), DEFAULT_MAX_FRAME_SIZE);
+        let mut stream = WebSocketStream::from_inner(inner, &config, Vec::new());
+        let mut header = vec![0x82, 0x7F]; // unmasked server binary frame, 64-bit length
+        header.extend_from_slice(&(DEFAULT_MAX_FRAME_SIZE as u64).to_be_bytes());
+        peer.write_all(&header).await.unwrap();
+        let mut byte = [0u8; 1];
+        let outcome =
+            tokio::time::timeout(std::time::Duration::from_millis(20), stream.read(&mut byte))
+                .await;
+        assert!(
+            outcome.is_err(),
+            "header-only frame must wait for payload bytes"
+        );
+        assert_eq!(stream.frame_buf.len(), 0);
+        assert!(
+            stream.frame_buf.capacity() < 64 * 1024,
+            "untrusted declared length preallocated {} bytes",
+            stream.frame_buf.capacity()
+        );
+        assert_eq!(
+            stream.frame_meta.map(|meta| meta.len),
+            Some(DEFAULT_MAX_FRAME_SIZE)
+        );
+    }
+
+    struct FloodControlFrames;
+    impl AsyncRead for FloodControlFrames {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            while buf.remaining() >= 2 {
+                buf.put_slice(&[0x8A, 0x00]); // unmasked empty Pong control frame
+            }
+            Poll::Ready(Ok(()))
+        }
+    }
+    impl AsyncWrite for FloodControlFrames {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+    struct CountingWake(std::sync::atomic::AtomicUsize);
+    impl std::task::Wake for CountingWake {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn wake_by_ref(self: &std::sync::Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn endless_control_frames_yield_and_wake_instead_of_spinning_in_poll_read() {
+        let config = WebSocketConfig::new("/ws", "example.com:80").unwrap();
+        let mut stream = WebSocketStream::from_inner(FloodControlFrames, &config, Vec::new());
+        let wake = std::sync::Arc::new(CountingWake(std::sync::atomic::AtomicUsize::new(0)));
+        let waker = std::task::Waker::from(wake.clone());
+        let mut cx = Context::from_waker(&waker);
+        let mut storage = [0u8; 64];
+        let mut buf = ReadBuf::new(&mut storage);
+        let polled = Pin::new(&mut stream).poll_read(&mut cx, &mut buf);
+        assert!(
+            polled.is_pending(),
+            "control-only input must cooperatively yield"
+        );
+        assert!(buf.filled().is_empty());
+        assert!(
+            wake.0.load(std::sync::atomic::Ordering::SeqCst) > 0,
+            "yield must schedule a wake"
+        );
     }
 }

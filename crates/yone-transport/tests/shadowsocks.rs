@@ -431,7 +431,7 @@ async fn assert_loopback_echo(cipher: RefCipher, target: TargetAddr) {
 async fn aes_128_gcm_echoes_large_payload_to_ipv4_target_over_dripping_duplex() {
     assert_loopback_echo(
         RefCipher::Aes128Gcm,
-        TargetAddr::ip("203.0.113.7".parse().unwrap(), 8080),
+        TargetAddr::ip("203.0.113.7".parse().unwrap(), 8080).unwrap(),
     )
     .await;
 }
@@ -449,7 +449,7 @@ async fn aes_256_gcm_echoes_large_payload_to_domain_target_over_dripping_duplex(
 async fn chacha20_ietf_poly1305_echoes_large_payload_to_ipv6_target_over_dripping_duplex() {
     assert_loopback_echo(
         RefCipher::ChaCha20Poly1305,
-        TargetAddr::ip("2001:db8::443".parse().unwrap(), 443),
+        TargetAddr::ip("2001:db8::443".parse().unwrap(), 443).unwrap(),
     )
     .await;
 }

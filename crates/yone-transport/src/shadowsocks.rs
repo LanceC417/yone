@@ -7,6 +7,11 @@
 //! length-prefixed chunks: encrypted 2-byte big-endian length (at most
 //! `0x3FFF`) followed by the encrypted payload. Both parts carry a 16-byte
 //! AEAD tag. No legacy stream ciphers or plaintext fallback exist.
+//!
+//! SIP004 does not provide replay rejection for server-to-client response
+//! salts. This client uses fresh random salts per direction and rejects a
+//! repeated nonce within one connection, but it does not keep a cross-connection
+//! salt cache or claim anti-replay against a captured response stream.
 
 use std::fmt;
 use std::io;

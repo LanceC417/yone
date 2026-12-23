@@ -166,13 +166,18 @@ pub struct TargetAddr {
 }
 
 impl TargetAddr {
-    /// Build a target from an IP address and port.
-    pub fn ip(ip: IpAddr, port: u16) -> Self {
-        Self {
+    /// Build a target from an IP address and a nonzero port. Port zero is
+    /// rejected with [`AddressError::InvalidPort`], consistently with
+    /// [`TargetAddr::domain`] and [`TargetAddr::from_host`].
+    pub fn ip(ip: IpAddr, port: u16) -> Result<Self> {
+        if port == 0 {
+            return Err(AddressError::InvalidPort.into());
+        }
+        Ok(Self {
             host: ip.to_string(),
             ip: Some(ip),
             port,
-        }
+        })
     }
 
     /// Build a target from a DNS name and port. Rejects IP literals; use
@@ -198,7 +203,7 @@ impl TargetAddr {
             return Err(AddressError::InvalidPort.into());
         }
         match parse_host(host)? {
-            ParsedHost::Ip(ip) => Ok(Self::ip(ip, port)),
+            ParsedHost::Ip(ip) => Self::ip(ip, port),
             ParsedHost::Domain(domain) => Ok(Self {
                 host: domain,
                 ip: None,
@@ -334,6 +339,15 @@ mod tests {
 
     #[test]
     fn target_validation_rejects_unsafe_hosts() {
+        for ip in [
+            IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+            IpAddr::V6("2001:db8::1".parse().unwrap()),
+        ] {
+            assert!(
+                TargetAddr::ip(ip, 0).is_err(),
+                "IP target accepted port zero: {ip}"
+            );
+        }
         let bad = [
             "",
             " example.com",
@@ -385,10 +399,10 @@ mod tests {
 
     #[test]
     fn socks_encoding_vectors() {
-        let v4 = TargetAddr::ip(IpAddr::V4(Ipv4Addr::new(1, 2, 3, 4)), 0x1234);
+        let v4 = TargetAddr::ip(IpAddr::V4(Ipv4Addr::new(1, 2, 3, 4)), 0x1234).unwrap();
         assert_eq!(encode_socks(&v4), vec![0x01, 1, 2, 3, 4, 0x12, 0x34]);
 
-        let v6 = TargetAddr::ip(IpAddr::V6("2001:db8::1".parse().unwrap()), 443);
+        let v6 = TargetAddr::ip(IpAddr::V6("2001:db8::1".parse().unwrap()), 443).unwrap();
         let mut expected = vec![0x04];
         expected.extend_from_slice(&"2001:db8::1".parse::<Ipv6Addr>().unwrap().octets());
         expected.extend_from_slice(&[0x01, 0xbb]);
@@ -401,10 +415,10 @@ mod tests {
     #[test]
     fn vless_encoding_vectors() {
         // VLESS type numbers/order differ from SOCKS: port first, IPv6 type is 3.
-        let v4 = TargetAddr::ip(IpAddr::V4(Ipv4Addr::new(1, 2, 3, 4)), 0x1234);
+        let v4 = TargetAddr::ip(IpAddr::V4(Ipv4Addr::new(1, 2, 3, 4)), 0x1234).unwrap();
         assert_eq!(encode_vless(&v4), vec![0x12, 0x34, 0x01, 1, 2, 3, 4]);
 
-        let v6 = TargetAddr::ip(IpAddr::V6("2001:db8::1".parse().unwrap()), 443);
+        let v6 = TargetAddr::ip(IpAddr::V6("2001:db8::1".parse().unwrap()), 443).unwrap();
         let mut expected = vec![0x01, 0xbb, 0x03];
         expected.extend_from_slice(&"2001:db8::1".parse::<Ipv6Addr>().unwrap().octets());
         assert_eq!(encode_vless(&v6), expected);
