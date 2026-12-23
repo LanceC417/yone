@@ -28,22 +28,22 @@
   },
   "source_binding": {
     "algorithm": "yone.workspace-source.v1",
-    "sha256": "6485d49ee787e900caac08ae485de7c512136a103f2d174ba3bb22e834de09c9"
+    "sha256": "215553e59ca00ed8f0924cfbacc5df10b1eda8d8891b9b346f8888ea236b4471"
   },
-  "scope": "Recorded local execution on 2026-12-24 for the workspace source at commit 93ab99ae89f527749d1126a4d2bebbab6bc4a460 on aarch64-apple-darwin; no claim about future revisions or other hosts. source_binding hashes Cargo.toml, Cargo.lock and every regular file under crates/ as UTF-8 path + NUL + SHA-256 hex + LF, in path order. The offline locked workspace run passed, and per-package locked offline reruns confirmed the reported package totals. suites counts 92 non-doctest harnesses (including zero-test library harnesses); doc_test_suites counts 8 doctest harnesses (all zero tests). This file is evidence, not a toolchain installation request.",
+  "scope": "Recorded local execution on 2026-12-24 for the workspace source identified by source_binding on aarch64-apple-darwin; no claim about future revisions or other hosts. source_binding hashes Cargo.toml, Cargo.lock and every regular file under crates/ as UTF-8 path + NUL + SHA-256 hex + LF, in path order. The offline locked workspace run passed, and per-package locked offline reruns confirmed the reported package totals. suites counts 92 non-doctest harnesses (including zero-test library harnesses); doc_test_suites counts 8 doctest harnesses (all zero tests). This file is evidence, not a toolchain installation request.",
   "additional_checks": [
     {
       "command": "cargo fmt --all -- --check",
       "tool": "rustfmt 1.8.0-stable (6b00bc3880 2025-06-23)",
       "status": "passed",
       "exit_code": 0,
-      "note": "Re-run with exact 1.88.0 on the final recorded source; exits 0 without diagnostics."
+      "note": "Re-run with exact 1.88.0 on the recorded workspace source; exits 0 without diagnostics."
     },
     {
       "command": "cargo check --workspace --locked --offline",
       "status": "passed",
       "exit_code": 0,
-      "note": "Re-run with exact 1.88.0 after the recorded test run; Cargo reported Finished dev profile."
+      "note": "Re-run with exact 1.88.0 on the recorded workspace source; Cargo reported Finished dev profile."
     }
   ]
 }

@@ -165,13 +165,14 @@ impl TokioEnv {
     /// The queue holds `capacity` events; zero is rejected when an engine is
     /// constructed, and a full queue drops and counts events instead of
     /// blocking proxy traffic. A dedicated `yone-observer` OS thread invokes
-    /// the sink serially. Once the last inner owner is released, dropping the
-    /// engine joins that worker on an ordinary thread, so the sink must return
-    /// for shutdown to finish. A permanently blocked sink retains the worker
-    /// and makes final-owner destruction wait; recover the sink or drop the
-    /// owner from the worker itself, where self-join is skipped and the thread
-    /// exits after the callback returns. Explicit `Engine::stop` waits for the
-    /// accept loop and handlers, not for delivery of all queued observations.
+    /// the sink serially. Dropping the final owner is non-blocking: it closes
+    /// the queue and accounts the worker as retired. A normally returning
+    /// worker drains accepted observations and exits on its own; a permanently
+    /// blocked sink keeps its worker and resources counted as retired until
+    /// the callback returns, including when that callback drops the final
+    /// owner. Use the explicit retired-worker wait when the host needs a
+    /// completion barrier. Explicit `Engine::stop` waits for the accept loop
+    /// and handlers, not for delivery of all queued observations.
     pub fn with_observer(mut self, sink: Arc<dyn ObservationSink>, capacity: usize) -> Self {
         self.observation = Some(ObservationTarget::new(sink, capacity));
         self
