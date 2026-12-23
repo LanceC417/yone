@@ -15,6 +15,7 @@ serde.workspace = true
 serde_json.workspace = true
 yone-core = { path = "../yone-core" }
 yone-runtime = { path = "../yone-runtime" }
+yone-import = { path = "../yone-import" }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }
 
 [dev-dependencies]

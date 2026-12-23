@@ -2,6 +2,9 @@
 
 use std::io::Read;
 
+use serde_json::{json, Value};
+use yone_import::ImportReport;
+
 /// Read at most `limit` bytes and reject larger inputs without loading them.
 pub fn read_bounded<R: Read>(mut reader: R, limit: usize) -> Result<Vec<u8>, &'static str> {
     let mut data = Vec::new();
@@ -23,6 +26,28 @@ pub fn decode_config(bytes: &[u8]) -> Result<&str, &'static str> {
     std::str::from_utf8(bytes).map_err(|_| "CONFIG_NOT_UTF8")
 }
 
+/// Project an import report to metadata only. This is the CLI preview
+/// boundary: node names/endpoints are shown, but no credentials, plugin
+/// options, raw input, or YAML export body can cross it.
+pub fn redacted_import_preview(report: &ImportReport) -> Value {
+    json!({
+        "format": report.format.as_str(),
+        "base64_layers": report.base64_layers,
+        "inner_format": report.inner_format.map(|format| format.as_str()),
+        "nodes": report.nodes.iter().map(|node| json!({
+            "name": node.name,
+            "server": node.server,
+            "port": node.port,
+            "protocol": node.protocol_name(),
+        })).collect::<Vec<_>>(),
+        "rejected": report.rejected.iter().map(|item| json!({
+            "index": item.index,
+            "code": item.error.code(),
+            "message": item.error.description(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,5 +63,20 @@ mod tests {
     #[test]
     fn invalid_utf8_is_rejected_without_echo() {
         assert_eq!(decode_config(&[0xff, 0xfe]).unwrap_err(), "CONFIG_NOT_UTF8");
+    }
+
+    #[test]
+    fn import_preview_never_contains_credentials() {
+        let report = yone_import::import_subscription(
+            b"ss://YWVzLTEyOC1nY206c3VwZXItc2VjcmV0@proxy.example:8388#Node",
+        )
+        .unwrap();
+        let value = redacted_import_preview(&report);
+        let rendered = serde_json::to_string(&value).unwrap();
+        assert!(!rendered.contains("super-secret"));
+        assert!(!rendered.contains("YWVz"));
+        assert_eq!(value["nodes"][0]["name"], "Node");
+        assert_eq!(value["nodes"][0]["protocol"], "ss");
+        assert_eq!(value["nodes"][0]["server"], "proxy.example");
     }
 }

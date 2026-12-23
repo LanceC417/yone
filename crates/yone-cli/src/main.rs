@@ -9,17 +9,19 @@ use std::process::ExitCode;
 
 use serde_json::{json, Value};
 use yone_cli::control::ControlServer;
-use yone_cli::operator::{decode_config, read_bounded};
+use yone_cli::operator::{decode_config, read_bounded, redacted_import_preview};
 use yone_core::{Config, ConfigError, RouteError};
+use yone_import::{ImportError, ImportOptions};
 use yone_runtime::{Engine, RuntimeError};
 
-const USAGE: &str = "yone <command>\n\nCommands:\n  version\n  check --config <file|->\n  explain --config <file|-> <host> <port>\n  serve --config <file|-> [--control <loopback-addr> --control-token-env <ENV>]\n";
+const USAGE: &str = "yone <command>\n\nCommands:\n  version\n  check --config <file|->\n  explain --config <file|-> <host> <port>\n  preview --config <file|-> [--baseline <file|->]\n  import [--collect] --input <file|->\n  serve --config <file|-> [--control <loopback-addr> --control-token-env <ENV>]\n";
 
 enum CliError {
     Usage(&'static str),
     Io(&'static str),
     Config(ConfigError),
     Route(RouteError),
+    Import(ImportError),
     Runtime(RuntimeError),
     Control(&'static str),
 }
@@ -30,6 +32,7 @@ impl CliError {
             Self::Usage(code) | Self::Io(code) | Self::Control(code) => code,
             Self::Config(error) => error.code.as_str(),
             Self::Route(error) => error.code.as_str(),
+            Self::Import(error) => error.code(),
             Self::Runtime(error) => error.code.as_str(),
         }
     }
@@ -39,6 +42,7 @@ impl CliError {
             Self::Usage(message) | Self::Io(message) | Self::Control(message) => message,
             Self::Config(error) => error.message.as_str(),
             Self::Route(error) => error.message.as_str(),
+            Self::Import(error) => error.description(),
             Self::Runtime(error) => error.message.as_str(),
         }
     }
@@ -47,7 +51,7 @@ impl CliError {
         match self {
             Self::Usage(_) => 2,
             Self::Io(_) => 3,
-            Self::Config(_) | Self::Route(_) => 4,
+            Self::Config(_) | Self::Route(_) | Self::Import(_) => 4,
             Self::Runtime(_) | Self::Control(_) => 1,
         }
     }
@@ -61,6 +65,11 @@ impl From<ConfigError> for CliError {
 impl From<RouteError> for CliError {
     fn from(error: RouteError) -> Self {
         Self::Route(error)
+    }
+}
+impl From<ImportError> for CliError {
+    fn from(error: ImportError) -> Self {
+        Self::Import(error)
     }
 }
 impl From<RuntimeError> for CliError {
@@ -101,6 +110,98 @@ fn read_config(path: &str) -> Result<String, CliError> {
 fn parse_config(path: &str) -> Result<Config, CliError> {
     let source = read_config(path)?;
     Ok(yone_core::parse_config(&source)?)
+}
+
+/// Read an untrusted file or stdin up to a caller-supplied byte limit.
+/// Diagnostics are fixed codes and never echo content or filesystem paths.
+fn read_input(path: &str, limit: usize, oversized: &'static str) -> Result<Vec<u8>, CliError> {
+    if path == "-" {
+        return read_bounded(std::io::stdin().lock(), limit).map_err(|code| {
+            CliError::Io(if code == "INPUT_TOO_LARGE" {
+                oversized
+            } else {
+                "INPUT_READ_FAILED"
+            })
+        });
+    }
+    let file = File::open(PathBuf::from(path)).map_err(|_| CliError::Io("INPUT_READ_FAILED"))?;
+    let mut bytes = Vec::new();
+    file.take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| CliError::Io("INPUT_READ_FAILED"))?;
+    if bytes.len() > limit {
+        return Err(CliError::Io(oversized));
+    }
+    Ok(bytes)
+}
+
+fn preview_command(args: &[String]) -> Result<(), CliError> {
+    let mut config: Option<String> = None;
+    let mut baseline: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--config" if config.is_none() => {
+                config = Some(take_value(args, &mut index, "PREVIEW_CONFIG_REQUIRED")?);
+            }
+            "--baseline" if baseline.is_none() => {
+                baseline = Some(take_value(args, &mut index, "PREVIEW_BASELINE_REQUIRED")?);
+            }
+            _ => {
+                return Err(CliError::Usage(
+                    "PREVIEW_USAGE: yone preview --config <file|-> [--baseline <file|->]",
+                ))
+            }
+        }
+        index += 1;
+    }
+    let config = config.ok_or(CliError::Usage(
+        "PREVIEW_USAGE: yone preview --config <file|-> [--baseline <file|->]",
+    ))?;
+    let candidate = read_input(&config, yone_core::MAX_CONFIG_BYTES, "CONFIG_TOO_LARGE")?;
+    let baseline = match baseline {
+        Some(path) => Some(read_input(
+            &path,
+            yone_core::MAX_CONFIG_BYTES,
+            "CONFIG_TOO_LARGE",
+        )?),
+        None => None,
+    };
+    let report = yone_core::preview_config_bytes(&candidate, baseline.as_deref());
+    print_json(&json!({"ok": true, "data": report}));
+    Ok(())
+}
+
+fn import_command(args: &[String]) -> Result<(), CliError> {
+    let mut input: Option<String> = None;
+    let mut collect = false;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--input" if input.is_none() => {
+                input = Some(take_value(args, &mut index, "IMPORT_INPUT_REQUIRED")?);
+            }
+            "--collect" if !collect => collect = true,
+            _ => {
+                return Err(CliError::Usage(
+                    "IMPORT_USAGE: yone import [--collect] --input <file|->",
+                ))
+            }
+        }
+        index += 1;
+    }
+    let input = input.ok_or(CliError::Usage(
+        "IMPORT_USAGE: yone import [--collect] --input <file|->",
+    ))?;
+    let bytes = read_input(&input, yone_import::MAX_INPUT_BYTES, "INPUT_TOO_LARGE")?;
+    let options = if collect {
+        ImportOptions::collect()
+    } else {
+        ImportOptions::strict()
+    };
+    let report = yone_import::import_subscription_with_options(&bytes, options)?;
+    print_json(&json!({"ok": true, "data": redacted_import_preview(&report)}));
+    Ok(())
 }
 
 fn take_value(
@@ -219,7 +320,9 @@ async fn serve(args: ServeArgs) -> Result<(), CliError> {
 async fn run() -> Result<(), CliError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = args.first().map(String::as_str) else {
-        return Err(CliError::Usage("USAGE: yone <version|check|explain|serve>"));
+        return Err(CliError::Usage(
+            "USAGE: yone <version|check|explain|preview|import|serve>",
+        ));
     };
     let rest = &args[1..];
     match command {
@@ -271,7 +374,11 @@ async fn run() -> Result<(), CliError> {
             let parsed = parse_serve(rest)?;
             serve(parsed).await
         }
-        _ => Err(CliError::Usage("USAGE: yone <version|check|explain|serve>")),
+        "preview" => preview_command(rest),
+        "import" => import_command(rest),
+        _ => Err(CliError::Usage(
+            "USAGE: yone <version|check|explain|preview|import|serve>",
+        )),
     }
 }
 
