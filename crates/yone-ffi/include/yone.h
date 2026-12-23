@@ -28,6 +28,13 @@ extern "C" {
  * leave the previous snapshot active. Failures are sanitized stable codes and
  * never echo configuration values. Reload shares the per-handle lifecycle
  * gate with start, stop, and destroy.
+ * Additive offline diagnostics do not touch the runtime registry:
+ * core.preview_config accepts exact {"config":string,"baseline":string?}
+ * within 1 MiB per field and returns the draft offline report;
+ * core.import_preview accepts exact {"input":string,"collect":bool?} and
+ * returns only redacted node metadata and sanitized rejection codes. Imported
+ * material is never installed automatically. Both methods perform no network
+ * or filesystem access.
  * The request must be a readable NUL-terminated C string kept alive through the
  * call; NULL returns INVALID_REQUEST. The 2 MiB limit is checked only after
  * the whole C string is read and validated as UTF-8, so it does not bound the
