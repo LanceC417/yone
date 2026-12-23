@@ -18,6 +18,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#define CANDIDATE_VERSION "0.2.0"
+
 #define FROZEN_CORE_INFO "{\"data\":{\"abi_version\":1,\"built_in_outbounds\":[\"DIRECT\",\"REJECT\"],\"capabilities\":{\"config_formats\":[\"yaml\"],\"dns_resolution_by_core\":false,\"inbounds\":[\"mixed\"],\"named_outbound_execution\":false,\"rule_matchers\":[\"DOMAIN\",\"DOMAIN-SUFFIX\",\"DOMAIN-KEYWORD\",\"IP-CIDR\",\"IP-CIDR6\",\"MATCH\"],\"transports\":[\"http_connect\",\"http_forward_get_head\",\"socks5_connect\"],\"udp\":false},\"name\":\"yone\",\"version\":\"0.1.0\"},\"ok\":true}"
 #define INVALID_PARAMS_SCHEMA "params do not match the method schema"
 
@@ -46,7 +48,7 @@ static const char CAPABILITIES_RAW[] =
     "\"outbound_protocols\":[\"http\",\"socks5\"],"
     "\"profile\":\"named-tcp-v1\","
     "\"stats\":{\"extended_fields\":[\"proxied\",\"named_failed\",\"handshake_bytes_up\",\"handshake_bytes_down\"],\"zero_values_omitted\":true},"
-    "\"version\":\"0.1.0\""
+    "\"version\":\"" CANDIDATE_VERSION "\""
     "},\"ok\":true}";
 
 #define LEGACY_CONFIG "mixed-port: 0\nrules:\n  - DOMAIN-SUFFIX,blocked.invalid,REJECT\n  - MATCH,DIRECT\n"

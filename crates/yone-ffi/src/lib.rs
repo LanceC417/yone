@@ -453,7 +453,8 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
             }
             Ok(json!({
                 "name": yone_core::NAME,
-                "version": yone_core::VERSION,
+                // Retain the released ABI v1 baseline reply across package releases.
+                "version": yone_core::CORE_INFO_VERSION,
                 "abi_version": yone_core::ABI_VERSION,
                 "built_in_outbounds": yone_core::BUILTIN_OUTBOUNDS,
                 "capabilities": {
@@ -900,7 +901,7 @@ mod tests {
         );
         assert_eq!(data["abi_version"], 1);
         assert_eq!(data["name"], "yone");
-        assert_eq!(data["version"], "0.1.0");
+        assert_eq!(data["version"], yone_core::VERSION);
         assert_eq!(data["named_outbound_execution"], true);
         assert_eq!(data["profile"], "named-tcp-v1");
         assert_eq!(data["outbound_protocols"], json!(["http", "socks5"]));

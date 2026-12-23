@@ -18,6 +18,9 @@ use std::str::FromStr;
 
 pub const NAME: &str = "yone";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version string frozen in the ABI v1 `core.info` compatibility reply.
+/// Package releases advance [`VERSION`] without rewriting that reply.
+pub const CORE_INFO_VERSION: &str = "0.1.0";
 pub const ABI_VERSION: u32 = 1;
 pub const MAX_CONFIG_BYTES: usize = 1_048_576;
 pub const BUILTIN_OUTBOUNDS: [&str; 2] = ["DIRECT", "REJECT"];

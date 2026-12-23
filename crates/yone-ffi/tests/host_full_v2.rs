@@ -192,7 +192,7 @@ fn capabilities_advertise_full_v2_additively_and_keep_frozen_core_info() {
     // Existing named-tcp-v1 discovery fields stay intact.
     assert_eq!(data["abi_version"], json!(1));
     assert_eq!(data["name"], json!("yone"));
-    assert_eq!(data["version"], json!("0.1.0"));
+    assert_eq!(data["version"], json!(yone_core::VERSION));
     assert_eq!(data["named_outbound_execution"], json!(true));
     assert_eq!(data["profile"], json!("named-tcp-v1"));
     assert_eq!(data["outbound_protocols"], json!(["http", "socks5"]));
