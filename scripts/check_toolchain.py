@@ -12,6 +12,7 @@ with the active tools.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -30,6 +31,7 @@ CARGO_RE = re.compile(r"^cargo\s+([0-9]+\.[0-9]+\.[0-9]+)")
 HOST_RE = re.compile(r"^host:\s*([A-Za-z0-9_.-]+)\s*$", re.MULTILINE)
 # Do not reuse the historical 1.85.0 execution record for a newer floor.
 MSRV_EVIDENCE_PATH = Path("reports/msrv-1.88-execution.json")
+SOURCE_BINDING_ALGORITHM = "yone.workspace-source.v1"
 RUST_VERSION_RE = re.compile(r'^\s*rust-version\s*=\s*"([^"]+)"\s*(?:#.*)?$')
 SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$")
 
@@ -229,6 +231,28 @@ def check_msrv_document(path: Path, relative: str, declared: str, spec: dict, re
         raise ToolchainError(f"{relative}: missing unverified-minimum disclosure {marker!r}")
 
 
+def workspace_source_sha256(root: Path) -> str:
+    """Bind recorded execution to manifests and every crate source/test file."""
+    paths = [root / "Cargo.toml", root / "Cargo.lock"]
+    crates = root / "crates"
+    if not all(path.is_file() for path in paths) or not crates.is_dir():
+        raise ToolchainError("cannot bind MSRV evidence: workspace manifests or crates directory missing")
+    for path in sorted(crates.rglob("*")):
+        if path.is_symlink():
+            raise ToolchainError(f"cannot bind MSRV evidence across symlink: {path.relative_to(root)}")
+        if path.is_file():
+            paths.append(path)
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
+        relative = path.relative_to(root).as_posix()
+        try:
+            content_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError as exc:
+            raise ToolchainError(f"could not read source for MSRV evidence: {relative}: {exc}") from exc
+        digest.update((relative + "\0" + content_digest + "\n").encode("utf-8"))
+    return digest.hexdigest()
+
+
 def minimum_execution_evidence(root: Path, declared: str) -> dict | None:
     """Read optional recorded exact-minimum execution evidence; never rerun it here."""
     path = root / MSRV_EVIDENCE_PATH
@@ -251,6 +275,11 @@ def minimum_execution_evidence(root: Path, declared: str) -> dict | None:
         raise ToolchainError("recorded MSRV evidence must be the locked offline workspace test command")
     if record.get("status") != "passed" or record.get("exit_code") != 0 or type(record.get("exit_code")) is not int:
         raise ToolchainError("recorded MSRV execution did not pass")
+    binding = record.get("source_binding")
+    if not isinstance(binding, dict) or binding.get("algorithm") != SOURCE_BINDING_ALGORITHM:
+        raise ToolchainError("recorded MSRV execution evidence lacks a supported source binding")
+    if binding.get("sha256") != workspace_source_sha256(root):
+        raise ToolchainError("recorded MSRV execution evidence source binding does not match the current workspace")
     totals = record.get("totals")
     if not isinstance(totals, dict) or type(totals.get("passed")) is not int or totals.get("passed", 0) <= 0 or totals.get("failed") != 0 or totals.get("ignored") != 0:
         raise ToolchainError("recorded MSRV execution totals are not a clean nonzero pass")

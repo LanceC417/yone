@@ -1,0 +1,54 @@
+{
+  "schema": "yone.q0.dependency-audit.v1",
+  "recorded_on": "2026-12-24",
+  "tool": "cargo-audit 0.23.0",
+  "command": "cargo audit --deny warnings --ignore RUSTSEC-2024-0449 --ignore RUSTSEC-2024-0320 --json",
+  "exit_code": 0,
+  "network_mode": "advisory database fetched by the audit tool; inspected dependency graph is Cargo.lock only",
+  "lockfile_sha256": "1381299b4370aef77f43c0d711df6a62913d155c789a3fa7c95451163929ad41",
+  "accepted_archived_dependency_advisories": {
+    "RUSTSEC-2024-0320": {
+      "package": "serde_yaml",
+      "status": "accepted migration debt, not remediated"
+    },
+    "RUSTSEC-2024-0449": {
+      "package": "unsafe-libyaml",
+      "status": "accepted transitive archive risk, not remediated"
+    }
+  },
+  "limitations": [
+    "No vulnerability advisory was returned for the recorded lockfile and database under these settings, except explicitly ignored warnings are not audited as failures.",
+    "An archive or unmaintained advisory is a maintenance/supply-chain risk and not proof of an exploitable vulnerability or of remediation.",
+    "This is a local audit record, not a security certification or continuous online monitoring."
+  ],
+  "audit": {
+    "database": {
+      "advisory-count": 1689,
+      "last-commit": "6c06395c4661f1b5e775137d274fe4a5b7bab578",
+      "last-updated": "2026-12-23T11:09:34+01:00"
+    },
+    "lockfile": {
+      "dependency-count": 142
+    },
+    "settings": {
+      "target_arch": [],
+      "target_os": [],
+      "severity": null,
+      "ignore": [
+        "RUSTSEC-2024-0449",
+        "RUSTSEC-2024-0320"
+      ],
+      "informational_warnings": [
+        "unmaintained",
+        "unsound",
+        "notice"
+      ]
+    },
+    "vulnerabilities": {
+      "found": false,
+      "count": 0,
+      "list": []
+    },
+    "warnings": {}
+  }
+}

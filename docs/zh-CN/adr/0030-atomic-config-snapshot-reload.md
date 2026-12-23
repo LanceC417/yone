@@ -3,16 +3,18 @@
 # ADR-0030：原子配置快照重载
 
 - 状态：接受——Rust Engine、本地 CLI 控制面及加性 FFI 重载的有界进程内原子配置快照重载（2026-12-23 决定）；无文件监视、信号触发重载、监听重绑或持久化。
-- 日期：2026-12-23
-- 影响的契约：候选 Rust `Engine` 的配置生命周期；generation 身份；活动会话的所有权与退役。候选只增加 Rust API；已接受的现有 Rust 行为、C ABI、协议档案、依赖、Cargo 清单或锁文件均未改变，本记录也未获得批准或接受。
+- 日期：2026-12-23；当前处置更新于 2026-12-24
+- 影响的契约：Rust `Engine` 与显式 `full-v2` `FullEngine` 的配置生命周期；generation 身份；活动会话的所有权与退役。本接受增加快照重载 API 及后续扩展的生命周期接口，不是新的冻结 C ABI、协议或依赖；运行时 DNS、导入应用及自动组另受 ADR-0032 至 ADR-0034 的有限决定约束。
 
-## 当前处置（2026-12-23）
+## 当前处置（2026-12-24 更新）
+
+- **2026-12-24 更新：** 原子发布与会话固定规则保持。对显式 `full-v2`，重载现校验有界 opt-in DNS 子集（ADR-0032），经为新 generation 准备的健康状态支持文档化扁平自动组（ADR-0034）；导入应用保持独立，仅加性 Rust `FullEngine::apply_import` 可应用已经取得的节点，无 CLI/FFI/control 路由（ADR-0033）。不支持的 DNS 字段与组形态仍拒绝。
 
 - **决定：** 接受 `RuntimeEngine` 暴露的两个运行时后端的有限进程内原子快照替换：旧版 `Engine` 与显式 `full-v2` `FullEngine`。`Engine::reload_config`（含旧版 `s5-outbound` 扩展）和 `FullEngine::reload_config` 在原子发布前校验完整候选，并返回 `previous_generation`/`generation`。初始已发布配置为 generation 1；成功重载只递增一次且不回绕。
 - **CLI 与 FFI：** `yone` CLI 的 `serve` 模式提供显式启用的回环 HTTP/1.1 本地操作接口，含 `GET /v1/status`、`POST /v1/reload`、`GET /v1/explain`、`GET /v1/groups`、`POST /v1/select`。加性 JSON 方法 `runtime.reload`、`runtime.groups`、`runtime.select_group` 扩展现有 FFI 句柄生命周期，并与其串行化。旧版句柄保持冻结行为，对 full-v2 组操作显式拒绝。离线检查（`core.preview_config`/`core.import_preview` 及 CLI 诊断）仍依 ADR-0031 独立存在，绝不应用快照。
 - **行为：** 只有运行中的引擎可重载。解析/校验失败、无效 full-v2 运行时特性或不可变字段（监听地址、端口或日志级别）变化时，保留先前良好快照和 generation。已接受会话固定使用其选定快照，后续连接使用新发布快照。错误经过净化。`full-v2` 手动选择指定 `select` 组中单一直属可执行节点；选择不递增配置 generation、不创建新快照，仅在有效重载移除该选择时裁剪。本地控制接口要求同时给出两个控制选项、回环绑定及从指定环境变量读取的非空 bearer 令牌。
 - **已知接口缺口：** 本版本中 `RuntimeEngine::explain` 对 `full-v2` 句柄仍返回 `UNSUPPORTED_PROFILE_FEATURE` 并提示 plan-aware explain 尚待门面接线，尽管内部 `FullEngine::explain` 已存在。因此 CLI 离线 `explain`、`GET /v1/explain` 与 FFI `runtime.explain` 当前仍只提供旧版解释结果，没有通过这些入口暴露可用的 `full-v2` 解释。该缺口不改变上述已接受的原子重载或手动选择能力。
-- **后果与限制：** 这是显式运维/API 驱动的替换，不是文件监视、SIGHUP 处理、轮询、监听重绑、自动重试、会话迁移、持久化、自动健康探测、故障转移、负载均衡、中继链或远程管理。`full-v2` 运行时校验还拒绝已启用运行时 DNS、非空 rule/proxy provider 及 TUN/额外监听器。CLI 控制是本地操作接口，不是抵御恶意本地进程的安全边界；`full-v2` 组仅支持含直属可执行成员的 `select`。旧版明文档案仍是明文；受保护 `full-v2` 路径仅增加有界 ADR-0027 传输支持，不是生产 SLO 或审计。下方原章节保留为历史。
+- **后果与限制：** 这是显式运维/API 驱动的替换，不是文件监视、SIGHUP 处理、轮询、监听重绑、自动重试、会话迁移、持久化、中继链或远程管理。超出记载 ADR-0032 子集的启用 DNS、非空 rule/proxy provider、TUN/额外监听器及超出 ADR-0034 形态的自动组均拒绝；不存在通用健康历史、负载均衡或 DNS 策略引擎。CLI 控制是本地操作接口，不是抵御恶意本地进程的安全边界。导入应用仅为 ADR-0033 的显式 Rust 嵌入者 API，不是控制路由。旧版明文档案仍是明文；受保护 `full-v2` 路径仅增加有界 ADR-0027 传输支持，不是生产 SLO 或审计。下方原章节保留为历史。
 
 ## 背景与当前事实
 

@@ -11,7 +11,7 @@ Yone 仍是早期软件。条目只描述有界实现与证据，不是安全认
 ### Added
 - `yone-runtime`：加性、仅嵌入使用的 `FullEngine::with_trust_anchors(config, trust)` 接受显式 `TrustAnchors` 信任源（由 `yone-runtime` 从 `yone-transport` 重导出），用于 HTTP、SOCKS5、Trojan 与 VLESS TLS 上游的严格证书及主机名校验。`FullEngine::new` 保持内置 WebPKI 根；YAML、CLI 与 FFI 不能选择信任锚，校验不可关闭。
 - 测试：`crates/yone-runtime/tests/full_tls_trust.rs` 的四个通过回环测试中，三个在显式信任仓库测试 CA 时，针对测试内合成对端正向覆盖 `127.0.0.1` 本地 TLS 上游：带 ALPN `http/1.1` 的 HTTP CONNECT、SOCKS5，以及带载荷中继的 Trojan 认证。第四个验证默认 WebPKI 与错误的自定义 CA 拒绝该 TLS HTTP CONNECT 对端且无直连回退。VLESS over TLS 未获正向实测。
-- MSRV 实测：2026-12-23 在 `main@2c014e808c65b6aa55a137d78e7795929d542719` 上以精确 Rust/Cargo 1.88.0（`aarch64-apple-darwin`）完成一次有界本地执行，通过 `cargo check --workspace --locked --offline`、`cargo test --workspace --locked --offline` 及 `cargo fmt --all -- --check` 格式检查（520 通过、0 失败、0 忽略；84 个非文档测试 harness 与八个空 doctest harness）。这不是对 1.88 全工具链、Clippy、C FFI 或发布脚本的穷尽验证，也不改变正式 Rust 1.95 门禁。
+- MSRV 实测：2026-12-24 在 `main@93ab99ae89f527749d1126a4d2bebbab6bc4a460` 上以精确 Rust/Cargo 1.88.0（`aarch64-apple-darwin`）完成一次有界本地执行，通过 `cargo check --workspace --locked --offline`、`cargo test --workspace --locked --offline` 及 `cargo fmt --all -- --check` 格式检查（567 通过、0 失败、0 忽略；92 个非文档测试 harness 与八个空 doctest harness）。这不是对 1.88 全工具链、Clippy、C FFI 或发布脚本的穷尽验证，也不替代普通宿主的 Rust 1.95 门禁。CI 定义另设精确 1.88 的专用 MSRV job 与固定版本 cargo-audit job；本记录不声称远端 workflow 已运行。
 - `yone-runtime`：加性、仅嵌入使用的 `FullEngine::apply_import(&self, baseline_yaml: &str, input: &[u8], options: ImportOptions, collision_policy: ImportCollisionPolicy) -> Result<ImportApplyReceipt, RuntimeError>` 将调用方已取得的有限导入字节离线在内存中应用到运行中的显式 full-v2 引擎。无效、非 full-v2 及漂移的 baseline 都在发布前被拒绝（`IMPORT_BASELINE_INVALID`、`IMPORT_BASELINE_REQUIRES_FULL_V2`、`IMPORT_BASELINE_DRIFT`）。成功时保留已有手动选择与非 proxy 策略，并继续执行信任校验。默认 `ImportCollisionPolicy::Reject` 拒绝同名 proxy/group 冲突；显式 `Replace` 只替换同名 proxy，绝不替换 group。`ImportOptions::strict()` 为默认，遇任一被拒输入条目即拒绝整批；显式 `collect()` 保留有效条目并记录被拒计数。条目筛选后，每个待导入节点仍必须使用受支持的运行时选项且自身可执行，否则整批原子拒绝。回执只报告脱敏计数/格式元数据，绝不报告名称、凭据、端点或配置文本。成功时只发布一个 generation；任何失败均保持已发布快照不变。不经 YAML、CLI、FFI 或控制面暴露；不抓取、不写盘持久化、不迁移、不自动建组、不启用已停止引擎，也不提升不受支持的方案。
 - 测试：`crates/yone-runtime/tests/import_apply.rs` 的五个测试覆盖显式替换下的真实回环 HTTP CONNECT 回显流量：已固定的旧会话保留旧合成上游凭据，新会话使用新凭据；另覆盖同名冲突、baseline/配置档/输入上限、选项及已停止引擎的原子失败与脱敏收集计数。只有 HTTP CONNECT 在成功导入流量的测试中获实测；其他支持协议共用运行时路径，但未逐一实测成功导入流量。
 - `yone-runtime`：尚未发布的显式 full-v2 在 `dns.enable: true` 时现通过 `yone-dns` 执行有界解析：经 UDP/TCP/DoT 访问数字 IP 名称服务器（DoT `server_name` 必须等于该 IP 字面量）与 URL 主机为 IP 字面量的 DoH、纯精确 ASCII `nameserver-policy` 模式与精确 `hosts`、`dns.cache`（解析器 `cache_enabled`）与 `ipv6`。只有规则需要 `resolved_ips` 或最终 `DIRECT` 域时才查询 DNS；`DIRECT` 直接拨返回的数字 IP 而不重新解析，命名上游保留原域名。失败时失败关闭，无系统解析器或 `DIRECT` 回退。解析器与缓存按 generation 发布：成功重载/重启/应用导入重建，停止或启动失败清空，重载被拒时保留先前快照与缓存。不支持的 DNS 字段在启动/重载时原子拒绝；不交付 bootstrap、fallback、`respect-rules`、fake-IP、DNS 入站、DoQ 或 DNSSEC。加性、仅嵌入使用的 `FullEngine::with_dns_transport(config, trust, dns_transport)` 可注入传输，但不经 YAML、CLI、FFI 或控制面暴露。
@@ -20,9 +20,11 @@ Yone 仍是早期软件。条目只描述有界实现与证据，不是安全认
 - 测试：`crates/yone-runtime/tests/full_auto_groups.rs` 的十一个通过测试使用本地 `127.0.0.1` 合成对端，覆盖实测延迟选择及切换、下一轮故障恢复、非 2xx/重定向/畸形/超时结果、HTTPS 探测严格失败、经命名 TLS HTTP 与 SOCKS5 上游的真实回显中继、重载时 generation 固定、取消、重启及不支持形态的原子拒绝。HTTPS 正向覆盖仅信任仓库测试 CA；这不是公共 WebPKI、真实远端、全协议或独立审计证据。
 - `yone-core` 与 `yone-runtime`：尚未发布的加性函数 `migrate_legacy_config(source: &str) -> Result<FullEngine, RuntimeError>`（默认 WebPKI 信任锚）与 `migrate_legacy_config_with_trust_anchors(source: &str, trust: TrustAnchors) -> Result<FullEngine, RuntimeError>` 离线在内存中显式转换已提供的旧配置，不在启动、重载或导入时自动迁移，也没有 YAML 开关、CLI、FFI 或控制入口。只接受 rule 模式的 `s5-outbound: named-tcp-v1` 输入：直接明文 HTTP CONNECT/SOCKS5 上游、候选全为直接节点的扁平手动 `select` 组及可无损表达的规则，转换为严格 full-v2。成功返回停在 generation 1 的 `FullEngine`，固定保留原始手动选择（包括非首位成员）；调用方仍显式启动。返回前运行时可执行性校验使用所选信任锚。不支持的配置档、声明、被忽略段、旧版 IPv6 模式、嵌套组、不可表达规则、无效凭据或不可用选择以稳定 `LEGACY_*` 码并保留旧校验码拒绝整份输入，绝不部分转换或语义降级。核心类型 `LegacyV2Migration` 的 Debug 输出及迁移错误均脱敏，不泄露源配置或凭据。
 - 测试：`legacy_migration.rs` 的三个 `yone-core` 测试与两个 `yone-runtime` 测试覆盖无损转换、稳定脱敏拒绝及运行时校验。运行时集成通过明文认证 HTTP CONNECT（RFC 7617 Basic）与 SOCKS5（RFC 1929）上游真实中继本地合成回显流量，包括手动切换、既有会话固定、字面 IP `DIRECT` 与 `REJECT`；其他支持协议未逐一迁移并实测流量。这不是普遍旧版兼容、真实远端互操作或审计。
+- 依赖与 CI 治理：CI 定义新增专用精确 1.88 的 `msrv` job，以及在锁定依赖图上使用固定版本 cargo-audit 0.23.0 的 `dependency-audit` job，并新增每周检查的 Cargo/Actions Dependabot 配置。这些只是配置变更，此处不声称 GitHub Actions 已运行。本地对 `Cargo.lock`（SHA-256 `1381299b4370aef77f43c0d711df6a62913d155c789a3fa7c95451163929ad41`，142 个依赖）的审计在明文记录的例外下未返回易受攻击依赖条目，记录见 [reports/dependency-audit-0.23.0.json](reports/dependency-audit-0.23.0.json)。被忽略的已归档 `serde_yaml` / 传递依赖 `unsafe-libyaml` 公告仍是接受的迁移债务，不是已修复漏洞，也不代表零风险；见 [SECURITY.md](SECURITY.md)。
 
 ### Changed
-<!-- 在此记录 backward-compatible changes here. -->
+- `yone-ffi`：加性 `full_v2` 能力声明现报告已接线的条件式 DNS 解析器与扁平自动健康组选择及各自激活要求、限制，不再总报为禁用。冻结的 `full_v2` 字段名保持不变；宿主必须读取嵌套能力/限制数据。C 契约检查与宿主集成测试已同步到确切新回执。
+- `yone-transport`：尚未发布的加性 `TargetAddr::ip` 现返回 `Result` 并拒绝端口零，调用方需要处理错误。文档不再列出不存在的 `TrojanStream`/`VlessStream`，并记录 SIP004 服务端到客户端响应 salt 重放限制，不再承诺防重放。`yone-core` 文档与 ADR-0027–0035 仅描述有界、未发布接线及其局限。
 
 ### Deprecated
 <!-- 在此记录 features still present but scheduled for removal here. -->
@@ -31,10 +33,14 @@ Yone 仍是早期软件。条目只描述有界实现与证据，不是安全认
 <!-- 在此记录 removals here with migration guidance. -->
 
 ### Fixed
-<!-- 在此记录 backward-compatible fixes here. -->
+- `yone-core`：有界 YAML 解析现执行别名展开、总节点数与深度预算，消除之前的资源放大；畸形空文档与重复映射键保持稳定拒绝诊断。兼容测试覆盖深但在限制内的映射、超预算嵌套以及重复/空输入。这不是通用 YAML 兼容或解析器替换。
+- `yone-runtime`：普通 HTTP `GET`/`HEAD` 现只向客户端中继上游 HTTP 响应，绝不在原始请求头之后把缓冲的客户端尾字节转发给共享上游，关闭该路由绕过路径。`CONNECT` 按契约仍为双向。会话准入有界；超额工作等待而不无界派生任务，关闭时取消排队等待者，活跃与等待计数均正确释放。单一绝对握手截止覆盖 DNS/路由规划、头读写与拨号期限；成功握手后的正常中继没有总时长截断。经旧引擎的 full-v2 重载被拒绝，不再当作旧版候选接受。退役健康探测任务被 join 回收而不累积。回归测试用真实合成回环对端覆盖尾字节抑制、预算饱和/取消和卡住的握手；健康测试覆盖任务退役。这些修复仅限已测路径，不是穷尽证明。
+- `yone-transport`：WebSocket 解析不再在载荷字节到达前按声明长度预分配；`poll_read` 在有界控制帧/无数据进展后带唤醒让出，避免空转或无限排入 pong。新单测覆盖缺失声明的超大帧和无限控制帧。SIP004 响应 salt 重放仍是已记录限制，不是已修复缺陷。
+- 仓库卫生：`scripts/check_docs.py` 现将公开源码扫描从文档扩展至 crate README 与脚本；合成账户/路径 fixture 与脚本说明不再包含贡献者的绝对主目录路径。扩展审计检查标记字符串，但不会把私有标记字面量变成源码注释。该门禁只检测其所覆盖的类别。
 
 ### Security
-<!-- 在此记录 fixed vulnerabilities or material security-boundary changes here; never claim an audit. -->
+- 内部只读代码复核发现当时源码中可复现的资源耗尽、HTTP 尾字节夹带、无界准入、握手超时与 WebSocket 进展/预分配缺陷。修复与回归列于 Fixed；它们不构成独立安全审计、认证、完整漏洞枚举或生产就绪声明。这些内部发现没有公开公告编号。
+- 依赖审计：本地 cargo-audit 0.23.0 以 `--deny warnings` 并显式忽略已归档的 `RUSTSEC-2024-0320`（`serde_yaml`）及传递依赖 `RUSTSEC-2024-0449`（`unsafe-libyaml` 0.2.11），对记录的锁文件返回零易受攻击依赖条目。这些被忽略公告是接受的归档/维护风险，不是可丢弃的误报，也尚未修复。依赖维护中的计划是以受维护且有界的实现替换已弃用 YAML 解析器，重跑兼容与畸形输入套件，并仅在依赖图不再需要时移除忽略项。不承诺迁移日期或消除风险。有界解析限制放大，但不是对归档依赖的内存安全证明。
 
 ## [0.2.0] - 2026-12-23
 

@@ -2,11 +2,13 @@ English | [简体中文](../../zh-CN/adr/0028-dns-responsibility-and-target-pres
 
 # ADR-0028: DNS responsibility and target preservation for named outbounds
 
-- Status: Accepted — DNS responsibility and target-preservation boundary for the limited named-tcp-v1 profile (decided 2026-12-23). No resolver security or TLS claim is added.
-- Date: 2026-12-23
+- Status: Accepted — DNS responsibility and target-preservation boundary for the limited named-tcp-v1 profile (decided 2026-12-23), preserved as a principle for explicit full-v2; runtime DNS behavior is separately bounded by ADR-0032. No resolver security or TLS claim is added.
+- Date: 2026-12-23; disposition updated 2026-12-24
 - Affected contracts: the pure meaning of `Decision::host`, `Decision::port`, `OutboundEndpoint::host` and `OutboundEndpoint::port`; DNS resolution responsibility; generic target errors and redaction. No public API, runtime code or Cargo manifest/lockfile change.
 
-## Current disposition (2026-12-23)
+## Current disposition (updated 2026-12-24)
+
+- **2026-12-24 update:** The split responsibility remains: pure policy does not perform DNS, and runtime-provided facts do not authorize dialing a policy target directly. ADR-0032 now supplies an explicit, bounded runtime resolver for opt-in `full-v2`; enabled DNS outside its accepted subset is rejected rather than executed. Full-v2 route evaluation still fails closed when a required `resolved_ips` fact is unavailable. The statements below about enabled DNS being unconditionally rejected described the 2026-12-23 implementation and are superseded by ADR-0032.
 
 - **Decision:** Accept this boundary clarification for the explicit legacy `named-tcp-v1` profile and preserve the same DNS-free policy principle in the opt-in `full-v2` runtime routes. Policy evaluation stays DNS-free: `Decision::host`/`port` and target authorities preserve the policy's target; only the selected proxy node's own endpoint is resolved for the control connection. The target hostname is carried to the proxy as authority, not replaced with a locally chosen address.
 - **Evidence and limits:** Core plan/decision tests and runtime loopback tests for synthetic HTTP CONNECT and SOCKS5 named routes support the separation. The standalone `yone-dns` crate is not wired into `RuntimeEngine`. In `full-v2`, `dns.enable: true` is rejected at runtime; route evaluation that reaches a rule needing `resolved_ips` fails closed with `ROUTE_CONTEXT_UNAVAILABLE`. This record does not approve a resolver policy in production, guarantee privacy from the upstream proxy, change FakeIP semantics, or add DNS leak prevention or system-DNS safety claims.

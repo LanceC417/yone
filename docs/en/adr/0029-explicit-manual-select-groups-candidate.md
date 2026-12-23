@@ -3,14 +3,16 @@ English | [简体中文](../../zh-CN/adr/0029-explicit-manual-select-groups-cand
 # ADR-0029: explicit manual selection groups for the named outbound candidate
 
 - Status: Accepted — limited, explicit, deterministic manual-select-v1 groups for the named-tcp-v1 profile (decided 2026-12-23); not a health-check or automatic selection feature.
-- Date: 2026-12-23
+- Date: 2026-12-23; disposition updated 2026-12-24
 - Affected contracts: selective parsing of top-level `s5-select`; `Decision.action` and `Decision.target` when a rule targets a group; existing `Config::resolve_plan` return shape. No runtime, FFI, dependency or manifest change.
 
-## Current disposition (2026-12-23)
+## Current disposition (updated 2026-12-24)
+
+- **2026-12-24 update:** This legacy `s5-select` contract remains unchanged and manual. Explicit `full-v2` now also has a separate bounded decision for flat direct-member `url-test`, `fallback` and `load-balance` groups in ADR-0034; automatic runtime selection is not a legacy feature and does not broaden this manual-select scope.
 
 - **Decision:** Accept the explicit `s5-select: manual-select-v1` extension only together with the legacy `named-tcp-v1` opt-in. It admits bounded, named, explicitly ordered manual groups whose members are validated eligible named outbound nodes; a group route selects its configured manual member rather than DIRECT, an automatic policy or an implicit fallback. Groups outside that contract, cycles, missing or invalid members and unsupported profiles are rejected rather than guessed.
 - **Evidence:** Core profile/decision tests in `crates/yone-core/tests/s5_slices.rs` and runtime loopback selection/failure tests in `crates/yone-runtime/tests/s5_manual_select_runtime.rs` cover the legacy plan and routing behavior with synthetic peers. The separate `full-v2` profile also implements deterministic manual selection of one directly declared executable named node through `runtime.groups`/`runtime.select_group` and local control routes; that does not change the exact `s5-select` contract.
-- **Consequences:** Manual choice is deterministic and observable. Legacy `s5-select` has no automatic health probing, load balancing, latency-based selection, failover or multi-hop behavior. In `full-v2` only `select` groups with one direct executable named member are runtime-selectable; selecting a stale or incompatible member after reload is not migrated, and non-select kinds remain unsupported by the runtime even where the pure core can plan them. No automatic group health/HA or production-security claim is added. Original proposal sections below are historical.
+- **Consequences:** Manual choice is deterministic and observable. Legacy `s5-select` has no automatic health probing, load balancing, latency-based selection, failover or multi-hop behavior. `full-v2` manual selection still requires a `select` group with one direct executable named member; a stale or incompatible selected member is not migrated after reload. Non-select groups are governed separately: ADR-0034 accepts only documented flat direct-member automatic kinds, while unsupported shapes remain rejected. This record adds no production-security or public-interoperability claim. Original proposal sections below are historical.
 
 
 ## Context

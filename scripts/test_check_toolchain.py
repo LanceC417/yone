@@ -339,6 +339,60 @@ class ToolchainValidationTests(unittest.TestCase):
                     with self.assertRaisesRegex(checker.ToolchainError, re.escape(relative) + r": missing unverified-minimum disclosure"):
                         fixture.validate()
 
+    def test_workspace_source_binding_covers_manifests_lock_and_every_crate_file(self):
+        with tempfile.TemporaryDirectory(prefix="yone-source-binding-") as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+            (root / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+            source = root / "crates" / "demo" / "src" / "main.rs"
+            source.parent.mkdir(parents=True)
+            source.write_text("fn main() {}\n", encoding="utf-8")
+            initial = checker.workspace_source_sha256(root)
+            self.assertRegex(initial, r"^[0-9a-f]{64}$")
+            self.assertEqual(initial, checker.workspace_source_sha256(root))
+            source.write_text("fn main() { let _ = 1; }\n", encoding="utf-8")
+            edited = checker.workspace_source_sha256(root)
+            self.assertNotEqual(initial, edited)
+            (source.parent / "extra.rs").write_text("", encoding="utf-8")
+            added = checker.workspace_source_sha256(root)
+            self.assertNotEqual(edited, added)
+            (root / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+            self.assertNotEqual(added, checker.workspace_source_sha256(root))
+            (root / "crates" / "demo" / "src" / "escape").symlink_to(source)
+            with self.assertRaisesRegex(checker.ToolchainError, "cannot bind MSRV evidence across symlink"):
+                checker.workspace_source_sha256(root)
+
+    def test_recorded_msrv_evidence_requires_matching_source_binding(self):
+        with tempfile.TemporaryDirectory(prefix="yone-msrv-binding-") as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+            (root / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+            crate = root / "crates" / "demo" / "src"
+            crate.mkdir(parents=True)
+            source = crate / "lib.rs"
+            source.write_text("pub fn value() -> i32 { 1 }\n", encoding="utf-8")
+            record_path = root / checker.MSRV_EVIDENCE_PATH
+            record_path.parent.mkdir(parents=True)
+            record = {
+                "schema": "yone.q0.msrv-execution.v1", "declared_msrv": "1.88",
+                "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
+                "cargo": "cargo 1.88.0 (873a06493 2025-05-10)",
+                "command": "cargo test --workspace --locked --offline", "network_mode": "offline",
+                "status": "passed", "exit_code": 0, "totals": {"passed": 567, "failed": 0, "ignored": 0},
+                "source_binding": {"algorithm": checker.SOURCE_BINDING_ALGORITHM, "sha256": checker.workspace_source_sha256(root)},
+            }
+            record_path.write_text(json.dumps(record), encoding="utf-8")
+            evidence = checker.minimum_execution_evidence(root, "1.88")
+            self.assertEqual(567, evidence["passed"])
+            source.write_text("pub fn value() -> i32 { 2 }\n", encoding="utf-8")
+            with self.assertRaisesRegex(checker.ToolchainError, "source binding does not match the current workspace"):
+                checker.minimum_execution_evidence(root, "1.88")
+            record["source_binding"]["sha256"] = checker.workspace_source_sha256(root)
+            del record["source_binding"]["algorithm"]
+            record_path.write_text(json.dumps(record), encoding="utf-8")
+            with self.assertRaisesRegex(checker.ToolchainError, "lacks a supported source binding"):
+                checker.minimum_execution_evidence(root, "1.88")
+
     def test_metadata_failure_is_reported_without_traceback(self):
         with Fixture(cargo_fails=True) as fixture:
             with self.assertRaisesRegex(checker.ToolchainError, r"command failed \(101\).*lock file needs to be updated"):
@@ -396,7 +450,7 @@ class CurrentRepositoryTests(unittest.TestCase):
             "path": "reports/msrv-1.88-execution.json",
             "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
             "cargo": "cargo 1.88.0 (873a06493 2025-05-10)",
-            "passed": 520,
+            "passed": 567,
         }, result["minimum_execution_evidence"])
         report = checker.report_text(result)
         if active_rustc == (1, 88, 0):

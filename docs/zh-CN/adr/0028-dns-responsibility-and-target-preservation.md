@@ -2,11 +2,13 @@
 
 # ADR-0028：命名出站的 DNS 职责与目标保持
 
-- 状态：接受——有限 named-tcp-v1 档案的 DNS 职责与目标保持边界（2026-12-23 决定）。不新增解析器安全或 TLS 声明。
-- 日期：2026-12-23
+- 状态：接受——有限 named-tcp-v1 档案的 DNS 职责与目标保持边界（2026-12-23 决定），并作为显式 full-v2 的原则保留；运行时 DNS 行为另由 ADR-0032 限定。不新增解析器安全或 TLS 声明。
+- 日期：2026-12-23；当前处置更新于 2026-12-24
 - 影响契约：`Decision::host`、`Decision::port`、`OutboundEndpoint::host`、`OutboundEndpoint::port` 的纯语义；DNS 解析职责；通用目标错误及脱敏。不修改公开 API、运行时代码或 Cargo 清单/锁文件。
 
-## 当前处置（2026-12-23）
+## 当前处置（2026-12-24 更新）
+
+- **2026-12-24 更新：** 职责分离保持：纯策略不执行 DNS，运行时提供的事实不授权直接拨号策略目标。ADR-0032 现为显式 opt-in `full-v2` 提供有界运行时解析器；超出接受子集的启用 DNS 被拒绝而非执行。缺少必需的 `resolved_ips` 事实时 full-v2 路由求值仍失败关闭。下文关于启用 DNS 一律拒绝的描述是 2026-12-23 实现状态，已被 ADR-0032 取代。
 
 - **决定：** 接受该边界澄清，适用于显式旧版 `named-tcp-v1` 档案，并在显式 `full-v2` 运行时路由中保留同一无 DNS 策略原则。策略求值不做 DNS：`Decision::host`/`port` 与目标 authority 保持策略目标；只有为控制连接解析所选代理节点自身端点。目标主机名作为 authority 交给代理，不替换为本地选择的地址。
 - **证据与限制：** 核心计划/决策测试以及使用合成 HTTP CONNECT、SOCKS5 对端的运行时回环路由测试支持该分离。独立 `yone-dns` crate 未接入 `RuntimeEngine`。在 `full-v2` 中，`dns.enable: true` 会被运行时拒绝；求值到达需要 `resolved_ips` 的规则时以 `ROUTE_CONTEXT_UNAVAILABLE` 失败关闭。本记录不批准生产解析策略，不保证对上游代理的隐私，不改变 FakeIP 语义，也不增加 DNS 防泄漏或系统 DNS 安全声明。

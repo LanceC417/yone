@@ -58,3 +58,67 @@ jobs:
 
       - name: Run release checker self-tests
         run: python3 scripts/test_check_release.py
+
+  msrv:
+    name: Rust 1.88 MSRV
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUST_BACKTRACE: "1"
+    steps:
+      - name: Check out repository without stored credentials
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install pinned minimum Rust toolchain and rustfmt
+        uses: dtolnay/rust-toolchain@79536f47a033aa558f358128a1e991ee36b3583 # pinned action; toolchain below
+        with:
+          toolchain: "1.88.0"
+          components: rustfmt
+
+      - name: Restore cargo cache for minimum toolchain
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-ci-msrv
+          shared-key: linux-cargo-1.88.0
+          workspaces: ". -> target"
+          cache-on-failure: "false"
+
+      - name: Fetch locked dependencies for the offline MSRV execution
+        run: cargo fetch --locked
+
+      - name: Check workspace on exact MSRV
+        run: cargo check --workspace --locked --offline
+
+      - name: Check formatting on exact MSRV
+        run: cargo fmt --all -- --check
+
+      - name: Test workspace on exact MSRV
+        run: cargo test --workspace --locked --offline
+
+  dependency-audit:
+    name: Dependency advisory audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository without stored credentials
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain for cargo-audit
+        uses: dtolnay/rust-toolchain@79536f47a033aa558f358128a1e991ee36b3583 # 1.95.0
+        with:
+          toolchain: "1.95.0"
+
+      - name: Install pinned cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked --root "$RUNNER_TEMP/audit-tools"
+
+      - name: Audit committed lockfile and deny new advisories
+        run: >-
+          "$RUNNER_TEMP/audit-tools/bin/cargo-audit" audit
+          --deny warnings
+          --ignore RUSTSEC-2024-0449
+          --ignore RUSTSEC-2024-0320
+          --json

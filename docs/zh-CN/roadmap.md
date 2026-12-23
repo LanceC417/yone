@@ -11,7 +11,7 @@
 | 已发布 v0.1.0 | 严格回环内核与稳定开发边界 | 有限四 crate 基线的不可变附注标签。 |
 | v0.2.0 文档基线 | 有界显式启用运行时能力、显式档案与本地诊断 | 已在私有 workspace 带日期并本地验证；本文档本身不创建标签也不公开任何内容。 |
 | v0.2.0 之后的工作 | 按语义化版本与证据规则进行的后续变更 | 无已承诺范围或日期；Unreleased 变更日志记录待发变更，不意味着已进行带日期发布。 |
-| Q0 测试底座 | 确定性接缝、可归因证据与诚实局限 | 尚未完成、尚未退出。本地检查存在，包括一次在 `main@2c014e808c65b6aa55a137d78e7795929d542719` 上使用精确 Rust/Cargo 1.88.0 的有界本地执行；这不是穷尽工具链验证，早先报告/计数均为历史。 |
+| Q0 测试底座 | 确定性接缝、可归因证据与诚实局限 | 尚未完成、尚未退出。本地检查存在，包括一次在 `main@93ab99ae89f527749d1126a4d2bebbab6bc4a460` 上使用精确 Rust/Cargo 1.88.0 的有界本地执行；这不是穷尽工具链验证，早先报告/计数均为历史。 |
 | S5 生产垂直闭环 | 更广可执行协议、运行时 DNS 策略、生产入站模式与完整控制 | 尚未交付。有界 v0.2.0 子集继续保留，未发布的有界运行时 DNS 子集见下文 S5.2；扁平自动组子集与显式有界旧配置迁移记录于 S5.1、S5.3。它们均不建立生产交付。对于中继流量，明文之外的正向运行时证据仍仅限于合成回环 Shadowsocks AEAD（AES-128-GCM/AES-256-GCM）及 `crates/yone-runtime/tests/full_tls_trust.rs` 的四个通过测试中的三个正向测试：在嵌入方显式信任仓库测试 CA 时，覆盖本地合成 TLS HTTP CONNECT（ALPN `http/1.1`）、SOCKS5 与 Trojan；第四个验证默认 WebPKI 与错误的自定义 CA 拒绝且无直连回退。VLESS v0 也只有原始明文 TCP 覆盖，VLESS over TLS 未获正向实测。没有公共 WebPKI 下的正向 TLS、VLESS over TLS/WebSocket 或真实远端证据。 |
 | S6–S8 | 系统集成、生态广度与持续验证 | 仅是未来方向；无交付承诺、审计、认证或设备验证。 |
 
@@ -31,7 +31,7 @@
 
 ## 4. Q0：让测试底座可归因（尚未退出）
 
-Q0 要求每项声明边界都有可复现证据。workspace 现有本地测试、离线锁定 Cargo 检查、双语文档检查及发布一致性脚本。仅有 CI 定义不证明远端 CI 已执行。workspace 声明 Rust 1.88 为 MSRV。2026-12-23 在 `main@2c014e808c65b6aa55a137d78e7795929d542719` 上（`aarch64-apple-darwin`）的一份有界本地执行使用隔离 rustup 工具链（minimal profile 加 rustfmt）与精确 Rust/Cargo 1.88.0，通过 `cargo check --workspace --locked --offline`、`cargo test --workspace --locked --offline` 与 `cargo fmt --all -- --check`（520 通过、0 失败、0 忽略；84 个非文档测试 harness 含三个零测试库 harness，另八个空 doctest harness）。这只是一次有界本地记录，不是对 1.88 工具链的穷尽验证、正式门禁变更或普通宿主新一轮聚合；记录的普通宿主与正式 Rust 门禁仍为 Rust 1.95。早先报告早于当前八 crate workspace，不得当作当前总数或覆盖率重述。不声明独立审计、外部认证、移动/OHOS 真机验证或 Q0 退出。对扩展后运行时的新近可归因验证仍属未完成的底座工作。
+Q0 要求每项声明边界都有可复现证据。workspace 现有本地测试、离线锁定 Cargo 检查、双语文档检查及发布一致性脚本。仅有 CI 定义不证明远端 CI 已执行。workspace 声明 Rust 1.88 为 MSRV。2026-12-24 在 `main@93ab99ae89f527749d1126a4d2bebbab6bc4a460` 上（`aarch64-apple-darwin`）的一份有界本地执行使用隔离 rustup 工具链（minimal profile 加 rustfmt）与精确 Rust/Cargo 1.88.0，通过 `cargo check --workspace --locked --offline`、`cargo test --workspace --locked --offline` 与 `cargo fmt --all -- --check`（567 通过、0 失败、0 忽略；92 个非文档测试 harness 含三个零测试库 harness，另八个空 doctest harness）。这只是一次有界本地记录，不是对 1.88 工具链的穷尽验证、对普通宿主门禁的替代或普通宿主新一轮聚合；记录的宿主与 Rust 门禁仍为 1.95。CI 另定义精确 1.88 的 msrv job 与固定版本 cargo-audit job，但不声称远端已运行。早先报告早于当前八 crate workspace，不得当作当前总数或覆盖率重述。不声明独立审计、外部认证、移动/OHOS 真机验证或 Q0 退出。对扩展后运行时的新近可归因验证仍属未完成的底座工作。
 
 ## 5. S5：生产垂直闭环（未来，尚未交付）
 
