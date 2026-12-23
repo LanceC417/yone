@@ -7,6 +7,7 @@
 
 mod dns;
 mod group;
+mod migrate;
 mod proxy;
 mod regex;
 mod rule;
@@ -21,6 +22,7 @@ pub use group::{
     GroupCandidates, GroupInput, GroupKind, GroupPlan, HealthCheck, NodeHealth, ProxyGroup,
     MAX_GROUP_MEMBERS, MAX_IDLE_HEALTH_INTERVAL, MAX_PROXY_GROUPS,
 };
+pub use migrate::{migrate_named_tcp_v1, LegacyV2Migration};
 pub use proxy::{
     AnytlsOptions, GrpcOptions, H2Options, HttpOptions, Hysteria2Options, ProtocolProfile,
     ProxyNode, SecretString, Socks5Options, SsCipher, SsOptions, TlsOptions, Transport,

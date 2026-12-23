@@ -8,11 +8,13 @@
 mod context;
 mod dns;
 mod import_apply;
+mod migrate;
 mod session;
 mod stats;
 mod upstream;
 
 pub use import_apply::{ImportApplyReceipt, ImportCollisionPolicy};
+pub use migrate::{migrate_legacy_config, migrate_legacy_config_with_trust_anchors};
 pub use stats::{FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot};
 
 use crate::{ReloadReceipt, RuntimeError};
@@ -304,6 +306,23 @@ impl FullEngine {
         trust: TrustAnchors,
         dns_transport: Option<Arc<dyn yone_dns::DnsTransport>>,
     ) -> Self {
+        Self::with_runtime_state(config, trust, dns_transport, BTreeMap::new())
+    }
+
+    fn with_trust_anchors_and_selections(
+        config: Config,
+        trust: TrustAnchors,
+        selections: BTreeMap<String, String>,
+    ) -> Self {
+        Self::with_runtime_state(config, trust, None, selections)
+    }
+
+    fn with_runtime_state(
+        config: Config,
+        trust: TrustAnchors,
+        dns_transport: Option<Arc<dyn yone_dns::DnsTransport>>,
+        selections: BTreeMap<String, String>,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 control: Mutex::new(Control {
@@ -311,7 +330,7 @@ impl FullEngine {
                     next_run_id: 0,
                     published: Published {
                         config: Arc::new(config),
-                        selections: BTreeMap::new(),
+                        selections,
                         generation: 1,
                         resolver: None,
                     },
