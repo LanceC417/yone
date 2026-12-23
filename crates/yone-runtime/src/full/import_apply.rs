@@ -394,6 +394,13 @@ impl FullEngine {
                 format!("candidate runtime configuration rejected: {}", error.code),
             )
         })?;
+        let resolver = super::dns::build_dns_runtime(&candidate, self.inner.dns_transport.clone())
+            .map_err(|error| {
+                RuntimeError::new(
+                    "IMPORT_CANDIDATE_UNSUPPORTED",
+                    format!("candidate DNS configuration rejected: {}", error.code),
+                )
+            })?;
         for node in &report.nodes {
             let proxy = candidate.proxy_node(&node.name).ok_or_else(|| {
                 RuntimeError::new(
@@ -457,6 +464,7 @@ impl FullEngine {
             config: Arc::new(candidate),
             selections,
             generation,
+            resolver,
         };
         Ok(receipt)
     }

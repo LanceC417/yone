@@ -16,7 +16,7 @@ use yone_dns::{
     RecordType, ResourceRecord, ResponseCode, TransportContext, TransportError,
     MAX_WIRE_MESSAGE_BYTES,
 };
-use yone_runtime::{FullEngine, FullStatsSnapshot};
+use yone_runtime::{FullEngine, FullStatsSnapshot, ImportCollisionPolicy, ImportOptions};
 use yone_transport::TrustAnchors;
 
 const IO: Duration = Duration::from_secs(4);
@@ -1735,5 +1735,76 @@ async fn named_proxy_keeps_domain_without_local_dns_and_no_resolve_stays_literal
     stop(engine).await;
     echo.close();
     upstream.close();
+    dns.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn applied_import_rebuilds_published_dns_resolver_for_new_sessions() {
+    let dns = TestDns::start().await;
+    dns.set_answer("after-import.dns.test", &[Ipv4Addr::LOCALHOST], &[], 30);
+    let echo = spawn_echo().await;
+    let source = direct_dns_source(dns.udp_addr);
+    let (engine, proxy) = started(&source).await;
+    let port = echo.addr.port();
+    let authority = format!("after-import.dns.test:{port}");
+
+    // Populate generation 1's resolver cache and prove the real DIRECT path.
+    let stats = tunnel_ping(
+        &engine,
+        proxy,
+        &authority,
+        b"dns-before-import",
+        "DNS before import",
+        |snapshot| snapshot.legacy.direct == 1,
+    )
+    .await;
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(echo.count(), 1);
+    assert_eq!(dns.queries().len(), 1);
+
+    let input = format!("http://imported:synthetic-only@127.0.0.1:{port}#imported-node\n");
+    let receipt = timeout(
+        IO,
+        engine.apply_import(
+            &source,
+            input.as_bytes(),
+            ImportOptions::strict(),
+            ImportCollisionPolicy::Reject,
+        ),
+    )
+    .await
+    .expect("import completion timeout")
+    .expect("valid import publication");
+    assert_eq!(receipt.previous_generation, 1);
+    assert_eq!(receipt.generation, 2);
+    assert_eq!(receipt.imported_nodes, 1);
+    assert_eq!(receipt.added_nodes, 1);
+    assert_eq!(receipt.replaced_nodes, 0);
+    assert_eq!(receipt.rejected_items, 0);
+    assert_eq!(engine.config_generation(), 2);
+    assert_eq!(engine.status().state, "running");
+
+    // The publication must retain an executable resolver, not merely update
+    // generation/config. The replacement snapshot has a fresh cache, so this
+    // new session queries the same private synthetic authority again and then
+    // dials the resolved literal for DIRECT.
+    let stats = tunnel_ping(
+        &engine,
+        proxy,
+        &authority,
+        b"dns-after-import",
+        "DNS after import",
+        |snapshot| snapshot.legacy.direct == 2,
+    )
+    .await;
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(echo.count(), 2);
+    assert_eq!(dns.queries().len(), 2);
+    assert_eq!(dns.queries()[1].name, "after-import.dns.test");
+    assert_eq!(dns.queries()[1].qtype, RecordType::A);
+
+    stop(engine).await;
+    echo.close();
     dns.close();
 }
