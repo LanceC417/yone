@@ -744,7 +744,7 @@ pub(crate) struct HealthScheduler {
     commands: mpsc::UnboundedReceiver<Arc<HealthRuntime>>,
     shutdown: watch::Receiver<bool>,
     current: Option<GenerationTask>,
-    retired: Vec<JoinHandle<()>>,
+    retired: JoinSet<()>,
 }
 
 impl HealthScheduler {
@@ -760,7 +760,7 @@ impl HealthScheduler {
             commands,
             shutdown,
             current: None,
-            retired: Vec::new(),
+            retired: JoinSet::new(),
         }
     }
 
@@ -775,7 +775,11 @@ impl HealthScheduler {
     fn retire_current(&mut self) {
         if let Some(old) = self.current.take() {
             old.runtime.cancel();
-            self.retired.push(old.handle);
+            // Retain the join handle in a JoinSet rather than an ever-growing
+            // Vec so completed generations are reaped during normal reloads.
+            self.retired.spawn(async move {
+                let _ = old.handle.await;
+            });
         }
     }
 
@@ -787,6 +791,11 @@ impl HealthScheduler {
             tokio::select! {
                 biased;
                 _ = wait_cancelled(&mut self.shutdown) => break,
+                completed = self.retired.join_next(), if !self.retired.is_empty() => {
+                    // A cancelled generation panicked or exited; the JoinSet
+                    // removed its handle. Other generations stay tracked.
+                    let _ = completed;
+                }
                 command = self.commands.recv() => {
                     match command {
                         Some(runtime) => {
@@ -801,8 +810,6 @@ impl HealthScheduler {
         // Cancel the active generation, then join every generation task and
         // its child probes before the run can publish stopped.
         self.retire_current();
-        for handle in self.retired.drain(..) {
-            let _ = handle.await;
-        }
+        while self.retired.join_next().await.is_some() {}
     }
 }

@@ -19,7 +19,8 @@ pub use import_apply::{ImportApplyReceipt, ImportCollisionPolicy};
 pub use migrate::{migrate_legacy_config, migrate_legacy_config_with_trust_anchors};
 pub use stats::{FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot};
 
-use crate::{ReloadReceipt, RuntimeError};
+use crate::budget::{SessionBudget, DEFAULT_SESSION_LIMIT};
+use crate::{ReloadReceipt, ResourceSnapshot, RuntimeError};
 use health::{HealthRuntime, HealthScheduler};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -128,6 +129,10 @@ struct Inner {
     /// Optional embedding-only DNS transport injection. YAML, CLI and FFI
     /// cannot select this; None uses yone-dns's strict built-in transport.
     dns_transport: Option<Arc<dyn yone_dns::DnsTransport>>,
+    /// One admission and lease counter shared by all clones of this engine.
+    /// Reservations are acquired before accepting a socket; attached leases
+    /// are owned by the spawned session future and released when it exits.
+    sessions: SessionBudget,
 }
 
 impl Inner {
@@ -340,6 +345,22 @@ impl FullEngine {
         Self::with_runtime_state(config, trust, dns_transport, BTreeMap::new())
     }
 
+    /// Set this engine's maximum concurrently attached sessions (default
+    /// 1024). Only the stream accepted for an attached lease consumes a slot;
+    /// queued listeners and completed handlers do not. Stop cancels both the
+    /// reservation wait and every attached session, then waits for each lease
+    /// to be returned. Call before cloning or starting the engine.
+    ///
+    /// # Panics
+    /// Panics when `limit` is zero or when called on an already shared clone.
+    pub fn with_session_limit(mut self, limit: usize) -> Self {
+        assert!(limit > 0, "session limit must be positive");
+        let inner = Arc::get_mut(&mut self.inner)
+            .expect("with_session_limit must be called before cloning the engine");
+        inner.sessions = SessionBudget::new(limit);
+        self
+    }
+
     fn with_trust_anchors_and_selections(
         config: Config,
         trust: TrustAnchors,
@@ -373,6 +394,7 @@ impl FullEngine {
                 owners: AtomicUsize::new(1),
                 trust,
                 dns_transport,
+                sessions: SessionBudget::new(DEFAULT_SESSION_LIMIT),
             }),
         }
     }
@@ -385,6 +407,12 @@ impl FullEngine {
 
     pub fn stats(&self) -> FullStatsSnapshot {
         self.inner.stats.snapshot()
+    }
+
+    /// Live admission counters for this engine: configured limit, attached
+    /// sessions, peak, waiters and returned/acquired lease totals.
+    pub fn resources(&self) -> ResourceSnapshot {
+        self.inner.sessions.snapshot()
     }
 
     /// Read-only, desensitized health observations for automatic groups of
@@ -518,7 +546,6 @@ impl FullEngine {
             control.next_run_id = control.next_run_id.wrapping_add(1);
             id
         };
-        let sessions = Arc::new(tokio::sync::Mutex::new(JoinSet::new()));
         {
             // start holds the lifecycle gate and has observed no running task;
             // publish the freshly built resolver for the accept loop before
@@ -527,7 +554,6 @@ impl FullEngine {
             control.published.resolver = resolver;
         }
         let task_inner = self.inner.clone();
-        let task_sessions = sessions.clone();
         let scheduler_shutdown = shutdown_rx.clone();
         let scheduler_trust = self.inner.trust.clone();
         let handle = tokio::spawn(async move {
@@ -547,10 +573,9 @@ impl FullEngine {
                 listener,
                 shutdown_rx,
                 task_inner.clone(),
-                task_sessions.clone(),
+                task_inner.sessions.clone(),
             )
             .await;
-            cleanup_sessions(&task_sessions).await;
             let _ = health_handle.await;
             task_inner.finish_run(run_id);
         });
@@ -1137,71 +1162,104 @@ fn explain_automatic_group(
     Ok(out)
 }
 
-/// Abort every tracked session and wait for each task to finish unwinding.
-/// Idempotent: completed tasks were reaped or the JoinSet is already empty.
-async fn cleanup_sessions(sessions: &tokio::sync::Mutex<JoinSet<()>>) {
-    let mut sessions = sessions.lock().await;
-    sessions.abort_all();
-    while sessions.join_next().await.is_some() {}
-}
-
 async fn accept_loop(
     listener: tokio::net::TcpListener,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
     inner: Arc<Inner>,
-    sessions: Arc<tokio::sync::Mutex<JoinSet<()>>>,
+    budget: SessionBudget,
 ) {
+    // The accept task owns its session set. Each permit is reserved before
+    // accepting a stream, and each lease is owned by its session future.
+    let mut sessions: JoinSet<()> = JoinSet::new();
     loop {
-        tokio::select! {
-            biased;
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
-                    break;
+        // Do not accept without capacity (which would strand an accepted
+        // socket outside accounting). Reap finished handlers while waiting for
+        // either capacity or shutdown so retired handles stay bounded.
+        let slot = loop {
+            tokio::select! {
+                biased;
+                changed = shutdown.changed() => {
+                    if changed.is_err() || *shutdown.borrow() {
+                        break None;
+                    }
+                }
+                completed = sessions.join_next(), if !sessions.is_empty() => {
+                    drop(completed);
+                }
+                slot = budget.reserve() => break Some(slot),
+            }
+        };
+        let Some(slot) = slot else { break };
+        // Pin the permit alongside the accept: if shutdown arrives while a
+        // client is connected but has not sent a first byte yet, drop both.
+        let accepted = {
+            let accept = listener.accept();
+            tokio::pin!(accept);
+            loop {
+                tokio::select! {
+                    biased;
+                    changed = shutdown.changed() => {
+                        if changed.is_err() || *shutdown.borrow() {
+                            break None;
+                        }
+                    }
+                    completed = sessions.join_next(), if !sessions.is_empty() => {
+                        drop(completed);
+                    }
+                    accepted = &mut accept => break Some(accepted),
                 }
             }
-            accepted = listener.accept() => {
-                match accepted {
-                    Ok((stream, peer)) => {
-                        // Pin current immutable published config and manual
-                        // selections at accept. Old sessions keep their Arc
-                        // and map across any later reload or selection switch.
-                        let (config, selections, resolver, health, load_balance) = {
-                            let control = inner.lock();
-                            (
-                                control.published.config.clone(),
-                                control.published.selections.clone(),
-                                control.published.resolver.clone(),
-                                control.published.health.clone(),
-                                control.published.load_balance.clone(),
-                            )
-                        };
-                        let mut sessions = sessions.lock().await;
-                        while sessions.try_join_next().is_some() {}
-                        let trust = inner.trust.clone();
-                        sessions.spawn(session::handle_session(
-                            stream,
-                            peer,
-                            config,
-                            selections,
-                            health,
-                            load_balance,
-                            inner.stats.clone(),
-                            trust,
-                            resolver,
-                        ));
-                    }
-                    Err(_) => {
-                        // Transient accept failure (e.g. descriptor pressure)
-                        // must not tear down the listener. Yield to avoid a
-                        // tight loop if the condition persists.
-                        tokio::task::yield_now().await;
-                    }
-                }
+        };
+        let Some(accepted) = accepted else { break };
+        match accepted {
+            Ok((stream, peer)) => {
+                // Pin current immutable published config and manual
+                // selections at accept. Old sessions keep their Arc
+                // and map across any later reload or selection switch.
+                let (config, selections, resolver, health, load_balance) = {
+                    let control = inner.lock();
+                    (
+                        control.published.config.clone(),
+                        control.published.selections.clone(),
+                        control.published.resolver.clone(),
+                        control.published.health.clone(),
+                        control.published.load_balance.clone(),
+                    )
+                };
+                let trust = inner.trust.clone();
+                let stats = inner.stats.clone();
+                let lease = slot.attach();
+                sessions.spawn(async move {
+                    let _lease = lease;
+                    session::handle_session(
+                        stream,
+                        peer,
+                        config,
+                        selections,
+                        health,
+                        load_balance,
+                        stats,
+                        trust,
+                        resolver,
+                    )
+                    .await;
+                });
+            }
+            Err(_) => {
+                // Drop the unused reservation before retrying.
+                drop(slot);
+                // Transient accept failure (e.g. descriptor pressure)
+                // must not tear down the listener. Yield to avoid a
+                // tight loop if the condition persists.
+                tokio::task::yield_now().await;
             }
         }
     }
+    // Dropping an unaccepted reservation releases its permit. Cancel every
+    // attached handler and await all of them before the lifecycle task
+    // publishes stopped or releases health state.
+    sessions.abort_all();
+    while sessions.join_next().await.is_some() {}
     drop(listener);
     drop(shutdown);
-    // The owning lifecycle task or its cancellation reaper drains the shared
-    // session tracker before publishing finish_run/stopped.
 }

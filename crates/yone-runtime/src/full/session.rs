@@ -84,6 +84,9 @@ struct SessionRoute<'a> {
     runtime: RuntimePlan<'a>,
     trust: &'a TrustAnchors,
     resolver: Option<&'a DnsResolver>,
+    /// One absolute deadline covers protocol setup, route/DNS work, dial and
+    /// negotiation. Established byte relays are deliberately outside it.
+    deadline: tokio::time::Instant,
 }
 
 /// Resolve policy and group planning for one TCP connection, using the
@@ -99,6 +102,7 @@ async fn resolve_route(
     resolver: Option<&DnsResolver>,
     runtime: RuntimePlan<'_>,
     guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
 ) -> Result<ResolvedRoute, RouteFailure> {
     let RouteQuery {
         config,
@@ -138,10 +142,11 @@ async fn resolve_route(
     let mut resolved_for_dial = None;
     if lookup_target {
         let resolver = resolver.ok_or(RouteFailure::Failed)?;
-        let mut addresses = resolver
-            .resolve(host, port)
-            .await
-            .map_err(|_| RouteFailure::Failed)?;
+        let mut addresses =
+            match tokio::time::timeout_at(deadline, resolver.resolve(host, port)).await {
+                Ok(Ok(addresses)) => addresses,
+                _ => return Err(RouteFailure::Failed),
+            };
         if addresses.is_empty() {
             return Err(RouteFailure::Failed);
         }
@@ -339,6 +344,7 @@ async fn resolve_http_route(
     resolver: Option<&DnsResolver>,
     runtime: RuntimePlan<'_>,
     guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
 ) -> Result<ResolvedRoute, RouteFailure> {
     resolve_route(
         RouteQuery {
@@ -352,6 +358,7 @@ async fn resolve_http_route(
         resolver,
         runtime,
         guard,
+        deadline,
     )
     .await
 }
@@ -359,8 +366,9 @@ async fn resolve_http_route(
 async fn timed_read_exact<S: AsyncRead + Unpin + ?Sized>(
     stream: &mut S,
     buffer: &mut [u8],
+    deadline: tokio::time::Instant,
 ) -> Result<(), ()> {
-    match tokio::time::timeout(HANDSHAKE_TIMEOUT, stream.read_exact(buffer)).await {
+    match tokio::time::timeout_at(deadline, stream.read_exact(buffer)).await {
         Ok(Ok(_)) => Ok(()),
         _ => Err(()),
     }
@@ -369,8 +377,9 @@ async fn timed_read_exact<S: AsyncRead + Unpin + ?Sized>(
 async fn write_all_timed<S: AsyncWrite + Unpin + ?Sized>(
     stream: &mut S,
     bytes: &[u8],
+    deadline: tokio::time::Instant,
 ) -> Result<(), ()> {
-    tokio::time::timeout(HANDSHAKE_TIMEOUT, stream.write_all(bytes))
+    tokio::time::timeout_at(deadline, stream.write_all(bytes))
         .await
         .ok()
         .and_then(|r| r.ok())
@@ -384,14 +393,15 @@ async fn write_tracked<S: AsyncWrite + Unpin + ?Sized>(
     bytes: &[u8],
     guard: &mut SessionGuard,
     down: bool,
+    deadline: tokio::time::Instant,
 ) -> Result<(), ()> {
     let mut offset = 0usize;
     while offset < bytes.len() {
-        let written =
-            match tokio::time::timeout(HANDSHAKE_TIMEOUT, stream.write(&bytes[offset..])).await {
-                Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return Err(()),
-                Ok(Ok(n)) => n,
-            };
+        let written = match tokio::time::timeout_at(deadline, stream.write(&bytes[offset..])).await
+        {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return Err(()),
+            Ok(Ok(n)) => n,
+        };
         offset = offset.saturating_add(written);
         if down {
             guard.handshake_down(written);
@@ -406,9 +416,12 @@ async fn send_socks<S: AsyncWrite + Unpin + ?Sized>(
     stream: &mut S,
     code: u8,
     guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
 ) -> bool {
     let reply = socks_reply(code);
-    write_tracked(stream, &reply, guard, true).await.is_ok()
+    write_tracked(stream, &reply, guard, true, deadline)
+        .await
+        .is_ok()
 }
 
 async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
@@ -417,16 +430,17 @@ async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
     reason: &str,
     detail: &str,
     guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
 ) -> bool {
     let body = format!("Yone: {detail}\n");
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    write_tracked(stream, head.as_bytes(), guard, true)
+    write_tracked(stream, head.as_bytes(), guard, true, deadline)
         .await
         .is_ok()
-        && write_tracked(stream, body.as_bytes(), guard, true)
+        && write_tracked(stream, body.as_bytes(), guard, true, deadline)
             .await
             .is_ok()
 }
@@ -435,27 +449,29 @@ async fn dial_direct(
     host: &str,
     port: u16,
     resolved: Option<&[SocketAddr]>,
+    deadline: tokio::time::Instant,
 ) -> Result<TcpStream, ()> {
     if let Some(addresses) = resolved {
         // Runtime DNS supplied these numeric destinations. Try only those
         // addresses (with the client's requested port) within one total dial
         // budget; no hostname lookup or fallback connection on failure.
-        let deadline = tokio::time::Instant::now() + DIAL_TIMEOUT;
+        let dial_deadline = deadline.min(tokio::time::Instant::now() + DIAL_TIMEOUT);
         for address in addresses {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let remaining = dial_deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
                 break;
             }
             let target = SocketAddr::new(address.ip(), port);
             if let Ok(Ok(stream)) =
-                tokio::time::timeout(remaining, TcpStream::connect(target)).await
+                tokio::time::timeout_at(dial_deadline, TcpStream::connect(target)).await
             {
                 return Ok(stream);
             }
         }
         return Err(());
     }
-    match tokio::time::timeout(DIAL_TIMEOUT, TcpStream::connect((host, port))).await {
+    let dial_deadline = deadline.min(tokio::time::Instant::now() + DIAL_TIMEOUT);
+    match tokio::time::timeout_at(dial_deadline, TcpStream::connect((host, port))).await {
         Ok(Ok(stream)) => Ok(stream),
         _ => Err(()),
     }
@@ -467,8 +483,10 @@ async fn dial_named(
     port: u16,
     trust: &TrustAnchors,
     guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
 ) -> Result<super::upstream::NamedTunnel, UpstreamError> {
-    match tokio::time::timeout(DIAL_TIMEOUT, open_named(node, host, port, trust, guard)).await {
+    let dial_deadline = deadline.min(tokio::time::Instant::now() + DIAL_TIMEOUT);
+    match tokio::time::timeout_at(dial_deadline, open_named(node, host, port, trust, guard)).await {
         Ok(result) => result,
         Err(_) => Err(UpstreamError::Failed("UPSTREAM_DIAL_TIMEOUT")),
     }
@@ -481,17 +499,18 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
     upstream: S,
     client_prefetched: &[u8],
     upstream_prefetched: &[u8],
+    deadline: tokio::time::Instant,
 ) -> Result<(u64, u64), ()> {
     let mut up = 0u64;
     let mut down = 0u64;
     let (mut cr, mut cw) = client.split();
     let (mut ur, mut uw) = tokio::io::split(upstream);
     if !client_prefetched.is_empty() {
-        write_all_timed(&mut uw, client_prefetched).await?;
+        write_all_timed(&mut uw, client_prefetched, deadline).await?;
         up = up.saturating_add(client_prefetched.len() as u64);
     }
     if !upstream_prefetched.is_empty() {
-        write_all_timed(&mut cw, upstream_prefetched).await?;
+        write_all_timed(&mut cw, upstream_prefetched, deadline).await?;
         down = down.saturating_add(upstream_prefetched.len() as u64);
     }
     let c2u = async {
@@ -534,6 +553,39 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
     ))
 }
 
+/// Forward exactly one bodyless plain HTTP response. Once the rewritten
+/// request head is written, client bytes are never copied upstream again:
+/// HTTP upgrade and CONNECT use the separate bidirectional relay above.
+async fn relay_http_response<S: AsyncRead + Unpin>(
+    upstream: &mut S,
+    client: &mut TcpStream,
+    prefetched: &[u8],
+) -> Result<u64, ()> {
+    let mut down = 0u64;
+    if !prefetched.is_empty() {
+        client.write_all(prefetched).await.map_err(|_| ())?;
+        down = down.saturating_add(prefetched.len() as u64);
+    }
+    let mut buffer = [0u8; 16 * 1024];
+    loop {
+        let n = upstream.read(&mut buffer).await.map_err(|_| ())?;
+        if n == 0 {
+            break;
+        }
+        client.write_all(&buffer[..n]).await.map_err(|_| ())?;
+        down = down.saturating_add(n as u64);
+    }
+    client.flush().await.map_err(|_| ())?;
+    client.shutdown().await.map_err(|_| ())?;
+    // A shutdown socket with unread client bytes can reset before the peer
+    // reads the response. Discard only already-ready input, never await and
+    // never forward those bytes upstream.
+    crate::discard_ready_client_bytes(client)
+        .await
+        .map_err(|_| ())?;
+    Ok(down)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn handle_session(
     mut client: TcpStream,
@@ -550,9 +602,13 @@ pub(crate) async fn handle_session(
         health: health.as_deref(),
         load_balance: load_balance.as_deref(),
     };
+    let deadline = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
     let mut guard = SessionGuard::new(stats);
     let mut first = [0u8; 1];
-    if timed_read_exact(&mut client, &mut first).await.is_err() {
+    if timed_read_exact(&mut client, &mut first, deadline)
+        .await
+        .is_err()
+    {
         guard.finish(SessionEnd::Failed);
         return;
     }
@@ -564,6 +620,7 @@ pub(crate) async fn handle_session(
         runtime,
         trust: &trust,
         resolver,
+        deadline,
     };
     let end = if first[0] == 0x05 {
         handle_socks5(&mut client, peer, route, &mut guard).await
@@ -585,47 +642,60 @@ async fn handle_socks5(
         runtime,
         trust,
         resolver,
+        deadline,
     } = route;
     let mut count = [0u8; 1];
-    if timed_read_exact(client, &mut count).await.is_err() {
+    if timed_read_exact(client, &mut count, deadline)
+        .await
+        .is_err()
+    {
         return SessionEnd::Failed;
     }
     guard.handshake_up(1);
     let mut methods = vec![0u8; count[0] as usize];
     if !methods.is_empty() {
-        if timed_read_exact(client, &mut methods).await.is_err() {
+        if timed_read_exact(client, &mut methods, deadline)
+            .await
+            .is_err()
+        {
             return SessionEnd::Failed;
         }
         guard.handshake_up(methods.len());
     }
     if !methods.contains(&0u8) {
-        let _ = write_tracked(client, &[5, 0xff], guard, true).await;
+        let _ = write_tracked(client, &[5, 0xff], guard, true, deadline).await;
         return SessionEnd::Unsupported;
     }
-    if write_tracked(client, &[5, 0], guard, true).await.is_err() {
+    if write_tracked(client, &[5, 0], guard, true, deadline)
+        .await
+        .is_err()
+    {
         return SessionEnd::Failed;
     }
     let mut request = [0u8; 4];
-    if timed_read_exact(client, &mut request).await.is_err() {
+    if timed_read_exact(client, &mut request, deadline)
+        .await
+        .is_err()
+    {
         return SessionEnd::Failed;
     }
     guard.handshake_up(4);
     if request[0] != 5 {
-        let _ = send_socks(client, 1, guard).await;
+        let _ = send_socks(client, 1, guard, deadline).await;
         return SessionEnd::Failed;
     }
     if request[2] != 0 {
-        let _ = send_socks(client, 1, guard).await;
+        let _ = send_socks(client, 1, guard, deadline).await;
         return SessionEnd::Failed;
     }
     if request[1] != 1 {
-        let _ = send_socks(client, 7, guard).await;
+        let _ = send_socks(client, 7, guard, deadline).await;
         return SessionEnd::Unsupported;
     }
     let host = match request[3] {
         1 => {
             let mut raw = [0u8; 4];
-            if timed_read_exact(client, &mut raw).await.is_err() {
+            if timed_read_exact(client, &mut raw, deadline).await.is_err() {
                 return SessionEnd::Failed;
             }
             guard.handshake_up(4);
@@ -633,7 +703,7 @@ async fn handle_socks5(
         }
         4 => {
             let mut raw = [0u8; 16];
-            if timed_read_exact(client, &mut raw).await.is_err() {
+            if timed_read_exact(client, &mut raw, deadline).await.is_err() {
                 return SessionEnd::Failed;
             }
             guard.handshake_up(16);
@@ -641,39 +711,45 @@ async fn handle_socks5(
         }
         3 => {
             let mut length = [0u8; 1];
-            if timed_read_exact(client, &mut length).await.is_err() {
+            if timed_read_exact(client, &mut length, deadline)
+                .await
+                .is_err()
+            {
                 return SessionEnd::Failed;
             }
             guard.handshake_up(1);
             if length[0] == 0 {
-                let _ = send_socks(client, 1, guard).await;
+                let _ = send_socks(client, 1, guard, deadline).await;
                 return SessionEnd::Failed;
             }
             let mut raw = vec![0u8; length[0] as usize];
-            if timed_read_exact(client, &mut raw).await.is_err() {
+            if timed_read_exact(client, &mut raw, deadline).await.is_err() {
                 return SessionEnd::Failed;
             }
             guard.handshake_up(raw.len());
             let Ok(host) = std::str::from_utf8(&raw) else {
-                let _ = send_socks(client, 1, guard).await;
+                let _ = send_socks(client, 1, guard, deadline).await;
                 return SessionEnd::Failed;
             };
             if host
                 .bytes()
                 .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
             {
-                let _ = send_socks(client, 1, guard).await;
+                let _ = send_socks(client, 1, guard, deadline).await;
                 return SessionEnd::Failed;
             }
             host.to_owned()
         }
         _ => {
-            let _ = send_socks(client, 8, guard).await;
+            let _ = send_socks(client, 8, guard, deadline).await;
             return SessionEnd::Unsupported;
         }
     };
     let mut port_raw = [0u8; 2];
-    if timed_read_exact(client, &mut port_raw).await.is_err() {
+    if timed_read_exact(client, &mut port_raw, deadline)
+        .await
+        .is_err()
+    {
         return SessionEnd::Failed;
     }
     guard.handshake_up(2);
@@ -690,44 +766,45 @@ async fn handle_socks5(
         resolver,
         runtime,
         guard,
+        deadline,
     )
     .await
     {
         Ok(route) => route,
         Err(RouteFailure::Unsupported) => {
-            let _ = send_socks(client, 1, guard).await;
+            let _ = send_socks(client, 1, guard, deadline).await;
             return SessionEnd::Unsupported;
         }
         Err(RouteFailure::Failed) => {
-            let _ = send_socks(client, 1, guard).await;
+            let _ = send_socks(client, 1, guard, deadline).await;
             return SessionEnd::Failed;
         }
     };
     match route {
         ResolvedRoute::Reject { drop } => {
             if !drop {
-                let _ = send_socks(client, 2, guard).await;
+                let _ = send_socks(client, 2, guard, deadline).await;
             }
             SessionEnd::Rejected { drop }
         }
         ResolvedRoute::Direct { resolved } => {
-            let Ok(upstream) = dial_direct(&host, port, resolved.as_deref()).await else {
-                let _ = send_socks(client, 5, guard).await;
+            let Ok(upstream) = dial_direct(&host, port, resolved.as_deref(), deadline).await else {
+                let _ = send_socks(client, 5, guard, deadline).await;
                 return SessionEnd::Failed;
             };
-            if !send_socks(client, 0, guard).await {
+            if !send_socks(client, 0, guard, deadline).await {
                 return SessionEnd::Failed;
             }
-            match relay(client, upstream, &[], &[]).await {
+            match relay(client, upstream, &[], &[], deadline).await {
                 Ok((up, down)) => SessionEnd::Direct { up, down },
                 Err(()) => SessionEnd::Failed,
             }
         }
         ResolvedRoute::Named(node) => {
-            let tunnel = match dial_named(&node, &host, port, trust, guard).await {
+            let tunnel = match dial_named(&node, &host, port, trust, guard, deadline).await {
                 Ok(tunnel) => tunnel,
                 Err(error) => {
-                    let _ = send_socks(client, 1, guard).await;
+                    let _ = send_socks(client, 1, guard, deadline).await;
                     return if error.unsupported() {
                         SessionEnd::Unsupported
                     } else {
@@ -735,10 +812,10 @@ async fn handle_socks5(
                     };
                 }
             };
-            if !send_socks(client, 0, guard).await {
+            if !send_socks(client, 0, guard, deadline).await {
                 return SessionEnd::NamedFailed;
             }
-            match relay(client, tunnel.stream, &[], &tunnel.prefetched).await {
+            match relay(client, tunnel.stream, &[], &tunnel.prefetched, deadline).await {
                 Ok((up, down)) => SessionEnd::Proxied { up, down },
                 Err(()) => SessionEnd::NamedFailed,
             }
@@ -760,10 +837,11 @@ async fn handle_http(
         runtime,
         trust,
         resolver,
+        deadline,
     } = route;
     let prefix = [first];
     let (head, leftover) =
-        match tokio::time::timeout(HANDSHAKE_TIMEOUT, read_http_head(client, &prefix)).await {
+        match tokio::time::timeout_at(deadline, read_http_head(client, &prefix)).await {
             Ok(Ok(value)) => value,
             _ => {
                 let _ = send_http_error(
@@ -772,6 +850,7 @@ async fn handle_http(
                     "Bad Request",
                     "incomplete HTTP proxy request",
                     guard,
+                    deadline,
                 )
                 .await;
                 return SessionEnd::Failed;
@@ -787,6 +866,7 @@ async fn handle_http(
                 "Bad Request",
                 "malformed HTTP proxy request",
                 guard,
+                deadline,
             )
             .await;
             return SessionEnd::Failed;
@@ -800,12 +880,13 @@ async fn handle_http(
                 "Bad Request",
                 "CONNECT target must be host:port",
                 guard,
+                deadline,
             )
             .await;
             return SessionEnd::Failed;
         };
         let route = match resolve_http_route(
-            config, selections, peer, &host, port, resolver, runtime, guard,
+            config, selections, peer, &host, port, resolver, runtime, guard, deadline,
         )
         .await
         {
@@ -817,6 +898,7 @@ async fn handle_http(
                     "Bad Gateway",
                     "selected full-v2 target is not executable in this build",
                     guard,
+                    deadline,
                 )
                 .await;
                 return SessionEnd::Unsupported;
@@ -828,6 +910,7 @@ async fn handle_http(
                     "Bad Gateway",
                     "full-v2 route resolution failed",
                     guard,
+                    deadline,
                 )
                 .await;
                 return SessionEnd::Failed;
@@ -836,37 +919,45 @@ async fn handle_http(
         match route {
             ResolvedRoute::Reject { drop } => {
                 if !drop {
-                    let _ =
-                        send_http_error(client, 403, "Forbidden", "blocked by REJECT rule", guard)
-                            .await;
+                    let _ = send_http_error(
+                        client,
+                        403,
+                        "Forbidden",
+                        "blocked by REJECT rule",
+                        guard,
+                        deadline,
+                    )
+                    .await;
                 }
                 SessionEnd::Rejected { drop }
             }
             ResolvedRoute::Direct { resolved } => {
-                let Ok(upstream) = dial_direct(&host, port, resolved.as_deref()).await else {
+                let Ok(upstream) = dial_direct(&host, port, resolved.as_deref(), deadline).await
+                else {
                     let _ = send_http_error(
                         client,
                         502,
                         "Bad Gateway",
                         "DIRECT upstream connection failed",
                         guard,
+                        deadline,
                     )
                     .await;
                     return SessionEnd::Failed;
                 };
-                if write_tracked(client, ESTABLISHED_REPLY, guard, true)
+                if write_tracked(client, ESTABLISHED_REPLY, guard, true, deadline)
                     .await
                     .is_err()
                 {
                     return SessionEnd::Failed;
                 }
-                match relay(client, upstream, &leftover, &[]).await {
+                match relay(client, upstream, &leftover, &[], deadline).await {
                     Ok((up, down)) => SessionEnd::Direct { up, down },
                     Err(()) => SessionEnd::Failed,
                 }
             }
             ResolvedRoute::Named(node) => {
-                let tunnel = match dial_named(&node, &host, port, trust, guard).await {
+                let tunnel = match dial_named(&node, &host, port, trust, guard, deadline).await {
                     Ok(tunnel) => tunnel,
                     Err(error) => {
                         let _ = send_http_error(
@@ -875,6 +966,7 @@ async fn handle_http(
                             "Bad Gateway",
                             "named upstream connection failed",
                             guard,
+                            deadline,
                         )
                         .await;
                         return if error.unsupported() {
@@ -884,13 +976,21 @@ async fn handle_http(
                         };
                     }
                 };
-                if write_tracked(client, ESTABLISHED_REPLY, guard, true)
+                if write_tracked(client, ESTABLISHED_REPLY, guard, true, deadline)
                     .await
                     .is_err()
                 {
                     return SessionEnd::NamedFailed;
                 }
-                match relay(client, tunnel.stream, &leftover, &tunnel.prefetched).await {
+                match relay(
+                    client,
+                    tunnel.stream,
+                    &leftover,
+                    &tunnel.prefetched,
+                    deadline,
+                )
+                .await
+                {
                     Ok((up, down)) => SessionEnd::Proxied { up, down },
                     Err(()) => SessionEnd::NamedFailed,
                 }
@@ -904,6 +1004,7 @@ async fn handle_http(
                 "Not Implemented",
                 "only CONNECT and bodyless plain GET/HEAD are supported",
                 guard,
+                deadline,
             )
             .await;
             return SessionEnd::Unsupported;
@@ -919,6 +1020,7 @@ async fn handle_http(
                 "Not Implemented",
                 "request bodies are not supported on plain HTTP forwarding",
                 guard,
+                deadline,
             )
             .await;
             return SessionEnd::Unsupported;
@@ -930,6 +1032,7 @@ async fn handle_http(
                 "Bad Request",
                 "unexpected request bytes after header",
                 guard,
+                deadline,
             )
             .await;
             return SessionEnd::Failed;
@@ -941,6 +1044,7 @@ async fn handle_http(
                 "Bad Request",
                 "invalid plain HTTP proxy target",
                 guard,
+                deadline,
             )
             .await;
             return SessionEnd::Failed;
@@ -959,13 +1063,14 @@ async fn handle_http(
                     "Bad Request",
                     "invalid plain HTTP origin-form path",
                     guard,
+                    deadline,
                 )
                 .await;
                 return SessionEnd::Failed;
             }
         }
         let route = match resolve_http_route(
-            config, selections, peer, &host, port, resolver, runtime, guard,
+            config, selections, peer, &host, port, resolver, runtime, guard, deadline,
         )
         .await
         {
@@ -977,6 +1082,7 @@ async fn handle_http(
                     "Bad Gateway",
                     "selected full-v2 target is not executable in this build",
                     guard,
+                    deadline,
                 )
                 .await;
                 return SessionEnd::Unsupported;
@@ -988,6 +1094,7 @@ async fn handle_http(
                     "Bad Gateway",
                     "full-v2 route resolution failed",
                     guard,
+                    deadline,
                 )
                 .await;
                 return SessionEnd::Failed;
@@ -995,8 +1102,15 @@ async fn handle_http(
         };
         if let ResolvedRoute::Reject { drop } = route {
             if !drop {
-                let _ = send_http_error(client, 403, "Forbidden", "blocked by REJECT rule", guard)
-                    .await;
+                let _ = send_http_error(
+                    client,
+                    403,
+                    "Forbidden",
+                    "blocked by REJECT rule",
+                    guard,
+                    deadline,
+                )
+                .await;
             }
             return SessionEnd::Rejected { drop };
         }
@@ -1023,30 +1137,43 @@ async fn handle_http(
         rewritten.extend_from_slice(b"Connection: close\r\n\r\n");
         match route {
             ResolvedRoute::Direct { resolved } => {
-                let Ok(mut upstream) = dial_direct(&host, port, resolved.as_deref()).await else {
+                let Ok(mut upstream) =
+                    dial_direct(&host, port, resolved.as_deref(), deadline).await
+                else {
                     let _ = send_http_error(
                         client,
                         502,
                         "Bad Gateway",
                         "DIRECT upstream connection failed",
                         guard,
+                        deadline,
                     )
                     .await;
                     return SessionEnd::Failed;
                 };
-                if write_all_timed(&mut upstream, &rewritten).await.is_err() {
+                if write_all_timed(&mut upstream, &rewritten, deadline)
+                    .await
+                    .is_err()
+                {
                     return SessionEnd::Failed;
                 }
-                match relay(client, upstream, &[], &[]).await {
-                    Ok((up, down)) => SessionEnd::Direct {
-                        up: up.saturating_add(rewritten.len() as u64),
+                // Plain HTTP writes exactly one request head. Half-close the
+                // DIRECT upstream write side so EOF is observable to origin
+                // servers while the response reads remain open.
+                if upstream.shutdown().await.is_err() {
+                    return SessionEnd::Failed;
+                }
+                match relay_http_response(&mut upstream, client, &[]).await {
+                    Ok(down) => SessionEnd::Direct {
+                        up: rewritten.len() as u64,
                         down,
                     },
                     Err(()) => SessionEnd::Failed,
                 }
             }
             ResolvedRoute::Named(node) => {
-                let mut tunnel = match dial_named(&node, &host, port, trust, guard).await {
+                let mut tunnel = match dial_named(&node, &host, port, trust, guard, deadline).await
+                {
                     Ok(tunnel) => tunnel,
                     Err(error) => {
                         let _ = send_http_error(
@@ -1055,6 +1182,7 @@ async fn handle_http(
                             "Bad Gateway",
                             "named upstream connection failed",
                             guard,
+                            deadline,
                         )
                         .await;
                         return if error.unsupported() {
@@ -1064,15 +1192,15 @@ async fn handle_http(
                         };
                     }
                 };
-                if write_all_timed(&mut tunnel.stream, &rewritten)
+                if write_all_timed(&mut tunnel.stream, &rewritten, deadline)
                     .await
                     .is_err()
                 {
                     return SessionEnd::NamedFailed;
                 }
-                match relay(client, tunnel.stream, &[], &tunnel.prefetched).await {
-                    Ok((up, down)) => SessionEnd::Proxied {
-                        up: up.saturating_add(rewritten.len() as u64),
+                match relay_http_response(&mut tunnel.stream, client, &tunnel.prefetched).await {
+                    Ok(down) => SessionEnd::Proxied {
+                        up: rewritten.len() as u64,
                         down,
                     },
                     Err(()) => SessionEnd::NamedFailed,

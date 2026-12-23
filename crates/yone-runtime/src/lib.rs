@@ -527,6 +527,12 @@ impl<E: RuntimeEnv> Engine<E> {
                 format!("candidate configuration rejected: {}{suffix}", error.code),
             )
         })?;
+        if candidate.is_full_v2() {
+            return Err(RuntimeError::new(
+                "RELOAD_INVALID_CONFIG",
+                "candidate configuration rejected: FULL_V2_REQUIRES_FULL_ENGINE",
+            ));
+        }
         let mut lifecycle = self.inner.lock();
         match lifecycle.running.as_ref() {
             None => {
