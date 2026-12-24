@@ -27,7 +27,7 @@ SCHEMA = "yone.q0.mutation-campaign.v2"
 GENERATED_BY = "scripts/q0_mutation.py"
 SOURCE_PATH = Path("crates/yone-core/src/lib.rs")
 TEST_TIMEOUT_SECONDS = 120
-EXPECTED_BASELINE_TESTS = 117
+EXPECTED_BASELINE_TESTS = 122
 ALLOWED_OUTCOMES = ("killed", "survived", "invalid_compile", "error")
 
 
@@ -267,7 +267,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        100..=199 => Ok(()),",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-redirect-accepted",
@@ -276,7 +276,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        300..=399 => Ok(()),",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-prefetch-dropped",
@@ -285,7 +285,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "            let prefetched = Vec::new();",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-response-head-not-counted",
@@ -294,7 +294,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "                // Count every received handshake byte immediately, so a later\n                // timeout/cancellation dropping this future loses nothing.\n                meter.add_down(0);",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-upload-bytes-not-counted",
@@ -303,7 +303,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "                meter.add_up(0);",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-head-cap-boundary-shifted",
@@ -312,7 +312,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        if buffer.len() > MAX_HTTP_RESPONSE_HEAD {",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     Mutant(
         "runtime-socks-auth-downgrade-accepted",
@@ -321,7 +321,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        0x00 => {},",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     Mutant(
         "runtime-socks-reserved-byte-ignored",
@@ -330,7 +330,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "    if reply_head[2] == 0xff {",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     Mutant(
         "runtime-socks-unknown-reply-generalized",
@@ -339,7 +339,7 @@ MUTANTS: tuple[Mutant, ...] = (
         "        _ => OutboundErrorKind::Socks5ReplyGeneralFailure,",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=134,
+        baseline_tests=138,
     ),
     # Selected FFI request-shape, redaction and C boundary mutants.
     Mutant(

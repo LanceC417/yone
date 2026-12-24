@@ -71,14 +71,14 @@ class MutationRunnerTests(unittest.TestCase):
 
     def test_selected_campaign_report_shape_counts_and_current_baselines(self) -> None:
         self.assertEqual(mutation.SCHEMA, "yone.q0.mutation-campaign.v2")
-        self.assertEqual(mutation.EXPECTED_BASELINE_TESTS, 117)
+        self.assertEqual(mutation.EXPECTED_BASELINE_TESTS, 122)
         mutation.validate_report(self.report)
         self.assertEqual(self.report["status"], "all_selected_mutants_killed")
-        self.assertEqual(self.report["baseline"]["tests_passed"], 296)
+        self.assertEqual(self.report["baseline"]["tests_passed"], 305)
         self.assertEqual(self.report["baseline"]["tests_failed"], 0)
         self.assertEqual(self.report["targets"], [
-            {"crate": "yone-core", "path": "crates/yone-core/src/lib.rs", "baseline_tests": 117, "selected_mutants": 34},
-            {"crate": "yone-runtime", "path": "crates/yone-runtime/src/outbound.rs", "baseline_tests": 134, "selected_mutants": 9},
+            {"crate": "yone-core", "path": "crates/yone-core/src/lib.rs", "baseline_tests": 122, "selected_mutants": 34},
+            {"crate": "yone-runtime", "path": "crates/yone-runtime/src/outbound.rs", "baseline_tests": 138, "selected_mutants": 9},
             {"crate": "yone-ffi", "path": "crates/yone-ffi/src/lib.rs", "baseline_tests": 45, "selected_mutants": 8},
         ])
         self.assertEqual(self.report["summary"], {
@@ -120,7 +120,7 @@ class MutationRunnerTests(unittest.TestCase):
     def test_every_manifest_entry_matches_current_source_uniquely(self) -> None:
         groups = mutation.validate_manifest(ROOT)
         self.assertEqual([(crate, baseline) for crate, _, baseline, _ in groups], [
-            ("yone-core", 117), ("yone-runtime", 134), ("yone-ffi", 45),
+            ("yone-core", 122), ("yone-runtime", 138), ("yone-ffi", 45),
         ])
         self.assertEqual(len(mutation.MUTANTS), 51)
         for crate, path, baseline, items in groups:

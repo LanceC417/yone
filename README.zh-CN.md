@@ -73,7 +73,7 @@ Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认
 
 ## 构建与验证
 
-在仓库根目录运行命令。构建与测试需要 Cargo 和 Rust 1.88 或更高版本（edition 2021），见 `Cargo.toml`。声明的 MSRV 是 Rust 1.88。一份有界本地执行记录针对 `main@93ab99ae89f527749d1126a4d2bebbab6bc4a460`（2026-12-24）上的精确 Rust/Cargo 1.88.0（`aarch64-apple-darwin`）报告：`cargo check --workspace --locked --offline`、`cargo fmt --all -- --check` 与 `cargo test --workspace --locked --offline` 通过，92 个非文档测试 harness（含三个零测试库 harness）与八个无测试的 doctest harness 合计 567 通过、0 失败、0 忽略。这只是该提交在 minimal profile 加 rustfmt 下 check/test/fmt 的有界记录，不是对 1.88 全工具链、Clippy、C FFI 或发布脚本的穷尽验证；普通宿主的 Rust 门禁仍为 Rust 1.95，记录的宿主使用 rustc/cargo 1.95.0。CI 定义另设精确 1.88 的 msrv job 与固定版本 cargo-audit job，此处不声称它们已在远端运行。历史报告不等于当前汇总覆盖率。标准库发布检查器要求 Python 3.9 或更高版本。只使用实际安装的工具，不假定未安装的可选 linter 可用。
+在仓库根目录运行命令。构建与测试需要 Cargo 和 Rust 1.88 或更高版本（edition 2021），见 `Cargo.toml`。声明的 MSRV 是 Rust 1.88。一份有界本地执行记录针对 `main@93ab99ae89f527749d1126a4d2bebbab6bc4a460`（2026-12-24）上的精确 Rust/Cargo 1.88.0（`aarch64-apple-darwin`）报告：`cargo check --workspace --locked --offline`、`cargo fmt --all -- --check` 与 `cargo test --workspace --locked --offline` 通过，92 个非文档测试 harness（含三个零测试库 harness）与八个无测试的 doctest harness 合计 567 通过、0 失败、0 忽略。这只是该提交在 minimal profile 加 rustfmt 下 check/test/fmt 的有界记录，不是对 1.88 全工具链、Clippy、C FFI 或发布脚本的穷尽验证；普通宿主的 Rust 门禁仍为 Rust 1.95，记录的宿主使用 rustc/cargo 1.95.0。CI 定义另设精确 1.88 的 msrv job 与固定版本 cargo-audit job，此处不声称它们已在远端运行。入库的 2026-12-24 本地 Q0 证据记录 16 个已执行门禁全部通过，但 10 条静态非声明仍未验证，因此顶层状态仍为 incomplete，Q0 尚未退出。其原始源码生产行覆盖为 76.08%（19558/25706；包含内联测试；每文件取单测试可执行视图并集下界，丢弃 53 份子进程 profile，无分支计数），并从 305 项测试基线杀死了 51/51 个选定变异体。这些是带日期的本地观察，不是阈值、仅生产覆盖、全程序变异证明或远端 CI 结果。标准库发布检查器要求 Python 3.9 或更高版本。只使用实际安装的工具，不假定未安装的可选 linter 可用。
 
 ```bash
 cargo fmt --all -- --check

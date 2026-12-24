@@ -19,12 +19,12 @@
       "id": "workspace-rust-tests",
       "status": "pass",
       "totals": {
-        "passed": 556,
+        "passed": 567,
         "failed": 0,
         "ignored": 0,
         "measured": 0,
         "filtered_out": 0,
-        "executed": 556
+        "executed": 567
       },
       "parse_errors": [],
       "packages": [
@@ -169,6 +169,15 @@
               "filtered_out": 0
             },
             {
+              "id": "yone-core::integration:tests/yaml_budget.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
               "id": "yone-core::doc:yone_core",
               "status": "pass",
               "passed": 0,
@@ -179,7 +188,7 @@
             }
           ],
           "totals": {
-            "passed": 117,
+            "passed": 122,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -205,6 +214,15 @@
               "id": "yone-runtime::integration:tests/full_auto_groups.rs",
               "status": "pass",
               "passed": 11,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_boundaries.rs",
+              "status": "pass",
+              "passed": 4,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -410,7 +428,7 @@
             }
           ],
           "totals": {
-            "passed": 134,
+            "passed": 138,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -555,7 +573,7 @@
             {
               "id": "yone-transport::unit:src/lib.rs",
               "status": "pass",
-              "passed": 33,
+              "passed": 35,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -608,7 +626,7 @@
             }
           ],
           "totals": {
-            "passed": 72,
+            "passed": 74,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -1037,19 +1055,20 @@
       "id": "documentation-structure",
       "status": "pass",
       "counts": {
-        "paired documents": 44,
-        "explicit language switches": 88,
-        "stable IDs per pair": 229,
-        "local links": 358,
-        "repository paths checked": 426,
+        "paired documents": 48,
+        "explicit language switches": 96,
+        "stable IDs per pair": 253,
+        "local links": 374,
+        "repository paths checked": 456,
         "root file references checked": 48,
-        "headings": 792,
-        "table rows": 1056,
+        "headings": 846,
+        "table rows": 1064,
         "Mermaid diagrams": 20,
         "documented path placeholders": 8,
         "public C header references checked": 6,
         "external links (not fetched)": 2,
-        "anchored links checked": 4
+        "anchored links checked": 4,
+        "public text files hygiene checked": 30
       },
       "scope": "structural and public-context checks only; semantic and translation quality are not machine-proven",
       "evidence_origin": "current_run"
@@ -1069,7 +1088,7 @@
     {
       "id": "coverage-runner-self-tests",
       "status": "pass",
-      "tests_run": 10,
+      "tests_run": 14,
       "evidence_origin": "current_run"
     },
     {
@@ -1153,19 +1172,19 @@
       "id": "bounded-selected-workspace-mutation-smoke",
       "status": "pass",
       "exit_code": 0,
-      "baseline_tests_passed": 296,
+      "baseline_tests_passed": 305,
       "baseline_tests_failed": 0,
       "baselines": [
         {
           "crate": "yone-core",
           "path": "crates/yone-core/src/lib.rs",
-          "tests_passed": 117,
+          "tests_passed": 122,
           "tests_failed": 0
         },
         {
           "crate": "yone-runtime",
           "path": "crates/yone-runtime/src/outbound.rs",
-          "tests_passed": 134,
+          "tests_passed": 138,
           "tests_failed": 0
         },
         {
@@ -1184,14 +1203,14 @@
       "all_selected_killed": true,
       "by_crate": {
         "yone-core": {
-          "baseline_tests": 117,
+          "baseline_tests": 122,
           "selected_mutants": 34,
           "killed": 34,
           "survived": 0,
           "invalid_compile": 0
         },
         "yone-runtime": {
-          "baseline_tests": 134,
+          "baseline_tests": 138,
           "selected_mutants": 9,
           "killed": 9,
           "survived": 0,
@@ -1216,120 +1235,29 @@
       "evidence_origin": "checked_in_local_measurement",
       "fresh_measurement": false,
       "path": "reports/q0-coverage.json",
-      "recorded_sha256": "90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd",
-      "sha256": "90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd",
+      "recorded_sha256": "a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4",
+      "sha256": "a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4",
       "sha256_matches_recorded": true,
-      "source_inventory_drift": {
-        "core": {
-          "not_in_export": [
-            "crates/yone-core/src/full/dns.rs",
-            "crates/yone-core/src/full/group.rs",
-            "crates/yone-core/src/full/migrate.rs",
-            "crates/yone-core/src/full/mod.rs",
-            "crates/yone-core/src/full/proxy.rs",
-            "crates/yone-core/src/full/regex.rs",
-            "crates/yone-core/src/full/rule.rs"
-          ],
-          "not_on_disk": [],
-          "recorded_file_count": 2,
-          "current_disk_file_count": 9
-        },
-        "runtime": {
-          "not_in_export": [
-            "crates/yone-runtime/src/full/context.rs",
-            "crates/yone-runtime/src/full/dns.rs",
-            "crates/yone-runtime/src/full/health.rs",
-            "crates/yone-runtime/src/full/import_apply.rs",
-            "crates/yone-runtime/src/full/migrate.rs",
-            "crates/yone-runtime/src/full/mod.rs",
-            "crates/yone-runtime/src/full/session.rs",
-            "crates/yone-runtime/src/full/stats.rs",
-            "crates/yone-runtime/src/full/upstream.rs",
-            "crates/yone-runtime/src/host.rs"
-          ],
-          "not_on_disk": [],
-          "recorded_file_count": 6,
-          "current_disk_file_count": 16
-        },
-        "cli": {
-          "not_in_export": [
-            "crates/yone-cli/src/control.rs",
-            "crates/yone-cli/src/lib.rs",
-            "crates/yone-cli/src/main.rs",
-            "crates/yone-cli/src/operator.rs"
-          ],
-          "not_on_disk": [],
-          "recorded_file_count": 0,
-          "current_disk_file_count": 4
-        },
-        "dns": {
-          "not_in_export": [
-            "crates/yone-dns/src/cache.rs",
-            "crates/yone-dns/src/config.rs",
-            "crates/yone-dns/src/error.rs",
-            "crates/yone-dns/src/fake_ip.rs",
-            "crates/yone-dns/src/lib.rs",
-            "crates/yone-dns/src/resolver.rs",
-            "crates/yone-dns/src/transport.rs",
-            "crates/yone-dns/src/wire.rs"
-          ],
-          "not_on_disk": [],
-          "recorded_file_count": 0,
-          "current_disk_file_count": 8
-        },
-        "import": {
-          "not_in_export": [
-            "crates/yone-import/src/base64.rs",
-            "crates/yone-import/src/error.rs",
-            "crates/yone-import/src/lib.rs",
-            "crates/yone-import/src/model.rs",
-            "crates/yone-import/src/sip008.rs",
-            "crates/yone-import/src/structured.rs",
-            "crates/yone-import/src/uri.rs",
-            "crates/yone-import/src/yaml.rs"
-          ],
-          "not_on_disk": [],
-          "recorded_file_count": 0,
-          "current_disk_file_count": 8
-        },
-        "transport": {
-          "not_in_export": [
-            "crates/yone-transport/src/address.rs",
-            "crates/yone-transport/src/connector.rs",
-            "crates/yone-transport/src/error.rs",
-            "crates/yone-transport/src/lib.rs",
-            "crates/yone-transport/src/shadowsocks.rs",
-            "crates/yone-transport/src/stream.rs",
-            "crates/yone-transport/src/tls.rs",
-            "crates/yone-transport/src/trojan.rs",
-            "crates/yone-transport/src/vless.rs",
-            "crates/yone-transport/src/websocket.rs"
-          ],
-          "not_on_disk": [],
-          "recorded_file_count": 0,
-          "current_disk_file_count": 10
-        }
-      },
       "recomputed": {
         "scopes": {
           "core": {
             "lines": {
-              "count": 1554,
-              "covered": 1535,
+              "count": 6707,
+              "covered": 5528,
               "available": true,
-              "percent": 98.78
+              "percent": 82.42
             },
             "functions": {
-              "count": 151,
-              "covered": 150,
+              "count": 641,
+              "covered": 526,
               "available": true,
-              "percent": 99.34
+              "percent": 82.06
             },
             "regions": {
-              "count": 1023,
-              "covered": 1011,
+              "count": 9683,
+              "covered": 8333,
               "available": true,
-              "percent": 98.83
+              "percent": 86.06
             },
             "branches": {
               "count": 0,
@@ -1340,22 +1268,22 @@
           },
           "runtime": {
             "lines": {
-              "count": 3438,
-              "covered": 3162,
+              "count": 6931,
+              "covered": 4974,
               "available": true,
-              "percent": 91.97
+              "percent": 71.76
             },
             "functions": {
-              "count": 265,
-              "covered": 251,
+              "count": 567,
+              "covered": 443,
               "available": true,
-              "percent": 94.72
+              "percent": 78.13
             },
             "regions": {
-              "count": 1806,
-              "covered": 1563,
+              "count": 10658,
+              "covered": 7525,
               "available": true,
-              "percent": 86.54
+              "percent": 70.6
             },
             "branches": {
               "count": 0,
@@ -1366,22 +1294,126 @@
           },
           "ffi": {
             "lines": {
-              "count": 680,
-              "covered": 645,
+              "count": 947,
+              "covered": 833,
               "available": true,
-              "percent": 94.85
+              "percent": 87.96
             },
             "functions": {
-              "count": 66,
-              "covered": 54,
+              "count": 83,
+              "covered": 64,
               "available": true,
-              "percent": 81.82
+              "percent": 77.11
             },
             "regions": {
-              "count": 356,
-              "covered": 328,
+              "count": 1520,
+              "covered": 1333,
               "available": true,
-              "percent": 92.13
+              "percent": 87.7
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          },
+          "cli": {
+            "lines": {
+              "count": 1617,
+              "covered": 1109,
+              "available": true,
+              "percent": 68.58
+            },
+            "functions": {
+              "count": 133,
+              "covered": 93,
+              "available": true,
+              "percent": 69.92
+            },
+            "regions": {
+              "count": 2879,
+              "covered": 2133,
+              "available": true,
+              "percent": 74.09
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          },
+          "dns": {
+            "lines": {
+              "count": 3324,
+              "covered": 2613,
+              "available": true,
+              "percent": 78.61
+            },
+            "functions": {
+              "count": 281,
+              "covered": 209,
+              "available": true,
+              "percent": 74.38
+            },
+            "regions": {
+              "count": 5089,
+              "covered": 3969,
+              "available": true,
+              "percent": 77.99
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          },
+          "import": {
+            "lines": {
+              "count": 3178,
+              "covered": 2529,
+              "available": true,
+              "percent": 79.58
+            },
+            "functions": {
+              "count": 206,
+              "covered": 184,
+              "available": true,
+              "percent": 89.32
+            },
+            "regions": {
+              "count": 5826,
+              "covered": 4584,
+              "available": true,
+              "percent": 78.68
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "available": false,
+              "percent": null
+            }
+          },
+          "transport": {
+            "lines": {
+              "count": 3002,
+              "covered": 1972,
+              "available": true,
+              "percent": 65.69
+            },
+            "functions": {
+              "count": 273,
+              "covered": 177,
+              "available": true,
+              "percent": 64.84
+            },
+            "regions": {
+              "count": 4900,
+              "covered": 3289,
+              "available": true,
+              "percent": 67.12
             },
             "branches": {
               "count": 0,
@@ -1392,22 +1424,22 @@
           },
           "testkit_dev": {
             "lines": {
-              "count": 1785,
-              "covered": 1683,
+              "count": 1726,
+              "covered": 1463,
               "available": true,
-              "percent": 94.29
+              "percent": 84.76
             },
             "functions": {
-              "count": 239,
-              "covered": 213,
+              "count": 234,
+              "covered": 181,
               "available": true,
-              "percent": 89.12
+              "percent": 77.35
             },
             "regions": {
-              "count": 798,
-              "covered": 714,
+              "count": 2320,
+              "covered": 1971,
               "available": true,
-              "percent": 89.47
+              "percent": 84.96
             },
             "branches": {
               "count": 0,
@@ -1418,22 +1450,22 @@
           },
           "production": {
             "lines": {
-              "count": 5672,
-              "covered": 5342,
+              "count": 25706,
+              "covered": 19558,
               "available": true,
-              "percent": 94.18
+              "percent": 76.08
             },
             "functions": {
-              "count": 482,
-              "covered": 455,
+              "count": 2184,
+              "covered": 1696,
               "available": true,
-              "percent": 94.4
+              "percent": 77.66
             },
             "regions": {
-              "count": 3185,
-              "covered": 2902,
+              "count": 40555,
+              "covered": 31166,
               "available": true,
-              "percent": 91.11
+              "percent": 76.85
             },
             "branches": {
               "count": 0,
@@ -1443,15 +1475,11 @@
             }
           }
         },
-        "file_count": 17,
-        "production_file_count": 9
+        "file_count": 65,
+        "production_file_count": 57
       },
-      "status": "unverified",
-      "caveats": [
-        "coverage record limitations differ from the current raw-src-scope runner; the recorded metrics are not a new coverage run or a production-only baseline",
-        "source inventory drift after recorded measurement (recorded scopes omit current cli, dns, import, transport): core: not_in_export=['crates/yone-core/src/full/dns.rs', 'crates/yone-core/src/full/group.rs', 'crates/yone-core/src/full/migrate.rs', 'crates/yone-core/src/full/mod.rs', 'crates/yone-core/src/full/proxy.rs', 'crates/yone-core/src/full/regex.rs', 'crates/yone-core/src/full/rule.rs'], not_on_disk=[]; runtime: not_in_export=['crates/yone-runtime/src/full/context.rs', 'crates/yone-runtime/src/full/dns.rs', 'crates/yone-runtime/src/full/health.rs', 'crates/yone-runtime/src/full/import_apply.rs', 'crates/yone-runtime/src/full/migrate.rs', 'crates/yone-runtime/src/full/mod.rs', 'crates/yone-runtime/src/full/session.rs', 'crates/yone-runtime/src/full/stats.rs', 'crates/yone-runtime/src/full/upstream.rs', 'crates/yone-runtime/src/host.rs'], not_on_disk=[]; cli: not_in_export=['crates/yone-cli/src/control.rs', 'crates/yone-cli/src/lib.rs', 'crates/yone-cli/src/main.rs', 'crates/yone-cli/src/operator.rs'], not_on_disk=[]; dns: not_in_export=['crates/yone-dns/src/cache.rs', 'crates/yone-dns/src/config.rs', 'crates/yone-dns/src/error.rs', 'crates/yone-dns/src/fake_ip.rs', 'crates/yone-dns/src/lib.rs', 'crates/yone-dns/src/resolver.rs', 'crates/yone-dns/src/transport.rs', 'crates/yone-dns/src/wire.rs'], not_on_disk=[]; import: not_in_export=['crates/yone-import/src/base64.rs', 'crates/yone-import/src/error.rs', 'crates/yone-import/src/lib.rs', 'crates/yone-import/src/model.rs', 'crates/yone-import/src/sip008.rs', 'crates/yone-import/src/structured.rs', 'crates/yone-import/src/uri.rs', 'crates/yone-import/src/yaml.rs'], not_on_disk=[]; transport: not_in_export=['crates/yone-transport/src/address.rs', 'crates/yone-transport/src/connector.rs', 'crates/yone-transport/src/error.rs', 'crates/yone-transport/src/lib.rs', 'crates/yone-transport/src/shadowsocks.rs', 'crates/yone-transport/src/stream.rs', 'crates/yone-transport/src/tls.rs', 'crates/yone-transport/src/trojan.rs', 'crates/yone-transport/src/vless.rs', 'crates/yone-transport/src/websocket.rs'], not_on_disk=[]; recorded inventory has 17 files, current disk has 64; this path inventory check does not remeasure changed existing files and the recorded coverage is not current evidence for added or removed files"
-      ],
-      "reason": "checked-in coverage record is not a valid current baseline: coverage record limitations differ from the current raw-src-scope runner; the recorded metrics are not a new coverage run or a production-only baseline; source inventory drift after recorded measurement (recorded scopes omit current cli, dns, import, transport): core: not_in_export=['crates/yone-core/src/full/dns.rs', 'crates/yone-core/src/full/group.rs', 'crates/yone-core/src/full/migrate.rs', 'crates/yone-core/src/full/mod.rs', 'crates/yone-core/src/full/proxy.rs', 'crates/yone-core/src/full/regex.rs', 'crates/yone-core/src/full/rule.rs'], not_on_disk=[]; runtime: not_in_export=['crates/yone-runtime/src/full/context.rs', 'crates/yone-runtime/src/full/dns.rs', 'crates/yone-runtime/src/full/health.rs', 'crates/yone-runtime/src/full/import_apply.rs', 'crates/yone-runtime/src/full/migrate.rs', 'crates/yone-runtime/src/full/mod.rs', 'crates/yone-runtime/src/full/session.rs', 'crates/yone-runtime/src/full/stats.rs', 'crates/yone-runtime/src/full/upstream.rs', 'crates/yone-runtime/src/host.rs'], not_on_disk=[]; cli: not_in_export=['crates/yone-cli/src/control.rs', 'crates/yone-cli/src/lib.rs', 'crates/yone-cli/src/main.rs', 'crates/yone-cli/src/operator.rs'], not_on_disk=[]; dns: not_in_export=['crates/yone-dns/src/cache.rs', 'crates/yone-dns/src/config.rs', 'crates/yone-dns/src/error.rs', 'crates/yone-dns/src/fake_ip.rs', 'crates/yone-dns/src/lib.rs', 'crates/yone-dns/src/resolver.rs', 'crates/yone-dns/src/transport.rs', 'crates/yone-dns/src/wire.rs'], not_on_disk=[]; import: not_in_export=['crates/yone-import/src/base64.rs', 'crates/yone-import/src/error.rs', 'crates/yone-import/src/lib.rs', 'crates/yone-import/src/model.rs', 'crates/yone-import/src/sip008.rs', 'crates/yone-import/src/structured.rs', 'crates/yone-import/src/uri.rs', 'crates/yone-import/src/yaml.rs'], not_on_disk=[]; transport: not_in_export=['crates/yone-transport/src/address.rs', 'crates/yone-transport/src/connector.rs', 'crates/yone-transport/src/error.rs', 'crates/yone-transport/src/lib.rs', 'crates/yone-transport/src/shadowsocks.rs', 'crates/yone-transport/src/stream.rs', 'crates/yone-transport/src/tls.rs', 'crates/yone-transport/src/trojan.rs', 'crates/yone-transport/src/vless.rs', 'crates/yone-transport/src/websocket.rs'], not_on_disk=[]; recorded inventory has 17 files, current disk has 64; this path inventory check does not remeasure changed existing files and the recorded coverage is not current evidence for added or removed files"
+      "status": "pass",
+      "reason": "checked-in locally measured raw-src coverage record matches its digest, self-consistent toolchain, recomputes consistently and its source inventory matches the current workspace; q0_report.py does not rerun coverage and this is not a production-only claim"
     }
   ],
   "evidence_model": {
@@ -1512,12 +1540,12 @@
     {
       "id": "coverage-line-branch",
       "status": "unverified",
-      "reason": "The checked-in reports/q0-coverage.json is an older local raw-src coverage baseline, not a fresh run for this delivery. It records one instrumented local measurement with Rust/Cargo 1.85.0 and matching LLVM 19.1.7 tools: core src 1535/1554 lines (98.78%), runtime src 3162/3438 (91.97%), ffi src 645/680 (94.85%), recorded production aggregate 5342/5672 (94.18%) and dev-only testkit src 1683/1785 (94.29%); functions core 150/151, runtime 251/265, ffi 54/66, recorded production aggregate 455/482, testkit dev 213/239. That record predates the current eight-crate workspace: it has no cli, dns, import or transport scope and later source files are absent from its inventory. reports/q0-coverage.json SHA-256 90f14270dbef6603f4af547fbd59d531b3e4fcc92daa60713861232f24f728dd. q0_report.py audits the stored digest, self-consistency and metrics only; it does not rerun coverage and its gate is unverified because the recorded limitations scopes are stale and the source inventory has drifted. No accepted current coverage baseline was measured for this delivery. The recorded raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, so these historical numbers are not production-only or current evidence; branch coverage remains unmeasured, and current thresholds, critical-path/trajectory coverage and production-only metrics remain unverified."
+      "reason": "The checked-in reports/q0-coverage.json is a fresh local raw-src coverage baseline for the current eight-crate workspace, measured with Rust/Cargo 1.88.0 and matching LLVM 20.1.5 tools: 65 workspace src files across core, runtime, ffi, cli, dns, import, transport and dev-only testkit; production aggregate 19558/25706 lines (76.08%), 77.66% functions and 76.85% regions; dev-only testkit 1463/1726 lines (84.76%). Each file's counters come from one test executable's view (the largest instrumented view) and are never mixed across executables, so the percentages are a lower bound on union coverage and are not comparable with an all-objects union; raw profiles from child processes are dropped and source files with no instrumented code are recorded with zero counters. reports/q0-coverage.json SHA-256 a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4. q0_report.py audits the stored digest, self-consistency, exact current source inventory and recomputed metrics only; it does not rerun coverage. Branch coverage remains unmeasured, the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, and no line/critical-path/trajectory threshold, mutation detection or clean-host CI is claimed, so this stays an explicit non-claim rather than a passed coverage claim."
     },
     {
       "id": "mutation-fault-detection",
       "status": "unverified",
-      "reason": "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (117 core, 134 runtime and 45 FFI baseline tests; 296 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."
+      "reason": "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (122 core, 138 runtime and 45 FFI baseline tests; 305 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."
     },
     {
       "id": "release-ci-and-clean-host",

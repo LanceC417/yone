@@ -5,37 +5,37 @@
   "environment": {
     "os": "darwin",
     "machine": "arm64",
-    "cargo": "cargo 1.85.0 (d73d2caf9 2024-12-31)",
-    "rustc": "rustc 1.85.0 (4d91de4e4 2025-02-17)",
-    "rustc_verbose": "rustc 1.85.0 (4d91de4e4 2025-02-17)\nbinary: rustc\ncommit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688\ncommit-date: 2025-02-17\nhost: aarch64-apple-darwin\nrelease: 1.85.0\nLLVM version: 19.1.7",
-    "llvm_cov": "LLVM version 19.1.7-rust-1.85.0-stable",
-    "llvm_profdata": "LLVM version 19.1.7-rust-1.85.0-stable",
+    "cargo": "cargo 1.88.0 (873a06493 2025-05-10)",
+    "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
+    "rustc_verbose": "rustc 1.88.0 (6b00bc388 2025-06-23)\nbinary: rustc\ncommit-hash: 6b00bc3880198600130e1cf62b8f8a93494488cc\ncommit-date: 2025-06-23\nhost: aarch64-apple-darwin\nrelease: 1.88.0\nLLVM version: 20.1.5",
+    "llvm_cov": "LLVM version 20.1.5-rust-1.88.0-stable",
+    "llvm_profdata": "LLVM version 20.1.5-rust-1.88.0-stable",
     "command": "RUSTFLAGS='-C instrument-coverage' CARGO_INCREMENTAL=0 cargo test --offline --workspace --no-fail-fast -- --test-threads=1",
-    "note": "no timestamp or temporary path is recorded; wording is a point-in-time local baseline"
+    "note": "no timestamp or temporary path is recorded; per-file counters come from one test executable's view, so percentages are a lower bound on union coverage; 53 raw profiles from child processes or non-test executables were dropped; wording is a point-in-time local baseline"
   },
   "scopes": {
     "core": {
       "kind": "production",
       "source_prefix": "crates/yone-core/src",
-      "file_count": 2,
+      "file_count": 10,
       "summary": {
         "lines": {
-          "count": 1554,
-          "covered": 1535,
+          "count": 6707,
+          "covered": 5528,
           "available": true,
-          "percent": 98.78
+          "percent": 82.42
         },
         "functions": {
-          "count": 151,
-          "covered": 150,
+          "count": 641,
+          "covered": 526,
           "available": true,
-          "percent": 99.34
+          "percent": 82.06
         },
         "regions": {
-          "count": 1023,
-          "covered": 1011,
+          "count": 9683,
+          "covered": 8333,
           "available": true,
-          "percent": 98.83
+          "percent": 86.06
         },
         "branches": {
           "count": 0,
@@ -46,19 +46,166 @@
       },
       "files": [
         {
+          "path": "crates/yone-core/src/full/dns.rs",
+          "summary": {
+            "lines": {
+              "count": 1000,
+              "covered": 916
+            },
+            "functions": {
+              "count": 91,
+              "covered": 83
+            },
+            "regions": {
+              "count": 1453,
+              "covered": 1369
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-core/src/full/group.rs",
+          "summary": {
+            "lines": {
+              "count": 652,
+              "covered": 575
+            },
+            "functions": {
+              "count": 71,
+              "covered": 66
+            },
+            "regions": {
+              "count": 938,
+              "covered": 856
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-core/src/full/migrate.rs",
+          "summary": {
+            "lines": {
+              "count": 298,
+              "covered": 268
+            },
+            "functions": {
+              "count": 28,
+              "covered": 24
+            },
+            "regions": {
+              "count": 540,
+              "covered": 501
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-core/src/full/mod.rs",
+          "summary": {
+            "lines": {
+              "count": 418,
+              "covered": 248
+            },
+            "functions": {
+              "count": 57,
+              "covered": 32
+            },
+            "regions": {
+              "count": 504,
+              "covered": 354
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-core/src/full/proxy.rs",
+          "summary": {
+            "lines": {
+              "count": 1080,
+              "covered": 917
+            },
+            "functions": {
+              "count": 96,
+              "covered": 77
+            },
+            "regions": {
+              "count": 1509,
+              "covered": 1273
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-core/src/full/regex.rs",
+          "summary": {
+            "lines": {
+              "count": 575,
+              "covered": 459
+            },
+            "functions": {
+              "count": 35,
+              "covered": 29
+            },
+            "regions": {
+              "count": 945,
+              "covered": 755
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-core/src/full/rule.rs",
+          "summary": {
+            "lines": {
+              "count": 1050,
+              "covered": 879
+            },
+            "functions": {
+              "count": 96,
+              "covered": 82
+            },
+            "regions": {
+              "count": 1437,
+              "covered": 1277
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
           "path": "crates/yone-core/src/lib.rs",
           "summary": {
             "lines": {
-              "count": 1238,
-              "covered": 1225
+              "count": 1214,
+              "covered": 871
             },
             "functions": {
-              "count": 124,
-              "covered": 123
+              "count": 122,
+              "covered": 92
             },
             "regions": {
-              "count": 858,
-              "covered": 851
+              "count": 1716,
+              "covered": 1354
             },
             "branches": {
               "count": 0,
@@ -70,16 +217,37 @@
           "path": "crates/yone-core/src/preview.rs",
           "summary": {
             "lines": {
-              "count": 316,
-              "covered": 310
+              "count": 300,
+              "covered": 294
             },
             "functions": {
               "count": 27,
               "covered": 27
             },
             "regions": {
-              "count": 165,
-              "covered": 160
+              "count": 477,
+              "covered": 469
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-core/src/yaml.rs",
+          "summary": {
+            "lines": {
+              "count": 120,
+              "covered": 101
+            },
+            "functions": {
+              "count": 18,
+              "covered": 14
+            },
+            "regions": {
+              "count": 164,
+              "covered": 125
             },
             "branches": {
               "count": 0,
@@ -92,25 +260,25 @@
     "runtime": {
       "kind": "production",
       "source_prefix": "crates/yone-runtime/src",
-      "file_count": 6,
+      "file_count": 16,
       "summary": {
         "lines": {
-          "count": 3438,
-          "covered": 3162,
+          "count": 6931,
+          "covered": 4974,
           "available": true,
-          "percent": 91.97
+          "percent": 71.76
         },
         "functions": {
-          "count": 265,
-          "covered": 251,
+          "count": 567,
+          "covered": 443,
           "available": true,
-          "percent": 94.72
+          "percent": 78.13
         },
         "regions": {
-          "count": 1806,
-          "covered": 1563,
+          "count": 10658,
+          "covered": 7525,
           "available": true,
-          "percent": 86.54
+          "percent": 70.6
         },
         "branches": {
           "count": 0,
@@ -124,16 +292,16 @@
           "path": "crates/yone-runtime/src/budget.rs",
           "summary": {
             "lines": {
-              "count": 71,
-              "covered": 71
+              "count": 69,
+              "covered": 69
             },
             "functions": {
               "count": 9,
               "covered": 9
             },
             "regions": {
-              "count": 14,
-              "covered": 13
+              "count": 90,
+              "covered": 89
             },
             "branches": {
               "count": 0,
@@ -145,16 +313,226 @@
           "path": "crates/yone-runtime/src/env.rs",
           "summary": {
             "lines": {
-              "count": 91,
-              "covered": 84
+              "count": 87,
+              "covered": 68
             },
             "functions": {
-              "count": 27,
-              "covered": 24
+              "count": 26,
+              "covered": 19
             },
             "regions": {
-              "count": 49,
-              "covered": 41
+              "count": 107,
+              "covered": 78
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/context.rs",
+          "summary": {
+            "lines": {
+              "count": 233,
+              "covered": 115
+            },
+            "functions": {
+              "count": 16,
+              "covered": 10
+            },
+            "regions": {
+              "count": 387,
+              "covered": 166
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/dns.rs",
+          "summary": {
+            "lines": {
+              "count": 145,
+              "covered": 124
+            },
+            "functions": {
+              "count": 12,
+              "covered": 7
+            },
+            "regions": {
+              "count": 197,
+              "covered": 176
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/health.rs",
+          "summary": {
+            "lines": {
+              "count": 597,
+              "covered": 503
+            },
+            "functions": {
+              "count": 56,
+              "covered": 47
+            },
+            "regions": {
+              "count": 857,
+              "covered": 715
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/import_apply.rs",
+          "summary": {
+            "lines": {
+              "count": 352,
+              "covered": 229
+            },
+            "functions": {
+              "count": 33,
+              "covered": 19
+            },
+            "regions": {
+              "count": 489,
+              "covered": 372
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/migrate.rs",
+          "summary": {
+            "lines": {
+              "count": 43,
+              "covered": 31
+            },
+            "functions": {
+              "count": 6,
+              "covered": 4
+            },
+            "regions": {
+              "count": 64,
+              "covered": 50
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/mod.rs",
+          "summary": {
+            "lines": {
+              "count": 883,
+              "covered": 587
+            },
+            "functions": {
+              "count": 61,
+              "covered": 40
+            },
+            "regions": {
+              "count": 1236,
+              "covered": 836
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/session.rs",
+          "summary": {
+            "lines": {
+              "count": 914,
+              "covered": 618
+            },
+            "functions": {
+              "count": 44,
+              "covered": 36
+            },
+            "regions": {
+              "count": 1443,
+              "covered": 967
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/stats.rs",
+          "summary": {
+            "lines": {
+              "count": 216,
+              "covered": 208
+            },
+            "functions": {
+              "count": 17,
+              "covered": 16
+            },
+            "regions": {
+              "count": 248,
+              "covered": 235
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/full/upstream.rs",
+          "summary": {
+            "lines": {
+              "count": 549,
+              "covered": 379
+            },
+            "functions": {
+              "count": 48,
+              "covered": 44
+            },
+            "regions": {
+              "count": 963,
+              "covered": 645
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-runtime/src/host.rs",
+          "summary": {
+            "lines": {
+              "count": 116,
+              "covered": 104
+            },
+            "functions": {
+              "count": 17,
+              "covered": 15
+            },
+            "regions": {
+              "count": 187,
+              "covered": 164
             },
             "branches": {
               "count": 0,
@@ -166,16 +544,16 @@
           "path": "crates/yone-runtime/src/lib.rs",
           "summary": {
             "lines": {
-              "count": 1387,
-              "covered": 1196
+              "count": 1310,
+              "covered": 679
             },
             "functions": {
-              "count": 103,
-              "covered": 100
+              "count": 101,
+              "covered": 66
             },
             "regions": {
-              "count": 860,
-              "covered": 724
+              "count": 2159,
+              "covered": 1077
             },
             "branches": {
               "count": 0,
@@ -187,16 +565,16 @@
           "path": "crates/yone-runtime/src/observer.rs",
           "summary": {
             "lines": {
-              "count": 191,
-              "covered": 172
+              "count": 175,
+              "covered": 143
             },
             "functions": {
-              "count": 26,
-              "covered": 22
+              "count": 24,
+              "covered": 19
             },
             "regions": {
-              "count": 80,
-              "covered": 71
+              "count": 253,
+              "covered": 206
             },
             "branches": {
               "count": 0,
@@ -208,16 +586,16 @@
           "path": "crates/yone-runtime/src/outbound.rs",
           "summary": {
             "lines": {
-              "count": 1095,
-              "covered": 1041
+              "count": 930,
+              "covered": 810
             },
             "functions": {
-              "count": 81,
-              "covered": 77
+              "count": 78,
+              "covered": 73
             },
             "regions": {
-              "count": 635,
-              "covered": 552
+              "count": 1446,
+              "covered": 1223
             },
             "branches": {
               "count": 0,
@@ -229,16 +607,16 @@
           "path": "crates/yone-runtime/src/snapshot_tests.rs",
           "summary": {
             "lines": {
-              "count": 603,
-              "covered": 598
+              "count": 312,
+              "covered": 307
             },
             "functions": {
               "count": 19,
               "covered": 19
             },
             "regions": {
-              "count": 168,
-              "covered": 162
+              "count": 532,
+              "covered": 526
             },
             "branches": {
               "count": 0,
@@ -254,22 +632,22 @@
       "file_count": 1,
       "summary": {
         "lines": {
-          "count": 680,
-          "covered": 645,
+          "count": 947,
+          "covered": 833,
           "available": true,
-          "percent": 94.85
+          "percent": 87.96
         },
         "functions": {
-          "count": 66,
-          "covered": 54,
+          "count": 83,
+          "covered": 64,
           "available": true,
-          "percent": 81.82
+          "percent": 77.11
         },
         "regions": {
-          "count": 356,
-          "covered": 328,
+          "count": 1520,
+          "covered": 1333,
           "available": true,
-          "percent": 92.13
+          "percent": 87.7
         },
         "branches": {
           "count": 0,
@@ -283,16 +661,778 @@
           "path": "crates/yone-ffi/src/lib.rs",
           "summary": {
             "lines": {
-              "count": 680,
-              "covered": 645
+              "count": 947,
+              "covered": 833
             },
             "functions": {
-              "count": 66,
-              "covered": 54
+              "count": 83,
+              "covered": 64
             },
             "regions": {
-              "count": 356,
-              "covered": 328
+              "count": 1520,
+              "covered": 1333
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        }
+      ]
+    },
+    "cli": {
+      "kind": "production",
+      "source_prefix": "crates/yone-cli/src",
+      "file_count": 4,
+      "summary": {
+        "lines": {
+          "count": 1617,
+          "covered": 1109,
+          "available": true,
+          "percent": 68.58
+        },
+        "functions": {
+          "count": 133,
+          "covered": 93,
+          "available": true,
+          "percent": 69.92
+        },
+        "regions": {
+          "count": 2879,
+          "covered": 2133,
+          "available": true,
+          "percent": 74.09
+        },
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "available": false,
+          "percent": null
+        }
+      },
+      "files": [
+        {
+          "path": "crates/yone-cli/src/control.rs",
+          "summary": {
+            "lines": {
+              "count": 1228,
+              "covered": 1007
+            },
+            "functions": {
+              "count": 95,
+              "covered": 80
+            },
+            "regions": {
+              "count": 2113,
+              "covered": 1917
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-cli/src/lib.rs",
+          "summary": {
+            "lines": {
+              "count": 0,
+              "covered": 0
+            },
+            "functions": {
+              "count": 0,
+              "covered": 0
+            },
+            "regions": {
+              "count": 0,
+              "covered": 0
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-cli/src/main.rs",
+          "summary": {
+            "lines": {
+              "count": 335,
+              "covered": 52
+            },
+            "functions": {
+              "count": 29,
+              "covered": 6
+            },
+            "regions": {
+              "count": 661,
+              "covered": 121
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-cli/src/operator.rs",
+          "summary": {
+            "lines": {
+              "count": 54,
+              "covered": 50
+            },
+            "functions": {
+              "count": 9,
+              "covered": 7
+            },
+            "regions": {
+              "count": 105,
+              "covered": 95
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        }
+      ]
+    },
+    "dns": {
+      "kind": "production",
+      "source_prefix": "crates/yone-dns/src",
+      "file_count": 8,
+      "summary": {
+        "lines": {
+          "count": 3324,
+          "covered": 2613,
+          "available": true,
+          "percent": 78.61
+        },
+        "functions": {
+          "count": 281,
+          "covered": 209,
+          "available": true,
+          "percent": 74.38
+        },
+        "regions": {
+          "count": 5089,
+          "covered": 3969,
+          "available": true,
+          "percent": 77.99
+        },
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "available": false,
+          "percent": null
+        }
+      },
+      "files": [
+        {
+          "path": "crates/yone-dns/src/cache.rs",
+          "summary": {
+            "lines": {
+              "count": 457,
+              "covered": 440
+            },
+            "functions": {
+              "count": 38,
+              "covered": 36
+            },
+            "regions": {
+              "count": 666,
+              "covered": 645
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-dns/src/config.rs",
+          "summary": {
+            "lines": {
+              "count": 484,
+              "covered": 223
+            },
+            "functions": {
+              "count": 40,
+              "covered": 23
+            },
+            "regions": {
+              "count": 683,
+              "covered": 306
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-dns/src/error.rs",
+          "summary": {
+            "lines": {
+              "count": 34,
+              "covered": 0
+            },
+            "functions": {
+              "count": 4,
+              "covered": 0
+            },
+            "regions": {
+              "count": 91,
+              "covered": 0
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-dns/src/fake_ip.rs",
+          "summary": {
+            "lines": {
+              "count": 306,
+              "covered": 271
+            },
+            "functions": {
+              "count": 36,
+              "covered": 29
+            },
+            "regions": {
+              "count": 476,
+              "covered": 406
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-dns/src/lib.rs",
+          "summary": {
+            "lines": {
+              "count": 0,
+              "covered": 0
+            },
+            "functions": {
+              "count": 0,
+              "covered": 0
+            },
+            "regions": {
+              "count": 0,
+              "covered": 0
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-dns/src/resolver.rs",
+          "summary": {
+            "lines": {
+              "count": 571,
+              "covered": 431
+            },
+            "functions": {
+              "count": 47,
+              "covered": 35
+            },
+            "regions": {
+              "count": 836,
+              "covered": 620
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-dns/src/transport.rs",
+          "summary": {
+            "lines": {
+              "count": 309,
+              "covered": 232
+            },
+            "functions": {
+              "count": 31,
+              "covered": 24
+            },
+            "regions": {
+              "count": 506,
+              "covered": 367
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-dns/src/wire.rs",
+          "summary": {
+            "lines": {
+              "count": 1163,
+              "covered": 1016
+            },
+            "functions": {
+              "count": 85,
+              "covered": 62
+            },
+            "regions": {
+              "count": 1831,
+              "covered": 1625
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        }
+      ]
+    },
+    "import": {
+      "kind": "production",
+      "source_prefix": "crates/yone-import/src",
+      "file_count": 8,
+      "summary": {
+        "lines": {
+          "count": 3178,
+          "covered": 2529,
+          "available": true,
+          "percent": 79.58
+        },
+        "functions": {
+          "count": 206,
+          "covered": 184,
+          "available": true,
+          "percent": 89.32
+        },
+        "regions": {
+          "count": 5826,
+          "covered": 4584,
+          "available": true,
+          "percent": 78.68
+        },
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "available": false,
+          "percent": null
+        }
+      },
+      "files": [
+        {
+          "path": "crates/yone-import/src/base64.rs",
+          "summary": {
+            "lines": {
+              "count": 115,
+              "covered": 103
+            },
+            "functions": {
+              "count": 7,
+              "covered": 7
+            },
+            "regions": {
+              "count": 213,
+              "covered": 192
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-import/src/error.rs",
+          "summary": {
+            "lines": {
+              "count": 89,
+              "covered": 13
+            },
+            "functions": {
+              "count": 3,
+              "covered": 3
+            },
+            "regions": {
+              "count": 95,
+              "covered": 19
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-import/src/lib.rs",
+          "summary": {
+            "lines": {
+              "count": 188,
+              "covered": 167
+            },
+            "functions": {
+              "count": 17,
+              "covered": 15
+            },
+            "regions": {
+              "count": 315,
+              "covered": 287
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-import/src/model.rs",
+          "summary": {
+            "lines": {
+              "count": 243,
+              "covered": 236
+            },
+            "functions": {
+              "count": 11,
+              "covered": 11
+            },
+            "regions": {
+              "count": 461,
+              "covered": 443
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-import/src/sip008.rs",
+          "summary": {
+            "lines": {
+              "count": 107,
+              "covered": 95
+            },
+            "functions": {
+              "count": 8,
+              "covered": 6
+            },
+            "regions": {
+              "count": 227,
+              "covered": 195
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-import/src/structured.rs",
+          "summary": {
+            "lines": {
+              "count": 381,
+              "covered": 242
+            },
+            "functions": {
+              "count": 38,
+              "covered": 26
+            },
+            "regions": {
+              "count": 552,
+              "covered": 360
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-import/src/uri.rs",
+          "summary": {
+            "lines": {
+              "count": 1326,
+              "covered": 1086
+            },
+            "functions": {
+              "count": 82,
+              "covered": 78
+            },
+            "regions": {
+              "count": 2594,
+              "covered": 2041
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-import/src/yaml.rs",
+          "summary": {
+            "lines": {
+              "count": 729,
+              "covered": 587
+            },
+            "functions": {
+              "count": 40,
+              "covered": 38
+            },
+            "regions": {
+              "count": 1369,
+              "covered": 1047
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        }
+      ]
+    },
+    "transport": {
+      "kind": "production",
+      "source_prefix": "crates/yone-transport/src",
+      "file_count": 10,
+      "summary": {
+        "lines": {
+          "count": 3002,
+          "covered": 1972,
+          "available": true,
+          "percent": 65.69
+        },
+        "functions": {
+          "count": 273,
+          "covered": 177,
+          "available": true,
+          "percent": 64.84
+        },
+        "regions": {
+          "count": 4900,
+          "covered": 3289,
+          "available": true,
+          "percent": 67.12
+        },
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "available": false,
+          "percent": null
+        }
+      },
+      "files": [
+        {
+          "path": "crates/yone-transport/src/address.rs",
+          "summary": {
+            "lines": {
+              "count": 322,
+              "covered": 314
+            },
+            "functions": {
+              "count": 27,
+              "covered": 27
+            },
+            "regions": {
+              "count": 530,
+              "covered": 518
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/connector.rs",
+          "summary": {
+            "lines": {
+              "count": 141,
+              "covered": 117
+            },
+            "functions": {
+              "count": 22,
+              "covered": 19
+            },
+            "regions": {
+              "count": 236,
+              "covered": 175
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/error.rs",
+          "summary": {
+            "lines": {
+              "count": 155,
+              "covered": 62
+            },
+            "functions": {
+              "count": 28,
+              "covered": 13
+            },
+            "regions": {
+              "count": 192,
+              "covered": 72
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/lib.rs",
+          "summary": {
+            "lines": {
+              "count": 0,
+              "covered": 0
+            },
+            "functions": {
+              "count": 0,
+              "covered": 0
+            },
+            "regions": {
+              "count": 0,
+              "covered": 0
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/shadowsocks.rs",
+          "summary": {
+            "lines": {
+              "count": 551,
+              "covered": 200
+            },
+            "functions": {
+              "count": 41,
+              "covered": 18
+            },
+            "regions": {
+              "count": 986,
+              "covered": 405
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/stream.rs",
+          "summary": {
+            "lines": {
+              "count": 5,
+              "covered": 5
+            },
+            "functions": {
+              "count": 1,
+              "covered": 1
+            },
+            "regions": {
+              "count": 3,
+              "covered": 3
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/tls.rs",
+          "summary": {
+            "lines": {
+              "count": 303,
+              "covered": 220
+            },
+            "functions": {
+              "count": 36,
+              "covered": 19
+            },
+            "regions": {
+              "count": 432,
+              "covered": 321
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/trojan.rs",
+          "summary": {
+            "lines": {
+              "count": 125,
+              "covered": 111
+            },
+            "functions": {
+              "count": 10,
+              "covered": 8
+            },
+            "regions": {
+              "count": 258,
+              "covered": 242
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/vless.rs",
+          "summary": {
+            "lines": {
+              "count": 278,
+              "covered": 269
+            },
+            "functions": {
+              "count": 29,
+              "covered": 28
+            },
+            "regions": {
+              "count": 517,
+              "covered": 501
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0
+            }
+          }
+        },
+        {
+          "path": "crates/yone-transport/src/websocket.rs",
+          "summary": {
+            "lines": {
+              "count": 1122,
+              "covered": 674
+            },
+            "functions": {
+              "count": 79,
+              "covered": 44
+            },
+            "regions": {
+              "count": 1746,
+              "covered": 1052
             },
             "branches": {
               "count": 0,
@@ -308,22 +1448,22 @@
       "file_count": 8,
       "summary": {
         "lines": {
-          "count": 1785,
-          "covered": 1683,
+          "count": 1726,
+          "covered": 1463,
           "available": true,
-          "percent": 94.29
+          "percent": 84.76
         },
         "functions": {
-          "count": 239,
-          "covered": 213,
+          "count": 234,
+          "covered": 181,
           "available": true,
-          "percent": 89.12
+          "percent": 77.35
         },
         "regions": {
-          "count": 798,
-          "covered": 714,
+          "count": 2320,
+          "covered": 1971,
           "available": true,
-          "percent": 89.47
+          "percent": 84.96
         },
         "branches": {
           "count": 0,
@@ -337,16 +1477,16 @@
           "path": "crates/yone-testkit/src/clock.rs",
           "summary": {
             "lines": {
-              "count": 120,
-              "covered": 107
+              "count": 119,
+              "covered": 106
             },
             "functions": {
-              "count": 17,
-              "covered": 14
+              "count": 16,
+              "covered": 13
             },
             "regions": {
-              "count": 61,
-              "covered": 54
+              "count": 174,
+              "covered": 159
             },
             "branches": {
               "count": 0,
@@ -358,16 +1498,16 @@
           "path": "crates/yone-testkit/src/dns.rs",
           "summary": {
             "lines": {
-              "count": 124,
-              "covered": 117
+              "count": 121,
+              "covered": 114
             },
             "functions": {
               "count": 21,
               "covered": 20
             },
             "regions": {
-              "count": 66,
-              "covered": 60
+              "count": 214,
+              "covered": 206
             },
             "branches": {
               "count": 0,
@@ -379,16 +1519,16 @@
           "path": "crates/yone-testkit/src/fault.rs",
           "summary": {
             "lines": {
-              "count": 524,
-              "covered": 490
+              "count": 503,
+              "covered": 381
             },
             "functions": {
-              "count": 85,
-              "covered": 71
+              "count": 83,
+              "covered": 52
             },
             "regions": {
-              "count": 246,
-              "covered": 213
+              "count": 656,
+              "covered": 486
             },
             "branches": {
               "count": 0,
@@ -400,16 +1540,16 @@
           "path": "crates/yone-testkit/src/lib.rs",
           "summary": {
             "lines": {
-              "count": 114,
-              "covered": 111
+              "count": 110,
+              "covered": 83
             },
             "functions": {
               "count": 25,
-              "covered": 24
+              "covered": 19
             },
             "regions": {
-              "count": 39,
-              "covered": 37
+              "count": 128,
+              "covered": 99
             },
             "branches": {
               "count": 0,
@@ -421,16 +1561,16 @@
           "path": "crates/yone-testkit/src/network.rs",
           "summary": {
             "lines": {
-              "count": 255,
-              "covered": 242
+              "count": 246,
+              "covered": 205
             },
             "functions": {
-              "count": 30,
-              "covered": 28
+              "count": 28,
+              "covered": 22
             },
             "regions": {
-              "count": 136,
-              "covered": 124
+              "count": 315,
+              "covered": 265
             },
             "branches": {
               "count": 0,
@@ -442,16 +1582,16 @@
           "path": "crates/yone-testkit/src/peer.rs",
           "summary": {
             "lines": {
-              "count": 132,
-              "covered": 126
+              "count": 127,
+              "covered": 110
             },
             "functions": {
               "count": 12,
               "covered": 11
             },
             "regions": {
-              "count": 82,
-              "covered": 71
+              "count": 188,
+              "covered": 166
             },
             "branches": {
               "count": 0,
@@ -463,16 +1603,16 @@
           "path": "crates/yone-testkit/src/probe.rs",
           "summary": {
             "lines": {
-              "count": 214,
-              "covered": 202
+              "count": 204,
+              "covered": 192
             },
             "functions": {
               "count": 26,
               "covered": 24
             },
             "regions": {
-              "count": 52,
-              "covered": 48
+              "count": 266,
+              "covered": 254
             },
             "branches": {
               "count": 0,
@@ -484,16 +1624,16 @@
           "path": "crates/yone-testkit/src/stream.rs",
           "summary": {
             "lines": {
-              "count": 302,
-              "covered": 288
+              "count": 296,
+              "covered": 272
             },
             "functions": {
               "count": 23,
-              "covered": 21
+              "covered": 20
             },
             "regions": {
-              "count": 116,
-              "covered": 107
+              "count": 379,
+              "covered": 336
             },
             "branches": {
               "count": 0,
@@ -508,27 +1648,31 @@
       "included_scopes": [
         "core",
         "runtime",
-        "ffi"
+        "ffi",
+        "cli",
+        "dns",
+        "import",
+        "transport"
       ],
-      "file_count": 9,
+      "file_count": 57,
       "summary": {
         "lines": {
-          "count": 5672,
-          "covered": 5342,
+          "count": 25706,
+          "covered": 19558,
           "available": true,
-          "percent": 94.18
+          "percent": 76.08
         },
         "functions": {
-          "count": 482,
-          "covered": 455,
+          "count": 2184,
+          "covered": 1696,
           "available": true,
-          "percent": 94.4
+          "percent": 77.66
         },
         "regions": {
-          "count": 3185,
-          "covered": 2902,
+          "count": 40555,
+          "covered": 31166,
           "available": true,
-          "percent": 91.11
+          "percent": 76.85
         },
         "branches": {
           "count": 0,
@@ -545,8 +1689,11 @@
   ],
   "limitations": [
     "Line, region and function percentages are summed covered/count rows from llvm-cov export for crates/*/src files only. These raw src trees include inline #[cfg(test)] modules and unit-test helpers; no production-only extraction is performed. Separate tests/ directories, dependencies and build scripts are excluded.",
-    "The production scope is a raw src-tree aggregate for core, runtime and ffi; it is not a production-only coverage claim because inline tests remain included. testkit_dev is reported separately as development_only.",
+    "The production scope is a raw src-tree aggregate for core, runtime, ffi, cli, dns, import and transport; it is not a production-only coverage claim because inline tests remain included. testkit_dev is reported separately as development_only.",
     "Branch counters are unavailable in this stable invocation; zero available branch counters is not 100% or 0% branch coverage.",
-    "Coverage of executed tests does not establish oracle quality, mutation detection, conformance completeness or absence of defects."
+    "Coverage of executed tests does not establish oracle quality, mutation detection, conformance completeness or absence of defects.",
+    "Raw profiles are attributed to the test executable that wrote them by LLVM module signature, then merged and exported one executable at a time, so no cross-executable function-hash conflict is accepted. Each file's counters come from a single executable's view (largest instrumented view; ties by functions, regions, covered lines, then executable path) and are never mixed across executables, so reported percentages are a lower bound on union coverage across executables.",
+    "Raw profiles written by child processes or non-test executables, whose module signature no probed test executable claims, are dropped; their execution is not counted, which can only lower the reported percentages.",
+    "Source files with no instrumented code in this build, such as crate roots that only declare modules, emit no coverage mapping and are recorded with zero counters; a zero row means no mapping was emitted, not that the file was measured and found uncovered."
   ]
 }

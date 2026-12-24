@@ -132,6 +132,9 @@ class CoverageAggregationTests(unittest.TestCase):
         self.assertEqual(report["schema"], q0_coverage.SCHEMA)
         self.assertEqual(report["status"], "measured_baseline_only")
         self.assertEqual(report["unverified"], q0_coverage.UNVERIFIED)
+        self.assertEqual(report["limitations"], q0_coverage.LIMITATIONS)
+        production_scopes = [scope for scope, (_prefix, kind) in q0_coverage.SOURCE_SCOPES.items() if kind == "production"]
+        self.assertEqual(report["scopes"]["production"]["included_scopes"], production_scopes)
         for name, scope in report["scopes"].items():
             summary = scope["summary"]
             for metric in ("lines", "functions", "regions"):
@@ -140,14 +143,6 @@ class CoverageAggregationTests(unittest.TestCase):
                 self.assertEqual(summary[metric]["percent"], expected, (name, metric))
             self.assertFalse(summary["branches"]["available"], name)
             self.assertIsNone(summary["branches"]["percent"], name)
-        # The checked-in record predates the four added scope mappings. Its
-        # historical aggregate stays as recorded and is not relabelled current.
-        self.assertEqual(report["scopes"]["production"]["included_scopes"], ["core", "runtime", "ffi"])
-        self.assertEqual(report["limitations"][0], q0_coverage.LIMITATIONS[0])
-        self.assertEqual(report["limitations"][2:], q0_coverage.LIMITATIONS[2:])
-        self.assertIn("production scope is a raw src-tree aggregate for core, runtime and ffi", report["limitations"][1])
-        self.assertIn("production scope is a raw src-tree aggregate for core, runtime, ffi, cli, dns, import and transport", q0_coverage.LIMITATIONS[1])
-        self.assertNotEqual(report["limitations"], q0_coverage.LIMITATIONS)
 
 
 class CoverageToolchainTests(unittest.TestCase):
@@ -225,6 +220,95 @@ class CoverageToolchainTests(unittest.TestCase):
             (root / "crates/yone-core/src/extra.rs").write_text("fn extra() {}\n", encoding="utf-8")
             with self.assertRaisesRegex(q0_coverage.CoverageError, "not_in_export.*yone-core/src/extra.rs"):
                 q0_coverage.validate_inventory(scopes, root)
+
+
+class PerBinaryAttributionTests(unittest.TestCase):
+    def test_profile_signature_parses_test_and_probe_names(self) -> None:
+        self.assertEqual(
+            q0_coverage.profile_signature("test-86863-4320472203249535467_0.profraw", q0_coverage.PROFILE_TEST_PREFIX, True),
+            "4320472203249535467_0",
+        )
+        self.assertEqual(
+            q0_coverage.profile_signature("probe-957519852811454176_0.profraw", q0_coverage.PROFILE_PROBE_PREFIX, False),
+            "957519852811454176_0",
+        )
+        for name, prefix, with_pid in (
+            ("test-abc.profraw", q0_coverage.PROFILE_TEST_PREFIX, True),
+            ("test--sig.profraw", q0_coverage.PROFILE_TEST_PREFIX, True),
+            ("test-12-sig.txt", q0_coverage.PROFILE_TEST_PREFIX, True),
+            ("other-12-sig.profraw", q0_coverage.PROFILE_TEST_PREFIX, True),
+            ("probe-.profraw", q0_coverage.PROFILE_PROBE_PREFIX, False),
+        ):
+            with self.subTest(name=name), self.assertRaises(q0_coverage.CoverageError):
+                q0_coverage.profile_signature(name, prefix, with_pid)
+
+    def test_select_file_views_never_mixes_counters_across_executables(self) -> None:
+        def counters(lines: tuple[int, int], functions: tuple[int, int], regions: tuple[int, int]) -> dict:
+            return {
+                "lines": {"count": lines[1], "covered": lines[0]},
+                "functions": {"count": functions[1], "covered": functions[0]},
+                "regions": {"count": regions[1], "covered": regions[0]},
+                "branches": {"count": 0, "covered": 0},
+            }
+
+        first = ("/b/one", {
+            "crates/yone-core/src/lib.rs": counters((1, 10), (1, 2), (1, 3)),
+            "crates/yone-ffi/src/lib.rs": counters((0, 4), (0, 1), (0, 1)),
+        })
+        second = ("/b/two", {
+            "crates/yone-core/src/lib.rs": counters((9, 12), (2, 2), (4, 5)),
+        })
+        entries = q0_coverage.select_file_views([first, second])
+        self.assertEqual([item["filename"] for item in entries], [
+            str(q0_coverage.ROOT / "crates/yone-core/src/lib.rs"),
+            str(q0_coverage.ROOT / "crates/yone-ffi/src/lib.rs"),
+        ])
+        core = entries[0]["summary"]
+        self.assertEqual((core["lines"]["covered"], core["lines"]["count"]), (9, 12))
+        self.assertEqual((core["functions"]["covered"], core["functions"]["count"]), (2, 2))
+        self.assertEqual((core["regions"]["covered"], core["regions"]["count"]), (4, 5))
+        ffi = entries[1]["summary"]
+        self.assertEqual((ffi["lines"]["covered"], ffi["lines"]["count"]), (0, 4))
+        self.assertEqual(q0_coverage.select_file_views([second, first]), entries)
+
+    def test_uninstrumented_sources_are_recorded_with_zero_counters(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            measured = root / "crates/yone-core/src/lib.rs"
+            uninstrumented = root / "crates/yone-core/src/root.rs"
+            for path in (measured, uninstrumented):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("fn unit() {}\n", encoding="utf-8")
+            for scope, (prefix, _kind) in q0_coverage.SOURCE_SCOPES.items():
+                if scope != "core":
+                    (root / prefix).mkdir(parents=True, exist_ok=True)
+                    (root / prefix / "lib.rs").write_text("fn unit() {}\n", encoding="utf-8")
+            entries = [{"filename": str(measured), "summary": {metric: {"count": 2, "covered": 1} for metric in q0_coverage.METRICS}}]
+            filled = q0_coverage.with_uninstrumented_files(entries, root)
+            names = [item["filename"] for item in filled]
+            self.assertEqual(names.count(str(measured)), 1)
+            self.assertEqual(names.count(str(uninstrumented)), 1)
+            self.assertEqual(len(names), len(set(names)))
+            added = [item for item in filled if item["filename"] == str(uninstrumented)]
+            self.assertEqual(len(added), 1)
+            for metric in q0_coverage.METRICS:
+                self.assertEqual(added[0]["summary"][metric], {"count": 0, "covered": 0})
+            # Idempotent: an already recorded file is never duplicated.
+            self.assertEqual(q0_coverage.with_uninstrumented_files(filled, root), filled)
+
+    def test_workspace_file_counters_keeps_only_workspace_sources(self) -> None:
+        source = str(q0_coverage.ROOT / "crates/yone-core/src/lib.rs")
+        export = {"data": [{"files": [
+            entry(source, (1, 2), (1, 2), (1, 2)),
+            entry("/elsewhere/crates/yone-core/src/lib.rs", (9, 9), (9, 9), (9, 9)),
+        ]}]}
+        self.assertEqual(list(q0_coverage.workspace_file_counters(export)), ["crates/yone-core/src/lib.rs"])
+        duplicate = {"data": [{"files": [entry(source, (1, 2), (1, 2), (1, 2)), entry(source, (1, 2), (1, 2), (1, 2))]}]}
+        with self.assertRaises(q0_coverage.CoverageError):
+            q0_coverage.workspace_file_counters(duplicate)
+        for malformed in (None, {}, {"data": []}, {"data": [{"files": "nope"}]}):
+            with self.subTest(malformed=malformed), self.assertRaises(q0_coverage.CoverageError):
+                q0_coverage.workspace_file_counters(malformed)
 
 
 if __name__ == "__main__":

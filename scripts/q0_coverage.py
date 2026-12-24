@@ -2,8 +2,13 @@
 """Measure a bounded local Rust coverage baseline with stdlib orchestration.
 
 This instruments workspace tests with the stable compiler flag
--C instrument-coverage, runs them offline, merges raw LLVM profiles with the
-installed llvm-profdata/llvm-cov, and reports workspace crates/*/src files.
+-C instrument-coverage, runs them offline, attributes every raw LLVM profile to
+the test executable that wrote it, merges and exports one executable at a time
+with the installed llvm-profdata/llvm-cov, and reports workspace crates/*/src
+files. Exporting a single merged profile against many objects makes llvm-cov
+report functions whose instrumentation hashes disagree, so profiles are never
+merged across executables. Each file's counters come from one executable's
+view, which makes the reported percentages a lower bound on union coverage.
 Those files include inline #[cfg(test)] modules and unit-test helpers; no
 production-only extraction or subtraction is attempted. It is a measurement
 tool, not a threshold gate and not proof of correctness.
@@ -47,6 +52,9 @@ LIMITATIONS = [
     "The production scope is a raw src-tree aggregate for core, runtime, ffi, cli, dns, import and transport; it is not a production-only coverage claim because inline tests remain included. testkit_dev is reported separately as development_only.",
     "Branch counters are unavailable in this stable invocation; zero available branch counters is not 100% or 0% branch coverage.",
     "Coverage of executed tests does not establish oracle quality, mutation detection, conformance completeness or absence of defects.",
+    "Raw profiles are attributed to the test executable that wrote them by LLVM module signature, then merged and exported one executable at a time, so no cross-executable function-hash conflict is accepted. Each file's counters come from a single executable's view (largest instrumented view; ties by functions, regions, covered lines, then executable path) and are never mixed across executables, so reported percentages are a lower bound on union coverage across executables.",
+    "Raw profiles written by child processes or non-test executables, whose module signature no probed test executable claims, are dropped; their execution is not counted, which can only lower the reported percentages.",
+    "Source files with no instrumented code in this build, such as crate roots that only declare modules, emit no coverage mapping and are recorded with zero counters; a zero row means no mapping was emitted, not that the file was measured and found uncovered.",
 ]
 
 
@@ -262,6 +270,111 @@ def validate_inventory(scopes: dict[str, Any], root: Path = ROOT) -> None:
                 raise CoverageError(f"coverage export has no measurable {metric} counters for scope {scope}")
 
 
+PROFILE_TEST_PREFIX = "test-"
+PROFILE_PROBE_PREFIX = "probe-"
+
+
+def profile_signature(name: str, prefix: str, with_pid: bool) -> str:
+    """Return the %m module signature token encoded in a raw profile filename."""
+    if not name.startswith(prefix) or not name.endswith(".profraw"):
+        raise CoverageError(f"unexpected raw profile filename {name!r}")
+    rest = name[len(prefix):-len(".profraw")]
+    if with_pid:
+        pid, separator, signature = rest.partition("-")
+        if not separator or not pid.isdigit() or not signature:
+            raise CoverageError(f"cannot parse raw profile filename {name!r}")
+        return signature
+    if not rest:
+        raise CoverageError(f"cannot parse raw profile filename {name!r}")
+    return rest
+
+
+def probe_binary_signatures(binaries: list[str], env: dict[str, str], probe_dir: Path) -> dict[str, set[str]]:
+    """Learn each test executable's module signature without running its tests."""
+    probe_env = env.copy()
+    probe_env["LLVM_PROFILE_FILE"] = str(probe_dir / "probe-%m.profraw")
+    signatures: dict[str, set[str]] = {}
+    for binary in binaries:
+        for stale in probe_dir.glob("probe-*.profraw"):
+            stale.unlink()
+        completed = subprocess.run([binary, "--list"], cwd=ROOT, env=probe_env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        if completed.returncode != 0:
+            detail = (completed.stderr or "").strip()[-500:]
+            raise CoverageError(f"cannot probe module signature of {Path(binary).name}: exit {completed.returncode}: {detail}")
+        produced = sorted(probe_dir.glob("probe-*.profraw"))
+        if not produced:
+            raise CoverageError(f"module-signature probe produced no profile for {Path(binary).name}")
+        signatures[binary] = {profile_signature(path.name, PROFILE_PROBE_PREFIX, False) for path in produced}
+    return signatures
+
+
+def workspace_file_counters(export: Any) -> dict[str, dict[str, dict[str, int]]]:
+    """Return per-file counters for workspace crates/*/src files in one export."""
+    data = export.get("data") if isinstance(export, dict) else None
+    if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
+        raise CoverageError("expected exactly one llvm-cov data entry")
+    raw_files = data[0].get("files")
+    if not isinstance(raw_files, list):
+        raise CoverageError("llvm-cov data entry lacks a files list")
+    files: dict[str, dict[str, dict[str, int]]] = {}
+    for raw in raw_files:
+        filename, counters = normalize_file(raw)
+        classified = classify_source(filename)
+        if classified is None:
+            continue
+        _scope, relative = classified
+        if relative in files:
+            raise CoverageError(f"duplicate workspace coverage file {relative} in one export")
+        files[relative] = counters
+    return files
+
+
+def select_file_views(per_binary: list[tuple[str, dict[str, dict[str, dict[str, int]]]]]) -> list[dict[str, Any]]:
+    """Pick one executable's view per workspace file; counters are never mixed."""
+    chosen: dict[str, tuple[tuple[int, int, int, int], dict[str, dict[str, int]]]] = {}
+    for _binary, files in per_binary:
+        for relative, counters in files.items():
+            rank = (
+                counters["lines"]["count"],
+                counters["functions"]["count"],
+                counters["regions"]["count"],
+                counters["lines"]["covered"],
+            )
+            current = chosen.get(relative)
+            if current is None or rank > current[0]:
+                chosen[relative] = (rank, counters)
+    entries: list[dict[str, Any]] = []
+    for relative in sorted(chosen):
+        counters = chosen[relative][1]
+        entries.append({
+            "filename": str(ROOT / relative),
+            "summary": {metric: {"count": counters[metric]["count"], "covered": counters[metric]["covered"]} for metric in METRICS},
+        })
+    return entries
+
+
+def with_uninstrumented_files(entries: list[dict[str, Any]], root: Path = ROOT) -> list[dict[str, Any]]:
+    """Add zero-counter rows for workspace sources that no export contains.
+
+    A source file with no instrumented code, for example a crate root that only
+    declares modules, emits no coverage mapping, so llvm-cov never exports it.
+    The inventory check still requires every crates/*/src file, so such files are
+    recorded with zero counters instead of being silently dropped.
+    """
+    present = {Path(entry["filename"]).resolve(strict=False).as_posix() for entry in entries}
+    filled = list(entries)
+    for _scope, files in source_inventory(root).items():
+        for relative in files:
+            filename = root / relative
+            if filename.resolve(strict=False).as_posix() in present:
+                continue
+            filled.append({
+                "filename": str(filename),
+                "summary": {metric: {"count": 0, "covered": 0} for metric in METRICS},
+            })
+    return filled
+
+
 def build_report() -> dict[str, Any]:
     llvm_cov = locate_tool("YONE_LLVM_COV", "llvm-cov")
     llvm_profdata = locate_tool("YONE_LLVM_PROFDATA", "llvm-profdata")
@@ -284,6 +397,8 @@ def build_report() -> dict[str, Any]:
         test_profiles = work / "test-profiles"
         build_profiles.mkdir()
         test_profiles.mkdir()
+        probe_profiles = work / "probe-profiles"
+        probe_profiles.mkdir()
         test_env = env.copy()
         test_env["RUSTFLAGS"] = "-C instrument-coverage"
         test_env["RUSTDOCFLAGS"] = ""
@@ -305,20 +420,31 @@ def build_report() -> dict[str, Any]:
             raise CoverageError("cargo produced no instrumented test executables")
         test_env["LLVM_PROFILE_FILE"] = str(test_profiles / "test-%p-%m.profraw")
         run_checked([cargo, "test", "--offline", "--workspace", "--no-fail-fast", "--", "--test-threads=1"], test_env, "instrumented workspace tests")
-        raw = sorted(test_profiles.glob("test-*.profraw"))
-        if not raw:
+        groups: dict[str, list[Path]] = {}
+        for path in sorted(test_profiles.glob("test-*.profraw")):
+            groups.setdefault(profile_signature(path.name, PROFILE_TEST_PREFIX, True), []).append(path)
+        if not groups:
             raise CoverageError("instrumented tests produced no raw profiles")
-        merged = work / "merged.profdata"
-        run_checked([llvm_profdata, "merge", "-sparse", "-o", str(merged), *[str(path) for path in raw]], env, "llvm-profdata merge", strict_diagnostics=True)
-        export_command = [llvm_cov, "export", "-format=text", f"-instr-profile={merged}"]
-        for binary in sorted(binaries):
-            export_command.extend(["--object", binary])
-        exported = run_checked(export_command, env, "llvm-cov export", strict_diagnostics=True)
-        try:
-            export_data = json.loads(exported.stdout)
-        except json.JSONDecodeError as error:
-            raise CoverageError(f"invalid llvm-cov JSON: {error}") from error
-        scopes = summarize_export(export_data)
+        ordered = sorted(binaries)
+        signatures = probe_binary_signatures(ordered, env, probe_profiles)
+        claimed = {signature for values in signatures.values() for signature in values}
+        unclaimed = sorted(set(groups) - claimed)
+        dropped_profiles = sum(len(groups[signature]) for signature in unclaimed)
+        per_binary: list[tuple[str, dict[str, dict[str, dict[str, int]]]]] = []
+        for index, binary in enumerate(ordered):
+            profiles = [path for signature in sorted(signatures[binary]) for path in groups.get(signature, [])]
+            if not profiles:
+                raise CoverageError(f"no raw profile for test executable {Path(binary).name}")
+            profdata = work / f"binary-{index}.profdata"
+            label = Path(binary).name
+            run_checked([llvm_profdata, "merge", "-sparse", "-o", str(profdata), *[str(path) for path in profiles]], env, f"llvm-profdata merge for {label}", strict_diagnostics=True)
+            exported = run_checked([llvm_cov, "export", "-format=text", f"-instr-profile={profdata}", "--object", binary], env, f"llvm-cov export for {label}", strict_diagnostics=True)
+            try:
+                export_data = json.loads(exported.stdout)
+            except json.JSONDecodeError as error:
+                raise CoverageError(f"invalid llvm-cov JSON for {label}: {error}") from error
+            per_binary.append((binary, workspace_file_counters(export_data)))
+        scopes = summarize_export({"data": [{"files": with_uninstrumented_files(select_file_views(per_binary))}]})
         if scopes["production"]["file_count"] == 0:
             raise CoverageError("coverage export contains no production workspace source files")
         validate_inventory(scopes)
@@ -335,7 +461,7 @@ def build_report() -> dict[str, Any]:
                 "llvm_cov": llvm_cov_version,
                 "llvm_profdata": llvm_profdata_version,
                 "command": COMMAND,
-                "note": "no timestamp or temporary path is recorded; wording is a point-in-time local baseline",
+                "note": f"no timestamp or temporary path is recorded; per-file counters come from one test executable's view, so percentages are a lower bound on union coverage; {dropped_profiles} raw profiles from child processes or non-test executables were dropped; wording is a point-in-time local baseline",
             },
             "scopes": scopes,
             "unverified": UNVERIFIED,
