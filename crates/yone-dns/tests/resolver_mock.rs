@@ -230,6 +230,152 @@ async fn hosts_policies_priority_and_respect_rules_context() {
 }
 
 #[tokio::test]
+async fn wildcard_hosts_match_only_strict_subdomains_with_specificity() {
+    let v4_default: IpAddr = "192.0.2.20".parse().unwrap();
+    let v6_default: IpAddr = "2001:db8::20".parse().unwrap();
+    let exact_v4: IpAddr = "192.0.2.10".parse().unwrap();
+    let deep_v4: IpAddr = "192.0.2.30".parse().unwrap();
+    let config = DnsConfig::builder()
+        .nameservers([udp(1)])
+        .hosts_entry("exact.wild.example.test", exact_v4)
+        .wildcard_hosts_entry("Wild.Example.Test.", v4_default)
+        .wildcard_hosts_entry("wild.example.test", v6_default)
+        .wildcard_hosts_entry("deep.wild.example.test", deep_v4)
+        .build()
+        .unwrap();
+    let mock = MockTransport::new(|server, q| {
+        let n = server_last_octet(server);
+        Ok(match q.questions[0].qtype {
+            RecordType::A => positive_ip(q, n, 0),
+            _ => response(q, ResponseCode::NoError, vec![], vec![]),
+        })
+    });
+    let resolver = DnsResolver::with_transport(config, mock.clone()).unwrap();
+
+    // Exact entries win over every wildcard, including for case and trailing
+    // dot variants parsed to the same canonical name.
+    assert_eq!(
+        resolver
+            .resolve("EXACT.wild.example.test.", 443)
+            .await
+            .unwrap(),
+        vec![SocketAddr::new(exact_v4, 443)]
+    );
+    assert_eq!(
+        resolver
+            .lookup("exact.wild.example.test", RecordType::AAAA)
+            .await,
+        Err(DnsError::NoRecords)
+    );
+
+    // A wildcard returns its addresses in configured order and never merges
+    // in addresses from a broader or more specific suffix.
+    assert_eq!(
+        resolver
+            .resolve("child.wild.example.test", 853)
+            .await
+            .unwrap(),
+        vec![
+            SocketAddr::new(v4_default, 853),
+            SocketAddr::new(v6_default, 853)
+        ]
+    );
+    let a = resolver
+        .lookup("child.wild.example.test", RecordType::A)
+        .await
+        .unwrap();
+    assert_eq!(answer_ips(&a), vec![Ipv4Addr::new(192, 0, 2, 20)]);
+    assert!(!a.from_cache);
+
+    // The wildcard suffix itself is not matched. It is answered by upstream,
+    // while the same suffix under our other wildcard is matched by that
+    // broader entry and has no upstream query.
+    assert!(mock.calls().is_empty());
+    assert_eq!(
+        resolver
+            .resolve("deep.wild.example.test", 443)
+            .await
+            .unwrap(),
+        vec![
+            SocketAddr::new(v4_default, 443),
+            SocketAddr::new(v6_default, 443)
+        ]
+    );
+    assert!(mock.calls().is_empty());
+
+    // A strict descendant of the more specific wildcard selects only that
+    // entry's addresses (no IPv6 address from the broader suffix).
+    assert_eq!(
+        resolver
+            .resolve("x.deep.wild.example.test", 443)
+            .await
+            .unwrap(),
+        vec![SocketAddr::new(deep_v4, 443)]
+    );
+    assert_eq!(
+        resolver
+            .lookup("x.deep.wild.example.test", RecordType::AAAA)
+            .await,
+        Err(DnsError::NoRecords)
+    );
+    assert!(mock.calls().is_empty());
+
+    // The suffix and names that merely share trailing characters fall through
+    // to ordinary resolution.
+    assert_eq!(
+        resolver
+            .lookup("wild.example.test", RecordType::A)
+            .await
+            .unwrap()
+            .records[0]
+            .rdata,
+        RData::A(Ipv4Addr::new(203, 0, 113, 1))
+    );
+    assert_eq!(
+        resolver.resolve("notwild.example.test", 80).await.unwrap(),
+        vec!["203.0.113.1:80".parse::<SocketAddr>().unwrap()]
+    );
+    assert_eq!(mock.calls().len(), 3);
+    assert!(mock.calls().iter().all(
+        |call| matches!(call.server, NameServer::Udp(addr) if addr.to_string() == "10.0.0.1:53")
+    ));
+
+    // IPv6 filtering still applies after the winning wildcard is chosen and
+    // does not fall back to DNS when the selected hosts address family is off.
+    let v4_only = DnsConfig::builder()
+        .nameservers([udp(1)])
+        .wildcard_hosts_entry("v6only.example.test", v6_default)
+        .wildcard_hosts_entry("mixed.example.test", v6_default)
+        .wildcard_hosts_entry("mixed.example.test", v4_default)
+        .ipv6(false)
+        .build()
+        .unwrap();
+    let resolver = DnsResolver::with_transport(v4_only, mock.clone()).unwrap();
+    assert_eq!(
+        resolver.resolve("sub.v6only.example.test", 443).await,
+        Err(DnsError::NoRecords)
+    );
+    assert_eq!(
+        resolver
+            .resolve("sub.mixed.example.test", 443)
+            .await
+            .unwrap(),
+        vec![SocketAddr::new(v4_default, 443)]
+    );
+    assert_eq!(mock.calls().len(), 3);
+
+    let invalid = DnsConfig::builder()
+        .nameserver(&udp(1))
+        .wildcard_hosts_entry("bad host", v4_default)
+        .build()
+        .unwrap_err();
+    assert!(matches!(
+        invalid,
+        DnsError::Config("invalid wildcard hosts suffix")
+    ));
+}
+
+#[tokio::test]
 async fn fallback_policy_filters_and_primary_failover() {
     let reply = |server: &NameServer, q: &DnsMessage| -> Result<Vec<u8>, TransportError> {
         let n = server_last_octet(server);
@@ -690,4 +836,135 @@ async fn concurrent_lookups_for_same_key_are_coalesced() {
     assert!(cached.from_cache);
     assert_eq!(mock.calls().len(), 1);
     assert_eq!(resolver.cache_stats().entries, 1);
+}
+
+#[tokio::test]
+async fn subtree_invalidation_evicts_apex_descendants_and_negatives_at_label_boundaries() {
+    let config = DnsConfig::builder().nameserver(&udp(1)).build().unwrap();
+    let mock = MockTransport::new(|_, q| Ok(positive_ip(q, 77, 60)));
+    let resolver = DnsResolver::with_transport(config, mock.clone()).unwrap();
+    let address = |raw: &str| raw.parse::<IpAddr>().unwrap();
+    resolver
+        .cache_insert_addresses(
+            "cache.tree.test",
+            &[address("192.0.2.1"), address("2001:db8::1")],
+            300,
+        )
+        .unwrap();
+    for (host, last) in [
+        ("a.cache.tree.test", "192.0.2.11"),
+        ("x.y.cache.tree.test", "192.0.2.12"),
+        ("tree.test", "192.0.2.20"),
+        ("notcache.tree.test", "192.0.2.21"),
+        ("othercache.tree.test", "192.0.2.22"),
+        ("other.test", "192.0.2.23"),
+        ("cache.tree.test.example", "192.0.2.24"),
+    ] {
+        resolver
+            .cache_insert_addresses(host, &[address(last)], 300)
+            .unwrap();
+    }
+    resolver
+        .cache_insert_negative(
+            "missing.a.cache.tree.test",
+            RecordType::A,
+            ResponseCode::NxDomain,
+            300,
+        )
+        .unwrap();
+    assert!(
+        resolver
+            .lookup("cache.tree.test", RecordType::AAAA)
+            .await
+            .unwrap()
+            .from_cache
+    );
+    assert_eq!(
+        resolver
+            .lookup("missing.a.cache.tree.test", RecordType::A)
+            .await,
+        Err(DnsError::Negative(ResponseCode::NxDomain))
+    );
+    assert_eq!(mock.calls().len(), 0);
+    let before = resolver.cache_stats();
+    assert_eq!(before.entries, 10);
+    assert_eq!(before.invalidations, 0);
+    for malformed in ["", "bad host", "double..dot.test"] {
+        assert!(matches!(
+            resolver.invalidate_subtree(malformed),
+            Err(DnsError::InvalidName(_))
+        ));
+    }
+    let unchanged = resolver.cache_stats();
+    assert_eq!(unchanged.entries, 10);
+    assert_eq!(unchanged.invalidations, 0);
+
+    resolver.invalidate_subtree("CACHE.TREE.TEST.").unwrap();
+    let after = resolver.cache_stats();
+    assert_eq!(after.entries, 5);
+    assert_eq!(after.invalidations, 1);
+    assert_eq!(after.stale_fills_dropped, 0);
+    for (host, last) in [
+        ("tree.test", [192, 0, 2, 20]),
+        ("NOTCACHE.TREE.TEST.", [192, 0, 2, 21]),
+        ("othercache.tree.test", [192, 0, 2, 22]),
+        ("other.test", [192, 0, 2, 23]),
+        ("cache.tree.test.example", [192, 0, 2, 24]),
+    ] {
+        let hit = resolver.lookup(host, RecordType::A).await.unwrap();
+        assert!(hit.from_cache, "{host}");
+        assert_eq!(answer_ips(&hit), vec![Ipv4Addr::from(last)]);
+    }
+    assert_eq!(mock.calls().len(), 0);
+    for host in [
+        "cache.tree.test",
+        "a.cache.tree.test",
+        "x.y.cache.tree.test",
+        "missing.a.cache.tree.test",
+    ] {
+        let fresh = resolver.lookup(host, RecordType::A).await.unwrap();
+        assert!(!fresh.from_cache, "{host}");
+        assert_eq!(answer_ips(&fresh), vec![Ipv4Addr::new(203, 0, 113, 77)]);
+    }
+    assert_eq!(mock.calls().len(), 4);
+    let refilled = resolver.cache_stats();
+    assert_eq!(refilled.entries, 9);
+    assert_eq!(refilled.invalidations, 1);
+    for host in ["tree.test", "notcache.tree.test", "other.test"] {
+        assert!(
+            resolver
+                .lookup(host, RecordType::A)
+                .await
+                .unwrap()
+                .from_cache
+        );
+    }
+    assert_eq!(mock.calls().len(), 4);
+
+    for expected in [2, 3] {
+        resolver.invalidate_subtree("unmatched.tree.test").unwrap();
+        let empty_match = resolver.cache_stats();
+        assert_eq!(empty_match.entries, 9);
+        assert_eq!(empty_match.invalidations, expected);
+        assert_eq!(empty_match.stale_fills_dropped, 0);
+    }
+    let disabled = DnsResolver::with_transport(
+        DnsConfig::builder()
+            .nameserver(&udp(2))
+            .cache_enabled(false)
+            .build()
+            .unwrap(),
+        mock.clone(),
+    )
+    .unwrap();
+    disabled.invalidate_subtree("empty.tree.test").unwrap();
+    let disabled_stats = disabled.cache_stats();
+    assert_eq!(disabled_stats.entries, 0);
+    assert_eq!(disabled_stats.invalidations, 1);
+
+    resolver.invalidate_subtree(".").unwrap();
+    let rooted = resolver.cache_stats();
+    assert_eq!(rooted.entries, 0);
+    assert_eq!(rooted.invalidations, 4);
+    assert_eq!(mock.calls().len(), 4);
 }

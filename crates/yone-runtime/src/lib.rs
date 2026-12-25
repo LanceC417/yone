@@ -15,10 +15,11 @@ mod outbound;
 pub use budget::{ResourceSnapshot, DEFAULT_SESSION_LIMIT};
 pub use env::{Elapsed, RuntimeEnv, TokioEnv};
 pub use full::{
-    migrate_legacy_config, migrate_legacy_config_with_trust_anchors, FullEngine,
-    FullGroupHealthSnapshot, FullGroupStats, FullHealthSnapshot, FullNodeHealthSnapshot,
-    FullNodeStats, FullProtocolStats, FullStatsSnapshot, FullStatus, GroupSelectionReceipt,
-    ImportApplyReceipt, ImportCollisionPolicy,
+    migrate_legacy_config, migrate_legacy_config_with_trust_anchors, FullDnsCacheSnapshot,
+    FullEngine, FullGroupHealthSnapshot, FullGroupStats, FullHealthSnapshot,
+    FullNodeHealthSnapshot, FullNodeStats, FullProtocolStats, FullStatsSnapshot, FullStatus,
+    GroupSelectionReceipt, ImportApplyReceipt, ImportCollisionPolicy,
+    MAX_ON_DEMAND_PROBES_PER_GROUP,
 };
 pub use host::{RuntimeEngine, RuntimeStatus};
 pub use observer::{
@@ -863,7 +864,7 @@ enum ConnectionPhase<S> {
         client_prefetched: Vec<u8>,
         upstream_prefetched: Vec<u8>,
     },
-    /// Named upstream for a plain HTTP GET/HEAD rewrite. `prefetched` came
+    /// Named upstream for a plain HTTP GET/HEAD/OPTIONS rewrite. `prefetched` came
     /// after the upstream CONNECT response head and is delivered downstream
     /// before reading the tunnel again.
     NamedHttpResponse {
@@ -998,7 +999,7 @@ async fn run_named_relay<S: AsyncRead + AsyncWrite + Unpin>(
 /// client bytes again: bytes prefetched with the head and bytes arriving later
 /// are both outside the one request this proxy admitted. Upstream EOF is the
 /// normal end of the response even if the client keeps its write half open.
-async fn relay_http_response<S: AsyncRead + AsyncWrite + Unpin>(
+async fn relay_http_response<S: AsyncRead + AsyncWrite + Unpin + 'static>(
     mut client: S,
     mut upstream: S,
     initial_up: u64,
@@ -1049,12 +1050,32 @@ async fn relay_http_response<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-pub(crate) async fn discard_ready_client_bytes<S: AsyncRead + Unpin>(
+pub(crate) async fn discard_ready_client_bytes<S: AsyncRead + Unpin + 'static>(
     client: &mut S,
 ) -> std::io::Result<()> {
     let mut buffer = [0u8; 8192];
     let mut discarded = 0usize;
-    std::future::poll_fn(|cx| loop {
+    // Tokio's readiness cache is not a queue of bytes. After a read observes
+    // WouldBlock, new inbound bytes can already be in the kernel queue while
+    // Tokio still reports Pending until its driver consumes the edge event.
+    // Reading through that cache here would misclassify queued input as no
+    // input and close with unread data (an RST). For the real TCP client,
+    // query the nonblocking socket directly; a mock stream keeps the async
+    // fallback below.
+    #[cfg(unix)]
+    if let Some(tcp) =
+        (&mut *client as &mut dyn std::any::Any).downcast_mut::<tokio::net::TcpStream>()
+    {
+        use std::os::fd::AsRawFd as _;
+        return discard_ready_unix_fd(tcp.as_raw_fd(), &mut buffer);
+    }
+    // Tokio may report Pending after a busy task exhausts its cooperative
+    // budget even when bytes are already queued. Do not mistake that Pending
+    // for an empty socket before closing it. This future is bounded and ends
+    // on the first real Pending/WouldBlock, so opting out of the budget here
+    // cannot yield indefinitely; ordinary socket I/O still registers its
+    // waker as usual.
+    tokio::task::coop::unconstrained(std::future::poll_fn(|cx| loop {
         if discarded >= MAX_DISCARDED_HTTP_CLIENT_BYTES {
             return Poll::Ready(Ok(()));
         }
@@ -1074,8 +1095,48 @@ pub(crate) async fn discard_ready_client_bytes<S: AsyncRead + Unpin>(
             // write half open until it has read our FIN and terminal stats.
             Poll::Pending => return Poll::Ready(Ok(())),
         }
-    })
+    }))
     .await
+}
+
+/// Drain bytes already queued on one nonblocking socket, without consulting
+/// Tokio's task-budget or readiness cache. Bounded in both bytes and syscalls.
+#[cfg(unix)]
+fn discard_ready_unix_fd(fd: std::os::raw::c_int, buffer: &mut [u8]) -> std::io::Result<()> {
+    unsafe extern "C" {
+        fn recv(
+            socket: std::os::raw::c_int,
+            buffer: *mut std::os::raw::c_void,
+            length: usize,
+            flags: std::os::raw::c_int,
+        ) -> isize;
+    }
+    let mut discarded = 0usize;
+    let mut calls = 0usize;
+    const MAX_DRAIN_CALLS: usize = 16;
+    while discarded < MAX_DISCARDED_HTTP_CLIENT_BYTES && calls < MAX_DRAIN_CALLS {
+        calls += 1;
+        let limit = buffer
+            .len()
+            .min(MAX_DISCARDED_HTTP_CLIENT_BYTES - discarded);
+        // SAFETY: `fd` is a live nonblocking Tokio TCP socket for this call;
+        // `buffer` is writable for exactly `limit` bytes and is not aliased.
+        let read = unsafe { recv(fd, buffer.as_mut_ptr().cast(), limit, 0) };
+        if read > 0 {
+            discarded += read as usize;
+            continue;
+        }
+        if read == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        match error.kind() {
+            std::io::ErrorKind::WouldBlock => return Ok(()),
+            std::io::ErrorKind::Interrupted if calls < MAX_DRAIN_CALLS => continue,
+            _ => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 async fn io_timed<E: RuntimeEnv, T>(
@@ -1865,6 +1926,87 @@ mod snapshot_tests;
 #[cfg(test)]
 mod tests {
     use super::{forwarded_host_value, parse_connection_options, parse_http_request, parse_port};
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn ready_client_drain_sees_kernel_bytes_before_readiness_driver_runs() {
+        use super::discard_ready_client_bytes;
+        use std::io::Write as _;
+        use std::net::TcpStream as StdTcpStream;
+        use tokio::io::AsyncReadExt;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let mut peer = StdTcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        peer.set_nodelay(true).unwrap();
+        let (mut server, _) = listener.accept().await.unwrap();
+        // Observing an empty socket clears Tokio's cached read readiness.
+        assert_eq!(
+            server.try_read(&mut [0u8; 1]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        let queued = b"queued-after-wouldblock";
+        peer.write_all(queued).unwrap();
+        // Wait for loopback delivery with a kernel-only MSG_PEEK. Sleeping on
+        // the test thread does not run the Tokio driver, so its stale readiness
+        // cache is not refreshed and the bytes stay queued for the drain.
+        unsafe extern "C" {
+            fn recv(
+                socket: std::os::raw::c_int,
+                buffer: *mut std::os::raw::c_void,
+                length: usize,
+                flags: std::os::raw::c_int,
+            ) -> isize;
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut peeked = [0u8; 64];
+        loop {
+            // SAFETY: the live socket belongs to `server`, `peeked` is writable
+            // for its full length, and MSG_PEEK (2 on Unix targets here) leaves
+            // the queued bytes in the kernel.
+            let observed = unsafe {
+                recv(
+                    std::os::fd::AsRawFd::as_raw_fd(&server),
+                    peeked.as_mut_ptr().cast(),
+                    peeked.len(),
+                    2,
+                )
+            };
+            if observed > 0 {
+                assert_eq!(&peeked[..observed as usize], queued);
+                break;
+            }
+            if observed < 0 {
+                let error = std::io::Error::last_os_error();
+                assert!(
+                    matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ),
+                    "{error}"
+                );
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "loopback data was not delivered"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        // No runtime await has run since `try_read` cleared readiness. Only
+        // the kernel queue now knows the bytes exist, so the direct drain must
+        // remove them instead of trusting the stale Tokio readiness cache.
+        discard_ready_client_bytes(&mut server).await.unwrap();
+        drop(peer);
+        let mut remainder = Vec::new();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            server.read_to_end(&mut remainder),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(remainder.is_empty(), "queued bytes were not drained");
+    }
 
     #[test]
     fn forwarded_host_value_formats_domains_ipv4_and_bracketed_ipv6() {

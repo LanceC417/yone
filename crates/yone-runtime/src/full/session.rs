@@ -13,6 +13,8 @@ use crate::{
     parse_authority, parse_http_request, read_http_head, socks_reply, target_from_http,
     DIAL_TIMEOUT, HANDSHAKE_TIMEOUT,
 };
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
@@ -20,14 +22,92 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use yone_core::{
-    Config, GroupInput, GroupKind, Network, ProfileAction, ProfileRoutePlan, ProxyNode,
-    RouteContext, MAX_RESOLVED_IPS,
+    Config, GroupInput, GroupKind, HttpMethod, InboundCredential, Network, ProfileAction,
+    ProfileRoutePlan, ProxyNode, RouteContext, MAX_INBOUND_CREDENTIAL_BYTES, MAX_RESOLVED_IPS,
 };
 use yone_dns::DnsResolver;
 use yone_transport::TrustAnchors;
 
 const ESTABLISHED_REPLY: &[u8] =
     b"HTTP/1.1 200 Connection Established\r\nProxy-Agent: Yone\r\n\r\n";
+/// Largest request body buffered for one explicitly framed plain HTTP POST, PUT,
+/// PATCH or DELETE write. This is not a streaming upload API: bytes outside this bound
+/// are rejected.
+pub(crate) const MAX_PLAIN_BODY_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Copy)]
+struct PlainRejection {
+    status: u16,
+    reason: &'static str,
+    detail: &'static str,
+}
+
+/// Validate the single bounded body framing shared by the four exact uppercase
+/// write methods. Each keeps its own stable diagnostics; framing is otherwise
+/// identical and does not interpret the opaque bytes.
+fn plain_body_length(request: &crate::HttpRequest, method: &str) -> Result<usize, PlainRejection> {
+    let Some((required, invalid, too_large)) = (match method {
+        "POST" => Some((
+            "plain HTTP POST requires exactly one Content-Length",
+            "invalid Content-Length on plain HTTP POST",
+            "plain HTTP POST body exceeds the 65536-byte limit",
+        )),
+        "PUT" => Some((
+            "plain HTTP PUT requires exactly one Content-Length",
+            "invalid Content-Length on plain HTTP PUT",
+            "plain HTTP PUT body exceeds the 65536-byte limit",
+        )),
+        "PATCH" => Some((
+            "plain HTTP PATCH requires exactly one Content-Length",
+            "invalid Content-Length on plain HTTP PATCH",
+            "plain HTTP PATCH body exceeds the 65536-byte limit",
+        )),
+        "DELETE" => Some((
+            "plain HTTP DELETE requires exactly one Content-Length",
+            "invalid Content-Length on plain HTTP DELETE",
+            "plain HTTP DELETE body exceeds the 65536-byte limit",
+        )),
+        _ => None,
+    }) else {
+        unreachable!("plain_body_length is called only for supported write methods")
+    };
+    if request.find("transfer-encoding").is_some() {
+        return Err(PlainRejection {
+            status: 501,
+            reason: "Not Implemented",
+            detail: "transfer-encoding is not supported on plain HTTP forwarding",
+        });
+    }
+    if request.find("expect").is_some() {
+        return Err(PlainRejection {
+            status: 417,
+            reason: "Expectation Failed",
+            detail: "Expect is not supported on plain HTTP forwarding",
+        });
+    }
+    let Some(raw) = request.find("content-length") else {
+        return Err(PlainRejection {
+            status: 411,
+            reason: "Length Required",
+            detail: required,
+        });
+    };
+    if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(PlainRejection {
+            status: 400,
+            reason: "Bad Request",
+            detail: invalid,
+        });
+    }
+    raw.parse::<usize>()
+        .ok()
+        .filter(|length| *length <= MAX_PLAIN_BODY_BYTES)
+        .ok_or(PlainRejection {
+            status: 413,
+            reason: "Payload Too Large",
+            detail: too_large,
+        })
+}
 
 enum ResolvedRoute {
     Direct {
@@ -71,7 +151,15 @@ struct RouteQuery<'a> {
     config: &'a Config,
     selections: &'a BTreeMap<String, String>,
     peer: SocketAddr,
+    /// Local port of the accepted proxy listener, when the socket exposes it.
+    local_port: Option<u16>,
+    /// Local address of the accepted proxy listener, when the socket exposes it.
+    local_ip: Option<IpAddr>,
     inbound: &'static str,
+    /// Only an inbound-verified credential's username, never a raw header.
+    username: Option<&'a str>,
+    /// Present only for an explicitly recognized HTTP inbound method.
+    http_method: Option<HttpMethod>,
     host: &'a str,
     port: u16,
 }
@@ -84,6 +172,8 @@ struct SessionRoute<'a> {
     runtime: RuntimePlan<'a>,
     trust: &'a TrustAnchors,
     resolver: Option<&'a DnsResolver>,
+    local_port: Option<u16>,
+    local_ip: Option<IpAddr>,
     /// One absolute deadline covers protocol setup, route/DNS work, dial and
     /// negotiation. Established byte relays are deliberately outside it.
     deadline: tokio::time::Instant,
@@ -108,7 +198,11 @@ async fn resolve_route(
         config,
         selections,
         peer,
+        local_port,
+        local_ip,
         inbound,
+        username,
+        http_method,
         host,
         port,
     } = query;
@@ -117,6 +211,18 @@ async fn resolve_route(
         .with_inbound(inbound)
         .with_source_ip(peer.ip())
         .with_source_port(peer.port());
+    if let Some(local_port) = local_port {
+        ctx = ctx.with_in_port(local_port);
+    }
+    if let Some(local_ip) = local_ip {
+        ctx = ctx.with_in_ip(local_ip);
+    }
+    if let Some(username) = username {
+        ctx = ctx.with_username(username);
+    }
+    if let Some(method) = http_method {
+        ctx = ctx.with_http_method(method);
+    }
     let dns_enabled = config.dns().enable;
     if dns_enabled && resolver.is_none() {
         // The lifecycle always publishes a resolver with enabled DNS. Refuse
@@ -205,20 +311,17 @@ async fn resolve_route(
     // Only actual health observations recorded for this pinned generation
     // are visible to the core planner. Missing or cancelled health yields an
     // empty map, which core maps to NO_AVAILABLE_PROXY without dialing.
-    let node_health = match (
+    let mut input = match (
         decision.action == ProfileAction::NamedProxy,
         config.proxy_group(&decision.target),
     ) {
         (true, Some(group)) if group.kind().is_automatic() => runtime
             .health
-            .map(|health| health.group_input(group.name()).node_health)
+            .map(|health| health.group_input(group.name()))
             .unwrap_or_default(),
-        _ => BTreeMap::new(),
+        _ => GroupInput::new(),
     };
-    let input = GroupInput {
-        node_health,
-        selections: selections.clone(),
-    };
+    input.selections = selections.clone();
     let plan = config
         .resolve_context_plan(&ctx, &decision, &input)
         .map_err(|e| map_route_error(&e.code))?;
@@ -339,6 +442,10 @@ async fn resolve_http_route(
     config: &Config,
     selections: &BTreeMap<String, String>,
     peer: SocketAddr,
+    local_port: Option<u16>,
+    local_ip: Option<IpAddr>,
+    username: Option<&str>,
+    http_method: Option<HttpMethod>,
     host: &str,
     port: u16,
     resolver: Option<&DnsResolver>,
@@ -351,7 +458,11 @@ async fn resolve_http_route(
             config,
             selections,
             peer,
+            local_port,
+            local_ip,
             inbound: "http",
+            username,
+            http_method,
             host,
             port,
         },
@@ -424,6 +535,94 @@ async fn send_socks<S: AsyncWrite + Unpin + ?Sized>(
         .is_ok()
 }
 
+async fn send_socks_auth_reply<S: AsyncWrite + Unpin + ?Sized>(
+    stream: &mut S,
+    status: u8,
+    guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
+) -> Result<(), ()> {
+    write_tracked(stream, &[1, status], guard, true, deadline).await
+}
+
+async fn socks_auth_read<S: AsyncRead + Unpin + ?Sized>(
+    stream: &mut S,
+    buffer: &mut [u8],
+    guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
+) -> Result<(), ()> {
+    timed_read_exact(stream, buffer, deadline).await?;
+    guard.handshake_up(buffer.len());
+    Ok(())
+}
+
+/// RFC 1929 username/password subnegotiation after offering method 0x02.
+/// Both lengths are observed one byte at a time; an unaccepted pair receives
+/// only status 0x01 and never reaches request parsing or upstream routing.
+async fn authenticate_socks5<'a>(
+    client: &mut TcpStream,
+    credentials: &'a [InboundCredential],
+    guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
+) -> Option<&'a InboundCredential> {
+    let mut version = [0u8; 1];
+    if socks_auth_read(client, &mut version, guard, deadline)
+        .await
+        .is_err()
+    {
+        return None;
+    }
+    if version[0] != 1 {
+        let _ = send_socks_auth_reply(client, 1, guard, deadline).await;
+        return None;
+    }
+    let mut username_len = [0u8; 1];
+    if socks_auth_read(client, &mut username_len, guard, deadline)
+        .await
+        .is_err()
+    {
+        return None;
+    }
+    if username_len[0] == 0 {
+        let _ = send_socks_auth_reply(client, 1, guard, deadline).await;
+        return None;
+    }
+    let mut username = vec![0u8; usize::from(username_len[0])];
+    if socks_auth_read(client, &mut username, guard, deadline)
+        .await
+        .is_err()
+    {
+        return None;
+    }
+    let mut password_len = [0u8; 1];
+    if socks_auth_read(client, &mut password_len, guard, deadline)
+        .await
+        .is_err()
+    {
+        return None;
+    }
+    if password_len[0] == 0 {
+        let _ = send_socks_auth_reply(client, 1, guard, deadline).await;
+        return None;
+    }
+    let mut password = vec![0u8; usize::from(password_len[0])];
+    if socks_auth_read(client, &mut password, guard, deadline)
+        .await
+        .is_err()
+    {
+        return None;
+    }
+    // The verified pair is returned only for this connection's routing context.
+    let accepted = matching_credential(credentials, &username, &password);
+    let status = if accepted.is_some() { 0 } else { 1 };
+    if send_socks_auth_reply(client, status, guard, deadline)
+        .await
+        .is_err()
+    {
+        return None;
+    }
+    accepted
+}
+
 async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
     stream: &mut S,
     status: u16,
@@ -432,9 +631,21 @@ async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
     guard: &mut SessionGuard,
     deadline: tokio::time::Instant,
 ) -> bool {
+    send_http_error_with_header(stream, status, reason, detail, "", guard, deadline).await
+}
+
+async fn send_http_error_with_header<S: AsyncWrite + Unpin + ?Sized>(
+    stream: &mut S,
+    status: u16,
+    reason: &str,
+    detail: &str,
+    extra_header: &str,
+    guard: &mut SessionGuard,
+    deadline: tokio::time::Instant,
+) -> bool {
     let body = format!("Yone: {detail}\n");
     let head = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\n{extra_header}Content-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     write_tracked(stream, head.as_bytes(), guard, true, deadline)
@@ -443,6 +654,110 @@ async fn send_http_error<S: AsyncWrite + Unpin + ?Sized>(
         && write_tracked(stream, body.as_bytes(), guard, true, deadline)
             .await
             .is_ok()
+}
+
+fn inbound_credentials(config: &Config) -> &[InboundCredential] {
+    config
+        .profile()
+        .map_or(&[], yone_core::FullProfile::authentication)
+}
+
+/// Non-short-circuiting equality over the longer of two bounded byte strings.
+/// Padding avoids revealing the configured component's length through an early
+/// mismatch return. This is not a claim of formally verified side-channel
+/// freedom for every compiler, CPU or network timing environment.
+fn constant_time_bytes_equal(left: &[u8], right: &[u8]) -> bool {
+    let rounds = left.len().max(right.len());
+    let mut difference = left.len() ^ right.len();
+    for index in 0..rounds {
+        let a = left.get(index).copied().unwrap_or(0);
+        let b = right.get(index).copied().unwrap_or(0);
+        difference |= usize::from(a ^ b);
+    }
+    difference == 0
+}
+
+fn matching_credential<'a>(
+    credentials: &'a [InboundCredential],
+    username: &[u8],
+    password: &[u8],
+) -> Option<&'a InboundCredential> {
+    let mut matched = None;
+    for credential in credentials {
+        let configured_username = credential.username().expose_secret().as_bytes();
+        let configured_password = credential.password().expose_secret().as_bytes();
+        // Bitwise, not short-circuiting: every configured pair is checked even
+        // when the first component of one pair differs from the offered value.
+        let pair_matches = constant_time_bytes_equal(username, configured_username)
+            & constant_time_bytes_equal(password, configured_password);
+        if pair_matches {
+            matched = Some(credential);
+        }
+    }
+    matched
+}
+
+#[cfg(test)]
+fn credentials_match(credentials: &[InboundCredential], username: &[u8], password: &[u8]) -> bool {
+    matching_credential(credentials, username, password).is_some()
+}
+
+/// Validate an HTTP Proxy-Authorization field against the snapshot's explicit
+/// RFC 7617 Basic credentials. Only canonical padded standard Base64 is
+/// accepted; malformed, duplicated or missing fields fail closed. Open mode
+/// returns `Ok(None)`; a configured listener returns the verified pair only
+/// on success. The caller must still remove proxy-authorization before
+/// forwarding a plain HTTP request upstream.
+fn http_proxy_identity<'a>(
+    request: &crate::HttpRequest,
+    credentials: &'a [InboundCredential],
+) -> Result<Option<&'a InboundCredential>, ()> {
+    if credentials.is_empty() {
+        return Ok(None);
+    }
+    let mut fields = request
+        .headers
+        .iter()
+        .filter(|(name, _)| name == "proxy-authorization");
+    let Some((_, value)) = fields.next() else {
+        return Err(());
+    };
+    if fields.next().is_some() {
+        return Err(());
+    }
+    let Some((scheme, encoded)) = value.split_once(' ') else {
+        return Err(());
+    };
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return Err(());
+    }
+    let encoded = encoded.trim_start_matches(' ');
+    let max_token_bytes = (MAX_INBOUND_CREDENTIAL_BYTES * 2 + 1).div_ceil(3) * 4;
+    if encoded.is_empty() || encoded.len() > max_token_bytes {
+        return Err(());
+    }
+    let decoded = BASE64.decode(encoded.as_bytes()).map_err(|_| ())?;
+    // Reject alternate spellings: non-zero pad bits, missing padding, stray
+    // whitespace and anything else that is not the single canonical encoding.
+    if BASE64.encode(&decoded) != encoded {
+        return Err(());
+    }
+    let Some(separator) = decoded.iter().position(|byte| *byte == b':') else {
+        return Err(());
+    };
+    let (username, password) = decoded.split_at(separator);
+    let password = &password[1..];
+    if username.is_empty() || password.is_empty() {
+        return Err(());
+    }
+    matching_credential(credentials, username, password)
+        .map(Some)
+        .ok_or(())
+}
+
+#[cfg(test)]
+fn http_proxy_authorized(request: &crate::HttpRequest, credentials: &[InboundCredential]) -> bool {
+    http_proxy_identity(request, credentials).is_ok()
 }
 
 async fn dial_direct(
@@ -603,6 +918,9 @@ pub(crate) async fn handle_session(
         load_balance: load_balance.as_deref(),
     };
     let deadline = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
+    let local_addr = client.local_addr().ok();
+    let local_port = local_addr.map(|address| address.port());
+    let local_ip = local_addr.map(|address| address.ip());
     let mut guard = SessionGuard::new(stats);
     let mut first = [0u8; 1];
     if timed_read_exact(&mut client, &mut first, deadline)
@@ -620,6 +938,8 @@ pub(crate) async fn handle_session(
         runtime,
         trust: &trust,
         resolver,
+        local_port,
+        local_ip,
         deadline,
     };
     let end = if first[0] == 0x05 {
@@ -642,6 +962,8 @@ async fn handle_socks5(
         runtime,
         trust,
         resolver,
+        local_port,
+        local_ip,
         deadline,
     } = route;
     let mut count = [0u8; 1];
@@ -662,16 +984,39 @@ async fn handle_socks5(
         }
         guard.handshake_up(methods.len());
     }
-    if !methods.contains(&0u8) {
-        let _ = write_tracked(client, &[5, 0xff], guard, true, deadline).await;
-        return SessionEnd::Unsupported;
-    }
-    if write_tracked(client, &[5, 0], guard, true, deadline)
-        .await
-        .is_err()
-    {
-        return SessionEnd::Failed;
-    }
+    let credentials = inbound_credentials(config);
+    let authenticated = if credentials.is_empty() {
+        if !methods.contains(&0u8) {
+            let _ = write_tracked(client, &[5, 0xff], guard, true, deadline).await;
+            return SessionEnd::Unsupported;
+        }
+        if write_tracked(client, &[5, 0], guard, true, deadline)
+            .await
+            .is_err()
+        {
+            return SessionEnd::Failed;
+        }
+        None
+    } else {
+        // Configured authentication always selects username/password even if
+        // the client also offers no-auth; never downgrade the chosen method.
+        if !methods.contains(&2u8) {
+            let _ = write_tracked(client, &[5, 0xff], guard, true, deadline).await;
+            return SessionEnd::Unsupported;
+        }
+        if write_tracked(client, &[5, 2], guard, true, deadline)
+            .await
+            .is_err()
+        {
+            return SessionEnd::Failed;
+        }
+        match authenticate_socks5(client, credentials, guard, deadline).await {
+            Some(credential) => Some(credential),
+            None => return SessionEnd::Failed,
+        }
+    };
+    // Open mode has no username fact; only RFC 1929 success supplies one.
+    let username = authenticated.map(|credential| credential.username().expose_secret());
     let mut request = [0u8; 4];
     if timed_read_exact(client, &mut request, deadline)
         .await
@@ -759,7 +1104,12 @@ async fn handle_socks5(
             config,
             selections,
             peer,
+            local_port,
+            local_ip,
             inbound: "socks5",
+            username,
+            // SOCKS5 CONNECT carries no HTTP request method fact.
+            http_method: None,
             host: &host,
             port,
         },
@@ -837,6 +1187,8 @@ async fn handle_http(
         runtime,
         trust,
         resolver,
+        local_port,
+        local_ip,
         deadline,
     } = route;
     let prefix = [first];
@@ -872,6 +1224,23 @@ async fn handle_http(
             return SessionEnd::Failed;
         }
     };
+    let Ok(identity) = http_proxy_identity(&request, inbound_credentials(config)) else {
+        let _ = send_http_error_with_header(
+            client,
+            407,
+            "Proxy Authentication Required",
+            "proxy authentication required",
+            "Proxy-Authenticate: Basic realm=\"Yone\"\r\n",
+            guard,
+            deadline,
+        )
+        .await;
+        return SessionEnd::Failed;
+    };
+    // The request is authenticated for every method below; open mode yields no
+    // username fact and therefore IN-USER remains unavailable in that mode.
+    let username = identity.map(|credential| credential.username().expose_secret());
+    let http_method = HttpMethod::parse(&request.method);
     if request.method == "CONNECT" {
         let Some((host, port)) = parse_authority(&request.target) else {
             let _ = send_http_error(
@@ -886,7 +1255,19 @@ async fn handle_http(
             return SessionEnd::Failed;
         };
         let route = match resolve_http_route(
-            config, selections, peer, &host, port, resolver, runtime, guard, deadline,
+            config,
+            selections,
+            peer,
+            local_port,
+            local_ip,
+            username,
+            http_method,
+            &host,
+            port,
+            resolver,
+            runtime,
+            guard,
+            deadline,
         )
         .await
         {
@@ -997,46 +1378,73 @@ async fn handle_http(
             }
         }
     } else {
-        if request.method != "GET" && request.method != "HEAD" {
-            let _ = send_http_error(
-                client,
-                501,
-                "Not Implemented",
-                "only CONNECT and bodyless plain GET/HEAD are supported",
-                guard,
-                deadline,
-            )
-            .await;
-            return SessionEnd::Unsupported;
-        }
-        if request.find("transfer-encoding").is_some()
-            || request
-                .find("content-length")
-                .is_some_and(|value| value != "0")
+        // POST, PUT, PATCH and DELETE share the single bounded opaque-body path.
+        // GET, HEAD and OPTIONS retain stricter bodyless checks; OPTIONS is not
+        // asked to describe the origin's capabilities or alter its response.
+        // Every other method stays outside this forwarding API without routing.
+        let body_length = if matches!(request.method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE")
         {
+            match plain_body_length(&request, &request.method) {
+                Ok(length) => Some(length),
+                Err(error) => {
+                    let _ = send_http_error(
+                        client,
+                        error.status,
+                        error.reason,
+                        error.detail,
+                        guard,
+                        deadline,
+                    )
+                    .await;
+                    return if error.status == 501 {
+                        SessionEnd::Unsupported
+                    } else {
+                        SessionEnd::Failed
+                    };
+                }
+            }
+        } else if matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS") {
+            if request.find("transfer-encoding").is_some()
+                || request
+                    .find("content-length")
+                    .is_some_and(|value| value != "0")
+            {
+                let _ = send_http_error(
+                    client,
+                    501,
+                    "Not Implemented",
+                    "request bodies are not supported on plain HTTP forwarding",
+                    guard,
+                    deadline,
+                )
+                .await;
+                return SessionEnd::Unsupported;
+            }
+            if !leftover.is_empty() {
+                let _ = send_http_error(
+                    client,
+                    400,
+                    "Bad Request",
+                    "unexpected request bytes after header",
+                    guard,
+                    deadline,
+                )
+                .await;
+                return SessionEnd::Failed;
+            }
+            None
+        } else {
             let _ = send_http_error(
                 client,
                 501,
                 "Not Implemented",
-                "request bodies are not supported on plain HTTP forwarding",
+                "only CONNECT, plain GET/HEAD/OPTIONS and bounded POST/PUT/PATCH/DELETE are supported",
                 guard,
                 deadline,
             )
             .await;
             return SessionEnd::Unsupported;
-        }
-        if !leftover.is_empty() {
-            let _ = send_http_error(
-                client,
-                400,
-                "Bad Request",
-                "unexpected request bytes after header",
-                guard,
-                deadline,
-            )
-            .await;
-            return SessionEnd::Failed;
-        }
+        };
         let Ok((host, port, Some(mut path), replacement_host)) = target_from_http(&request) else {
             let _ = send_http_error(
                 client,
@@ -1069,8 +1477,58 @@ async fn handle_http(
                 return SessionEnd::Failed;
             }
         }
+        let mut request_body = Vec::new();
+        if let Some(length) = body_length {
+            if leftover.len() > length {
+                let _ = send_http_error(
+                    client,
+                    400,
+                    "Bad Request",
+                    "unexpected request bytes after body",
+                    guard,
+                    deadline,
+                )
+                .await;
+                return SessionEnd::Failed;
+            }
+            // Reserve only the already validated bound, then reuse the bytes
+            // read with the head. No framing byte is interpreted as a body byte.
+            request_body.reserve(length);
+            request_body.extend_from_slice(&leftover);
+            let received = request_body.len();
+            if received < length {
+                request_body.resize(length, 0);
+                if timed_read_exact(client, &mut request_body[received..], deadline)
+                    .await
+                    .is_err()
+                {
+                    let _ = send_http_error(
+                        client,
+                        400,
+                        "Bad Request",
+                        "incomplete HTTP request body",
+                        guard,
+                        deadline,
+                    )
+                    .await;
+                    return SessionEnd::Failed;
+                }
+            }
+        }
         let route = match resolve_http_route(
-            config, selections, peer, &host, port, resolver, runtime, guard, deadline,
+            config,
+            selections,
+            peer,
+            local_port,
+            local_ip,
+            username,
+            http_method,
+            &host,
+            port,
+            resolver,
+            runtime,
+            guard,
+            deadline,
         )
         .await
         {
@@ -1121,6 +1579,9 @@ async fn handle_http(
             if request.is_hop_by_hop(&lower) {
                 continue;
             }
+            if body_length.is_some() && lower == "content-length" {
+                continue;
+            }
             if replacement_host.is_some() && lower == "host" {
                 continue;
             }
@@ -1134,7 +1595,14 @@ async fn handle_http(
             rewritten.extend_from_slice(host_value.as_bytes());
             rewritten.extend_from_slice(b"\r\n");
         }
+        if let Some(length) = body_length {
+            // Forward canonical proxy framing, independent of harmless leading
+            // zeroes or spacing in the single validated inbound header.
+            rewritten.extend_from_slice(format!("Content-Length: {length}\r\n").as_bytes());
+        }
         rewritten.extend_from_slice(b"Connection: close\r\n\r\n");
+        let mut forward = rewritten;
+        forward.extend_from_slice(&request_body);
         match route {
             ResolvedRoute::Direct { resolved } => {
                 let Ok(mut upstream) =
@@ -1151,21 +1619,21 @@ async fn handle_http(
                     .await;
                     return SessionEnd::Failed;
                 };
-                if write_all_timed(&mut upstream, &rewritten, deadline)
+                if write_all_timed(&mut upstream, &forward, deadline)
                     .await
                     .is_err()
                 {
                     return SessionEnd::Failed;
                 }
-                // Plain HTTP writes exactly one request head. Half-close the
-                // DIRECT upstream write side so EOF is observable to origin
-                // servers while the response reads remain open.
+                // Plain HTTP writes exactly one rewritten request (head plus
+                // any fully buffered bounded write body). Half-close the DIRECT write
+                // side so EOF is observable while response reads remain open.
                 if upstream.shutdown().await.is_err() {
                     return SessionEnd::Failed;
                 }
                 match relay_http_response(&mut upstream, client, &[]).await {
                     Ok(down) => SessionEnd::Direct {
-                        up: rewritten.len() as u64,
+                        up: forward.len() as u64,
                         down,
                     },
                     Err(()) => SessionEnd::Failed,
@@ -1192,7 +1660,7 @@ async fn handle_http(
                         };
                     }
                 };
-                if write_all_timed(&mut tunnel.stream, &rewritten, deadline)
+                if write_all_timed(&mut tunnel.stream, &forward, deadline)
                     .await
                     .is_err()
                 {
@@ -1200,7 +1668,7 @@ async fn handle_http(
                 }
                 match relay_http_response(&mut tunnel.stream, client, &tunnel.prefetched).await {
                     Ok(down) => SessionEnd::Proxied {
-                        up: rewritten.len() as u64,
+                        up: forward.len() as u64,
                         down,
                     },
                     Err(()) => SessionEnd::NamedFailed,
@@ -1215,4 +1683,226 @@ async fn handle_http(
 #[allow(dead_code)]
 fn _timeout_type_check(duration: Duration) -> Duration {
     duration
+}
+
+#[cfg(test)]
+mod inbound_auth_tests {
+    use super::*;
+    use yone_core::parse_config;
+
+    fn configured(auth: &str) -> Config {
+        let source =
+            format!("yone-profile: full-v2\nmode: rule\n{auth}\nrules:\n  - MATCH,DIRECT\n");
+        parse_config(&source).expect("valid authentication fixture")
+    }
+
+    fn request_with_headers(headers: &str) -> crate::HttpRequest {
+        let raw = format!("GET http://127.0.0.1:1/ HTTP/1.1\r\nHost: origin\r\n{headers}\r\n");
+        crate::parse_http_request(raw.as_bytes()).expect("valid HTTP fixture")
+    }
+
+    fn basic(username: &str, password: &str) -> String {
+        format!(
+            "Basic {}",
+            BASE64.encode(format!("{username}:{password}").as_bytes())
+        )
+    }
+
+    fn header_value(request: &str, value: &str) -> crate::HttpRequest {
+        request_with_headers(&format!("{request}: {value}\r\n"))
+    }
+
+    #[test]
+    fn missing_or_null_configuration_accepts_credential_free_requests() {
+        for config in [configured(""), configured("authentication: null")] {
+            let credentials = inbound_credentials(&config);
+            assert!(credentials.is_empty());
+            assert!(http_proxy_authorized(
+                &request_with_headers(""),
+                credentials
+            ));
+            assert!(http_proxy_authorized(
+                &request_with_headers("Proxy-Authorization: arbitrary\r\n"),
+                credentials
+            ));
+        }
+    }
+
+    #[test]
+    fn canonical_basic_auth_matches_exact_users_and_opaque_passwords() {
+        let config =
+            configured("authentication:\n  - 'alice:s3cret'\n  - 'bob:pa:ss:word'\n  - 'dave:pw'");
+        let credentials = inbound_credentials(&config);
+        for (username, password) in [("alice", "s3cret"), ("bob", "pa:ss:word"), ("dave", "pw")] {
+            let request = header_value("Proxy-Authorization", &basic(username, password));
+            assert!(http_proxy_authorized(&request, credentials));
+        }
+        let token = BASE64.encode("alice:s3cret");
+        for value in [
+            format!("basic {token}"),
+            format!("BASIC   {token}"),
+            format!("bAsIc {token}"),
+        ] {
+            assert!(http_proxy_authorized(
+                &header_value("Proxy-Authorization", &value),
+                credentials
+            ));
+        }
+        for (username, password) in [
+            ("alice", "s3cret "),
+            ("alice", "s3cret:"),
+            ("alice", "S3cret"),
+            ("Alice", "s3cret"),
+            ("alice", "pa:ss:word"),
+            ("bob", "s3cret"),
+            ("bob", "pa:ss"),
+            ("mallory", "s3cret"),
+            ("", "s3cret"),
+            ("alice", ""),
+            ("alice:s3cret", "x"),
+        ] {
+            let request = header_value("Proxy-Authorization", &basic(username, password));
+            assert!(
+                !http_proxy_authorized(&request, credentials),
+                "unexpected match for {username:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_oversized_and_duplicate_http_authorization_fail_closed() {
+        let config = configured("authentication:\n  - 'alice:s3cret'\n  - 'dave:pw'");
+        let credentials = inbound_credentials(&config);
+        let valid = basic("alice", "s3cret");
+        let token = BASE64.encode("alice:s3cret");
+        let canonical_padded = BASE64.encode("dave:pw");
+        assert!(canonical_padded.ends_with("=="));
+        let mut altered = canonical_padded.clone().into_bytes();
+        let position = altered.len() - 3;
+        let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let index = alphabet
+            .iter()
+            .position(|byte| *byte == altered[position])
+            .expect("alphabet symbol");
+        assert!(index % 4 == 0, "last symbol has unused low bits");
+        altered[position] = alphabet[index + 1];
+        let noncanonical = String::from_utf8(altered).unwrap();
+        assert_ne!(noncanonical, canonical_padded);
+        assert!(
+            !http_proxy_authorized(
+                &header_value("Proxy-Authorization", &format!("Basic {noncanonical}")),
+                credentials
+            ),
+            "non-zero pad bits must not be an alternate spelling"
+        );
+
+        let oversized = format!("Basic {}", "A".repeat(685));
+        let long_but_valid_base64 = format!("Basic {}", BASE64.encode([b'a'; 516]));
+        assert!(long_but_valid_base64.len() > oversized.len());
+        for value in [
+            String::new(),
+            valid.clone() + "=",
+            format!("Basic {token}="),
+            format!("Basic {token} trailing"),
+            "Basic".to_owned(),
+            "Basic ".to_owned(),
+            "Bearer ".to_owned() + &token,
+            format!("Basic\t{token}"),
+            "Basic !!!!".to_owned(),
+            format!("Basic {}", token.replacen('Y', " ", 1)),
+            format!("Basic {}", token.to_ascii_lowercase()),
+            oversized,
+            long_but_valid_base64,
+        ] {
+            let request = header_value("Proxy-Authorization", &value);
+            assert!(
+                !http_proxy_authorized(&request, credentials),
+                "malformed value accepted: {value:?}"
+            );
+        }
+        let duplicates =
+            format!("Proxy-Authorization: {valid}\r\nProxy-Authorization: Bearer x\r\n");
+        assert!(!http_proxy_authorized(
+            &request_with_headers(&duplicates),
+            credentials
+        ));
+        let repeated_valid =
+            format!("Proxy-Authorization: {valid}\r\nProxy-Authorization: {valid}\r\n");
+        assert!(!http_proxy_authorized(
+            &request_with_headers(&repeated_valid),
+            credentials
+        ));
+        let plausible_name = format!("Proxy-Authorization-Backup: {valid}\r\n");
+        assert!(!http_proxy_authorized(
+            &request_with_headers(&plausible_name),
+            credentials
+        ));
+    }
+
+    #[test]
+    fn maximum_length_credentials_fit_the_exact_basic_token_bound() {
+        let username = "u".repeat(MAX_INBOUND_CREDENTIAL_BYTES);
+        let password = "p".repeat(MAX_INBOUND_CREDENTIAL_BYTES);
+        let config = configured(&format!("authentication:\n  - '{username}:{password}'"));
+        let credentials = inbound_credentials(&config);
+        let token = BASE64.encode(format!("{username}:{password}"));
+        assert_eq!(token.len(), 684);
+        assert!(http_proxy_authorized(
+            &header_value("Proxy-Authorization", &format!("Basic {token}")),
+            credentials
+        ));
+        let extended = format!("Basic {token}A");
+        assert!(!http_proxy_authorized(
+            &header_value("Proxy-Authorization", &extended),
+            credentials
+        ));
+    }
+
+    #[test]
+    fn verified_http_basic_identity_is_only_returned_for_a_matching_pair() {
+        let open = configured("");
+        assert!(matches!(
+            http_proxy_identity(&request_with_headers(""), inbound_credentials(&open)),
+            Ok(None)
+        ));
+        let config = configured("authentication:\n  - 'alice:s3cret'\n  - 'bob:pa:ss:word'");
+        let credentials = inbound_credentials(&config);
+        assert!(matches!(
+            http_proxy_identity(&request_with_headers(""), credentials),
+            Err(())
+        ));
+        for (username, password) in [("alice", "s3cret"), ("bob", "pa:ss:word")] {
+            let request = header_value("Proxy-Authorization", &basic(username, password));
+            let verified = http_proxy_identity(&request, credentials)
+                .expect("canonical credentials")
+                .expect("verified configured pair");
+            assert_eq!(verified.username().expose_secret(), username);
+            assert_eq!(verified.password().expose_secret(), password);
+        }
+        for (username, password) in [
+            ("alice", "pa:ss:word"),
+            ("bob", "s3cret"),
+            ("mallory", "pw"),
+        ] {
+            let request = header_value("Proxy-Authorization", &basic(username, password));
+            assert!(matches!(
+                http_proxy_identity(&request, credentials),
+                Err(())
+            ));
+        }
+    }
+
+    #[test]
+    fn constant_time_byte_comparison_checks_full_lengths_and_contents() {
+        assert!(constant_time_bytes_equal(b"", b""));
+        assert!(constant_time_bytes_equal(b"abc:def", b"abc:def"));
+        assert!(!constant_time_bytes_equal(b"abc", b"abcd"));
+        assert!(!constant_time_bytes_equal(b"abc", b"abd"));
+        assert!(!constant_time_bytes_equal(b"", b"\0"));
+        assert!(!credentials_match(
+            inbound_credentials(&configured("")),
+            b"",
+            b""
+        ));
+    }
 }

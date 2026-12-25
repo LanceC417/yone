@@ -669,6 +669,83 @@ async fn unified_vless_over_websocket_and_custom_root_tls_roundtrips() {
     await_peer(peer).await;
 }
 
+#[tokio::test]
+async fn unified_trojan_over_websocket_and_custom_root_tls_roundtrips() {
+    let listener = tcp_listener().await;
+    let port = listener.local_addr().unwrap().port();
+    let target = TargetAddr::domain("wss-trojan.example", 443).unwrap();
+    let initial = b"trojan wss initial";
+    let reply = b"trojan-wss-fragmented-reply";
+    let expected = manual_trojan(PASSWORD, &target, initial);
+    let peer_expected = expected.clone();
+    let peer = tokio::spawn(async move {
+        let tcp = accept_tcp(&listener).await?;
+        let mut tls = localhost_acceptor(&[])
+            .accept(tcp)
+            .await
+            .map_err(|err| format!("server TLS accept failed: {err}"))?;
+        let request = accept_client_handshake(&mut tls).await?;
+        if request.method != "GET" || request.target != "/trojan-ws" {
+            return Err(format!(
+                "unexpected WebSocket request line: {} {}",
+                request.method, request.target
+            ));
+        }
+        let expected_host = format!("127.0.0.1:{port}");
+        if request.single("host")? != expected_host {
+            return Err("unexpected WebSocket Host header".to_string());
+        }
+        let frame = read_client_frame(&mut tls).await?;
+        if !frame.fin || frame.opcode != 0x2 || frame.payload != peer_expected {
+            return Err("Trojan request did not arrive as one masked binary frame".to_string());
+        }
+        let split = 8;
+        tls.write_all(&common::encode_server_frame(false, 0x2, &reply[..split]))
+            .await
+            .map_err(|err| format!("server first WS fragment write failed: {err}"))?;
+        tls.write_all(&common::encode_server_frame(true, 0x0, &reply[split..]))
+            .await
+            .map_err(|err| format!("server final WS fragment write failed: {err}"))?;
+        tls.flush()
+            .await
+            .map_err(|err| format!("server flush failed: {err}"))?;
+        let after = read_client_frame(&mut tls).await?;
+        if !after.fin || after.opcode != 0x2 || after.payload != b"trojan-wss-after" {
+            return Err("followup payload did not arrive as a masked binary frame".to_string());
+        }
+        Ok(())
+    });
+    let config = TransportConfig::new(
+        "127.0.0.1",
+        port,
+        OutboundProtocol::Trojan {
+            config: TrojanConfig::new(PASSWORD).unwrap(),
+            target,
+        },
+    )
+    .unwrap();
+    let config = config
+        .with_tls(localhost_client())
+        .unwrap()
+        .with_websocket_path("/trojan-ws")
+        .unwrap();
+    assert!(config.has_tls());
+    assert!(config.websocket_config().is_some());
+    let mut stream = timeout(IO_TIMEOUT, config.connect_with_payload(initial))
+        .await
+        .expect("unified WSS Trojan connect timed out")
+        .expect("unified WSS Trojan connect failed");
+    let mut actual = vec![0u8; reply.len()];
+    timeout(IO_TIMEOUT, stream.read_exact(&mut actual))
+        .await
+        .expect("reply read timed out")
+        .unwrap();
+    assert_eq!(actual, reply);
+    stream.write_all(b"trojan-wss-after").await.unwrap();
+    stream.flush().await.unwrap();
+    await_peer(peer).await;
+}
+
 #[test]
 fn unified_connector_rejects_unsupported_layer_combinations_and_bad_hosts() {
     let target = TargetAddr::domain("target.example", 443).unwrap();
@@ -707,9 +784,16 @@ fn unified_connector_rejects_unsupported_layer_combinations_and_bad_hosts() {
         trojan.without_tls().unwrap_err().code(),
         "TRANSPORT_UNSUPPORTED_CONFIG"
     );
-    let trojan_ws = TransportConfig::new("localhost", 443, trojan_proto).unwrap();
+    let trojan_ws = TransportConfig::new("localhost", 443, trojan_proto)
+        .unwrap()
+        .with_websocket(ws.clone())
+        .unwrap();
+    assert!(trojan_ws.has_tls());
+    assert!(trojan_ws.tls_client().is_some());
+    assert!(trojan_ws.websocket_config().is_some());
+    trojan_ws.validate().unwrap();
     assert_eq!(
-        trojan_ws.with_websocket(ws.clone()).unwrap_err().code(),
+        trojan_ws.without_tls().unwrap_err().code(),
         "TRANSPORT_UNSUPPORTED_CONFIG"
     );
 

@@ -17,6 +17,77 @@ pub const MAX_DNS_URL_LEN: usize = 512;
 pub const MAX_PROVIDERS: usize = 64;
 pub const MAX_PROVIDER_PAYLOAD_ENTRIES: usize = 4096;
 pub const MAX_PROVIDER_URL_LEN: usize = 2048;
+/// Largest cache entry budget admitted by the bounded runtime DNS model.
+pub const MAX_DNS_CACHE_ENTRIES: usize = 4096;
+/// Largest positive, minimum or negative TTL (seconds) admitted by that model.
+pub const MAX_DNS_CACHE_TTL_SECONDS: u32 = 86_400;
+/// Default per-exchange resolver timeout in milliseconds.
+pub const DEFAULT_DNS_REQUEST_TIMEOUT_MS: u32 = 5_000;
+/// Shortest per-exchange resolver timeout admitted by the bounded model.
+pub const MIN_DNS_REQUEST_TIMEOUT_MS: u32 = 100;
+/// Longest per-exchange resolver timeout admitted by the bounded model.
+pub const MAX_DNS_REQUEST_TIMEOUT_MS: u32 = 30_000;
+/// Default number of CNAME links followed inside one DNS answer.
+pub const DEFAULT_DNS_CNAME_DEPTH: usize = 8;
+/// Shortest accepted CNAME-chain depth inside one answer.
+pub const MIN_DNS_CNAME_DEPTH: usize = 1;
+/// Deepest accepted CNAME-chain depth inside one answer.
+pub const MAX_DNS_CNAME_DEPTH: usize = 32;
+/// Largest static DoH endpoint-host mapping admitted by dns.bootstrap-hosts.
+pub const MAX_DNS_BOOTSTRAP_HOSTS: usize = 32;
+/// Largest number of explicit IP addresses admitted for one DoH bootstrap host.
+pub const MAX_DNS_BOOTSTRAP_ADDRESSES_PER_HOST: usize = 8;
+
+/// Bounded tuning for the generation-local resolver cache. These are data only:
+/// core does not create a cache, read a clock or observe cached answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DnsCachePolicy {
+    /// Maximum stored positive and negative entries (1..=MAX_DNS_CACHE_ENTRIES).
+    pub max_entries: usize,
+    /// Lower TTL clamp in seconds (0..=max_ttl); zero permits zero-TTL upstream answers to skip storage.
+    pub min_ttl: u32,
+    /// Upper TTL clamp in seconds (1..=MAX_DNS_CACHE_TTL_SECONDS, at least min_ttl).
+    pub max_ttl: u32,
+    /// Negative-answer fallback TTL in seconds (1..=MAX_DNS_CACHE_TTL_SECONDS) when no SOA supplies one.
+    pub negative_ttl: u32,
+}
+
+impl Default for DnsCachePolicy {
+    fn default() -> Self {
+        Self {
+            max_entries: 1024,
+            min_ttl: 0,
+            max_ttl: MAX_DNS_CACHE_TTL_SECONDS,
+            negative_ttl: 60,
+        }
+    }
+}
+
+/// Explicit primary-answer failure classes that may enter the shared resolver's
+/// fallback chain. Omitted or null `dns.fallback-on` keeps the historical
+/// transport-error/server-failure policy; a non-empty list replaces it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DnsFallbackPolicy {
+    /// Timeouts and other transport failures, malformed replies or protocol errors.
+    pub on_transport_error: bool,
+    /// DNS error response codes (for example SERVFAIL or REFUSED), not NXDOMAIN.
+    pub on_server_failure: bool,
+    /// Primary NXDOMAIN answers. Core never synthesizes or resolves a negative answer.
+    pub on_nxdomain: bool,
+    /// Primary NOERROR answers with no matching records (NODATA).
+    pub on_empty: bool,
+}
+
+impl Default for DnsFallbackPolicy {
+    fn default() -> Self {
+        Self {
+            on_transport_error: true,
+            on_server_failure: true,
+            on_nxdomain: false,
+            on_empty: false,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnhancedMode {
@@ -64,12 +135,35 @@ pub struct DnsConfig {
     pub ipv6: bool,
     pub enhanced_mode: EnhancedMode,
     pub default_nameserver: Vec<String>,
+    /// Explicit static IP addresses for DoH endpoint host names. These are
+    /// transport peers, not answers returned to clients; no system DNS, DoT
+    /// identity change or implicit fallback is implied.
+    pub bootstrap_hosts: BTreeMap<String, Vec<IpAddr>>,
     pub nameserver: Vec<String>,
     pub nameserver_policy: BTreeMap<String, Vec<String>>,
     pub fallback: Vec<String>,
     pub fallback_filter: FallbackFilter,
+    /// Selected bounded fallback triggers; default if `fallback-on` is omitted or null.
+    pub fallback_on: DnsFallbackPolicy,
+    /// True only when a non-null `dns.fallback-on` list is present.
+    pub fallback_on_explicit: bool,
+    /// True only when a non-null `fallback-filter` section is present.
+    /// The fields are modeled for validation, not executed by every runtime.
+    pub fallback_filter_explicit: bool,
     pub hosts: BTreeMap<String, Vec<String>>,
+    /// Effective enabled flag. Boolean and null YAML shorthands and the
+    /// optional `enabled` key inside a cache mapping update this field.
     pub cache: bool,
+    /// Validated cache bounds, retained even while `cache` is false.
+    pub cache_policy: DnsCachePolicy,
+    /// Per-transport-exchange resolver timeout in milliseconds
+    /// (`MIN_DNS_REQUEST_TIMEOUT_MS..=MAX_DNS_REQUEST_TIMEOUT_MS`). This is
+    /// not an end-to-end deadline for a lookup over several servers.
+    pub request_timeout_ms: u32,
+    /// Maximum CNAME links the resolver follows inside one upstream answer
+    /// (`MIN_DNS_CNAME_DEPTH..=MAX_DNS_CNAME_DEPTH`). Separate queries are
+    /// not a CNAME chain and loops remain protocol errors at every depth.
+    pub max_cname_depth: usize,
     pub respect_rules: bool,
 }
 
@@ -81,12 +175,19 @@ impl Default for DnsConfig {
             ipv6: false,
             enhanced_mode: EnhancedMode::Normal,
             default_nameserver: Vec::new(),
+            bootstrap_hosts: BTreeMap::new(),
             nameserver: Vec::new(),
             nameserver_policy: BTreeMap::new(),
             fallback: Vec::new(),
             fallback_filter: FallbackFilter::default(),
+            fallback_on: DnsFallbackPolicy::default(),
+            fallback_on_explicit: false,
+            fallback_filter_explicit: false,
             hosts: BTreeMap::new(),
             cache: true,
+            cache_policy: DnsCachePolicy::default(),
+            request_timeout_ms: DEFAULT_DNS_REQUEST_TIMEOUT_MS,
+            max_cname_depth: DEFAULT_DNS_CNAME_DEPTH,
             respect_rules: false,
         }
     }
@@ -203,18 +304,22 @@ pub(super) fn parse_dns(map: &Mapping) -> Result<DnsConfig, ConfigError> {
             "dns must be a mapping when present in the full-v2 profile",
         )
     })?;
-    const ALLOWED: [&str; 12] = [
+    const ALLOWED: [&str; 16] = [
         "enable",
         "listen",
         "ipv6",
         "enhanced-mode",
         "default-nameserver",
+        "bootstrap-hosts",
         "nameserver",
         "nameserver-policy",
         "fallback",
         "fallback-filter",
+        "fallback-on",
         "hosts",
         "cache",
+        "request-timeout-ms",
+        "max-cname-depth",
         "respect-rules",
     ];
     for key in m.keys() {
@@ -267,6 +372,7 @@ pub(super) fn parse_dns(map: &Mapping) -> Result<DnsConfig, ConfigError> {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => parse_dns_server_list(v, true)?,
     };
+    let bootstrap_hosts = parse_bootstrap_hosts(m)?;
     let nameserver = match get(m, "nameserver") {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => parse_dns_server_list(v, false)?,
@@ -317,8 +423,31 @@ pub(super) fn parse_dns(map: &Mapping) -> Result<DnsConfig, ConfigError> {
         }
     };
     let fallback_filter = parse_fallback_filter(m)?;
+    let (fallback_on, fallback_on_explicit) = parse_fallback_on(m, &fallback)?;
+    let fallback_filter_explicit = !matches!(get(m, "fallback-filter"), None | Some(Value::Null));
     let hosts = parse_hosts(m)?;
-    let cache = optional_bool(m, "cache", true)?;
+    let (cache, cache_policy) = parse_dns_cache(m)?;
+    let request_timeout_ms = u32::try_from(dns_bounded_integer(
+        m,
+        "request-timeout-ms",
+        u64::from(DEFAULT_DNS_REQUEST_TIMEOUT_MS),
+        u64::from(MIN_DNS_REQUEST_TIMEOUT_MS),
+        u64::from(MAX_DNS_REQUEST_TIMEOUT_MS),
+    )?)
+    .map_err(|_| {
+        err(
+            "INVALID_DNS_CONFIG",
+            "dns.request-timeout-ms is out of range",
+        )
+    })?;
+    let max_cname_depth = usize::try_from(dns_bounded_integer(
+        m,
+        "max-cname-depth",
+        DEFAULT_DNS_CNAME_DEPTH as u64,
+        MIN_DNS_CNAME_DEPTH as u64,
+        MAX_DNS_CNAME_DEPTH as u64,
+    )?)
+    .map_err(|_| err("INVALID_DNS_CONFIG", "dns.max-cname-depth is out of range"))?;
     let respect_rules = optional_bool(m, "respect-rules", false)?;
     Ok(DnsConfig {
         enable,
@@ -326,14 +455,158 @@ pub(super) fn parse_dns(map: &Mapping) -> Result<DnsConfig, ConfigError> {
         ipv6,
         enhanced_mode,
         default_nameserver,
+        bootstrap_hosts,
         nameserver,
         nameserver_policy,
         fallback,
         fallback_filter,
+        fallback_on,
+        fallback_on_explicit,
+        fallback_filter_explicit,
         hosts,
         cache,
+        cache_policy,
+        request_timeout_ms,
+        max_cname_depth,
         respect_rules,
     })
+}
+/// Parse an omitted/null default or an unsigned YAML integer in an inclusive
+/// bounded range. Diagnostics name the field and bounds, never the input.
+fn dns_bounded_integer(
+    m: &Mapping,
+    field: &str,
+    default: u64,
+    minimum: u64,
+    maximum: u64,
+) -> Result<u64, ConfigError> {
+    match get(m, field) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(value) if (minimum..=maximum).contains(&value) => Ok(value),
+            _ => Err(err(
+                "INVALID_DNS_CONFIG",
+                format!("dns.{field} must be an integer between {minimum} and {maximum}"),
+            )),
+        },
+        Some(_) => Err(err(
+            "INVALID_DNS_CONFIG",
+            format!("dns.{field} must be an integer between {minimum} and {maximum}"),
+        )),
+    }
+}
+
+fn parse_dns_cache(m: &Mapping) -> Result<(bool, DnsCachePolicy), ConfigError> {
+    let defaults = DnsCachePolicy::default();
+    match get(m, "cache") {
+        None | Some(Value::Null) => Ok((true, defaults)),
+        Some(Value::Bool(enabled)) => Ok((*enabled, defaults)),
+        Some(Value::Mapping(cache)) => {
+            const ALLOWED: [&str; 5] = [
+                "enabled",
+                "max-entries",
+                "min-ttl",
+                "max-ttl",
+                "negative-ttl",
+            ];
+            for key in cache.keys() {
+                if !key.as_str().is_some_and(|k| ALLOWED.contains(&k)) {
+                    return Err(err(
+                        "UNSUPPORTED_DNS_FIELD",
+                        "dns.cache contains a field not supported by the bounded cache policy",
+                    ));
+                }
+            }
+            let enabled = match get(cache, "enabled") {
+                None | Some(Value::Null) => true,
+                Some(Value::Bool(enabled)) => *enabled,
+                Some(_) => {
+                    return Err(err(
+                        "INVALID_DNS_CONFIG",
+                        "dns.cache.enabled must be a boolean",
+                    ))
+                }
+            };
+            let max_entries = match cache_u32(cache, "max-entries")? {
+                None => defaults.max_entries,
+                Some(0) => {
+                    return Err(err(
+                        "INVALID_DNS_CONFIG",
+                        format!(
+                            "dns.cache.max-entries must be between 1 and {MAX_DNS_CACHE_ENTRIES}"
+                        ),
+                    ))
+                }
+                Some(value) if value <= MAX_DNS_CACHE_ENTRIES as u64 => value as usize,
+                Some(_) => {
+                    return Err(err(
+                        "INVALID_DNS_CONFIG",
+                        format!(
+                            "dns.cache.max-entries must be between 1 and {MAX_DNS_CACHE_ENTRIES}"
+                        ),
+                    ))
+                }
+            };
+            let min_ttl = cache_ttl_field(cache, "min-ttl", defaults.min_ttl, 0)?;
+            let max_ttl = cache_ttl_field(cache, "max-ttl", defaults.max_ttl, 1)?;
+            let negative_ttl = cache_ttl_field(cache, "negative-ttl", defaults.negative_ttl, 1)?;
+            if min_ttl > max_ttl {
+                return Err(err(
+                    "INVALID_DNS_CONFIG",
+                    "dns.cache.min-ttl must not exceed dns.cache.max-ttl",
+                ));
+            }
+            Ok((
+                enabled,
+                DnsCachePolicy {
+                    max_entries,
+                    min_ttl,
+                    max_ttl,
+                    negative_ttl,
+                },
+            ))
+        }
+        Some(_) => Err(err(
+            "INVALID_DNS_CONFIG",
+            "dns.cache must be a boolean or a mapping of bounded cache settings",
+        )),
+    }
+}
+
+fn cache_u32(cache: &Mapping, field: &str) -> Result<Option<u64>, ConfigError> {
+    match get(cache, field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number)) => number.as_u64().map(Some).ok_or_else(|| {
+            err(
+                "INVALID_DNS_CONFIG",
+                format!("dns.cache.{field} must be a nonnegative integer within its bounds"),
+            )
+        }),
+        Some(_) => Err(err(
+            "INVALID_DNS_CONFIG",
+            format!("dns.cache.{field} must be an integer within its bounds"),
+        )),
+    }
+}
+
+fn cache_ttl_field(
+    cache: &Mapping,
+    field: &str,
+    default: u32,
+    minimum: u32,
+) -> Result<u32, ConfigError> {
+    match cache_u32(cache, field)? {
+        None => Ok(default),
+        Some(value) if value >= u64::from(minimum) && value <= u64::from(MAX_DNS_CACHE_TTL_SECONDS) => {
+            Ok(value as u32)
+        }
+        Some(_) => Err(err(
+            "INVALID_DNS_CONFIG",
+            format!(
+                "dns.cache.{field} must be between {minimum} and {MAX_DNS_CACHE_TTL_SECONDS} seconds"
+            ),
+        )),
+    }
 }
 
 fn optional_bool(m: &Mapping, field: &str, default: bool) -> Result<bool, ConfigError> {
@@ -447,6 +720,160 @@ fn parse_fallback_filter(m: &Mapping) -> Result<FallbackFilter, ConfigError> {
         ipcidr,
         domain,
     })
+}
+
+fn parse_fallback_on(
+    m: &Mapping,
+    fallback: &[String],
+) -> Result<(DnsFallbackPolicy, bool), ConfigError> {
+    let Some(value) = get(m, "fallback-on") else {
+        return Ok((DnsFallbackPolicy::default(), false));
+    };
+    if value.is_null() {
+        return Ok((DnsFallbackPolicy::default(), false));
+    }
+    let invalid = |message: &'static str| err("INVALID_DNS_CONFIG", message);
+    let items = value.as_sequence().ok_or_else(|| {
+        invalid("dns.fallback-on must be a non-empty sequence of supported trigger names")
+    })?;
+    if items.is_empty() || items.len() > 4 {
+        return Err(invalid(
+            "dns.fallback-on must list between one and four distinct trigger names",
+        ));
+    }
+    if fallback.is_empty() {
+        return Err(invalid(
+            "dns.fallback-on requires at least one explicit dns.fallback nameserver",
+        ));
+    }
+    let mut policy = DnsFallbackPolicy {
+        on_transport_error: false,
+        on_server_failure: false,
+        on_nxdomain: false,
+        on_empty: false,
+    };
+    let mut seen = BTreeSet::new();
+    for item in items {
+        let name = item
+            .as_str()
+            .ok_or_else(|| invalid("dns.fallback-on entries must be trigger name strings"))?;
+        if !seen.insert(name) {
+            return Err(invalid(
+                "dns.fallback-on must list between one and four distinct trigger names",
+            ));
+        }
+        match name {
+            "transport-error" => policy.on_transport_error = true,
+            "server-failure" => policy.on_server_failure = true,
+            "nxdomain" => policy.on_nxdomain = true,
+            "empty" => policy.on_empty = true,
+            _ => return Err(invalid(
+                "dns.fallback-on accepts only transport-error, server-failure, nxdomain and empty",
+            )),
+        }
+    }
+    Ok((policy, true))
+}
+
+fn parse_bootstrap_hosts(m: &Mapping) -> Result<BTreeMap<String, Vec<IpAddr>>, ConfigError> {
+    let Some(value) = get(m, "bootstrap-hosts") else {
+        return Ok(BTreeMap::new());
+    };
+    if value.is_null() {
+        return Ok(BTreeMap::new());
+    }
+    let hm = value.as_mapping().ok_or_else(|| {
+        err(
+            "INVALID_DNS_CONFIG",
+            "dns.bootstrap-hosts must be a mapping of ASCII DNS hostnames to IP literals",
+        )
+    })?;
+    if hm.len() > MAX_DNS_BOOTSTRAP_HOSTS {
+        return Err(err(
+            "INVALID_DNS_CONFIG",
+            format!("dns.bootstrap-hosts accepts at most {MAX_DNS_BOOTSTRAP_HOSTS} entries"),
+        ));
+    }
+    let mut out = BTreeMap::new();
+    for (key, value) in hm {
+        let raw = key.as_str().ok_or_else(|| {
+            err(
+                "INVALID_DNS_CONFIG",
+                "dns.bootstrap-hosts keys must be strings",
+            )
+        })?;
+        let host = normalize_bootstrap_host(raw).ok_or_else(|| {
+            err(
+                "INVALID_DNS_CONFIG",
+                "dns.bootstrap-hosts keys must be bounded ASCII DNS hostnames without wildcards, IP literals, ports or a trailing dot",
+            )
+        })?;
+        let raw_values: Vec<&Value> = match value {
+            Value::String(_) => vec![value],
+            Value::Sequence(items)
+                if !items.is_empty() && items.len() <= MAX_DNS_BOOTSTRAP_ADDRESSES_PER_HOST =>
+            {
+                items.iter().collect()
+            }
+            _ => {
+                return Err(err(
+                    "INVALID_DNS_CONFIG",
+                    "dns.bootstrap-hosts values must be an IP literal or a sequence of 1 to 8 IP literals",
+                ))
+            }
+        };
+        let mut ips = Vec::with_capacity(raw_values.len());
+        for item in raw_values {
+            let raw_ip = item.as_str().ok_or_else(|| {
+                err(
+                    "INVALID_DNS_CONFIG",
+                    "dns.bootstrap-hosts values must contain only IP literals",
+                )
+            })?;
+            let ip = IpAddr::from_str(raw_ip).map_err(|_| {
+                err(
+                    "INVALID_DNS_CONFIG",
+                    "dns.bootstrap-hosts values must contain only IP literals",
+                )
+            })?;
+            if ips.contains(&ip) {
+                return Err(err(
+                    "INVALID_DNS_CONFIG",
+                    "dns.bootstrap-hosts addresses must be unique within each host",
+                ));
+            }
+            ips.push(ip);
+        }
+        if out.insert(host, ips).is_some() {
+            return Err(err(
+                "INVALID_DNS_CONFIG",
+                "dns.bootstrap-hosts host names must be unique ignoring ASCII case",
+            ));
+        }
+    }
+    Ok(out)
+}
+
+fn normalize_bootstrap_host(raw: &str) -> Option<String> {
+    if raw.is_empty() || raw.len() > 253 || raw.ends_with('.') {
+        return None;
+    }
+    if !raw
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+    {
+        return None;
+    }
+    let labels: Vec<&str> = raw.split('.').collect();
+    if labels.iter().any(|label| {
+        label.is_empty() || label.len() > 63 || label.starts_with('-') || label.ends_with('-')
+    }) {
+        return None;
+    }
+    if !labels.last()?.bytes().any(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    Some(raw.to_ascii_lowercase())
 }
 
 fn parse_hosts(m: &Mapping) -> Result<BTreeMap<String, Vec<String>>, ConfigError> {
@@ -607,9 +1034,10 @@ fn validate_dns_server(raw: &str) -> Option<String> {
     if raw.contains("://") {
         let (scheme, rest) = raw.split_once("://")?;
         match scheme {
-            "udp" | "tcp" | "tls" | "quic" => {
+            "udp" | "tcp" | "quic" => {
                 validate_scheme_host_port(rest).map(|(h, p)| format!("{scheme}://{h}{p}"))
             }
+            "tls" => validate_tls_server(rest),
             "https" => {
                 validate_https_like(rest).map(|(h, p, path)| format!("https://{h}{p}{path}"))
             }
@@ -636,6 +1064,40 @@ fn validate_scheme_host_port(rest: &str) -> Option<(String, String)> {
     let port = parse_port(port)?;
     let authority = canonical_authority(host, port)?;
     Some((authority, String::new()))
+}
+
+/// DoT uses the same authority grammar as other scheme endpoints, with the
+/// DNS-over-TLS default port 853, and may name the certificate identity with
+/// exactly one `?server_name=<DNS host>` query. The server name is an ASCII
+/// LDH hostname without a root dot, not an IP literal, and is canonicalized
+/// to lowercase. No other query, path, credentials or fragment is admitted.
+/// The runtime separately requires a numeric connection endpoint, optionally
+/// rewriting a named DoT URI through a single static dns.bootstrap-hosts IP,
+/// and leaves TLS trust and SNI enforcement to the resolver transport; this
+/// parser only produces the canonical URI.
+fn validate_tls_server(rest: &str) -> Option<String> {
+    let (authority, query) = match rest.split_once('?') {
+        Some((authority, query)) => (authority, Some(query)),
+        None => (rest, None),
+    };
+    if authority.contains('?') {
+        return None;
+    }
+    let (host, port) = split_host_port_with_default(authority, "853")?;
+    let port = parse_port(port)?;
+    let authority = canonical_authority(host, port)?;
+    let suffix = match query {
+        None => String::new(),
+        Some(query) => {
+            let raw_name = query.strip_prefix("server_name=")?;
+            let name = canonical_named_server(raw_name)?;
+            if name.parse::<IpAddr>().is_ok() {
+                return None;
+            }
+            format!("?server_name={name}")
+        }
+    };
+    Some(format!("tls://{authority}{suffix}"))
 }
 
 fn validate_https_like(rest: &str) -> Option<(String, String, String)> {

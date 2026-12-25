@@ -247,9 +247,398 @@ fn next_test_salt(len: usize) -> Vec<u8> {
         .collect()
 }
 
-async fn next_ss_chunk(
+fn le32(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+/// Independent test-side ChaCha20 block function (RFC 8439 section 2.3).
+fn test_chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64] {
+    fn quarter_round(state: &mut [u32; 16], ia: usize, ib: usize, ic: usize, id: usize) {
+        let (mut a, mut b, mut c, mut d) = (state[ia], state[ib], state[ic], state[id]);
+        a = a.wrapping_add(b);
+        d = (d ^ a).rotate_left(16);
+        c = c.wrapping_add(d);
+        b = (b ^ c).rotate_left(12);
+        a = a.wrapping_add(b);
+        d = (d ^ a).rotate_left(8);
+        c = c.wrapping_add(d);
+        b = (b ^ c).rotate_left(7);
+        state[ia] = a;
+        state[ib] = b;
+        state[ic] = c;
+        state[id] = d;
+    }
+
+    let mut state = [0u32; 16];
+    state[0] = 0x6170_7865;
+    state[1] = 0x3320_646e;
+    state[2] = 0x7962_2d32;
+    state[3] = 0x6b20_6574;
+    for i in 0..8 {
+        state[4 + i] = le32(&key[4 * i..]);
+    }
+    state[12] = counter;
+    for i in 0..3 {
+        state[13 + i] = le32(&nonce[4 * i..]);
+    }
+    let initial = state;
+    for _ in 0..10 {
+        quarter_round(&mut state, 0, 4, 8, 12);
+        quarter_round(&mut state, 1, 5, 9, 13);
+        quarter_round(&mut state, 2, 6, 10, 14);
+        quarter_round(&mut state, 3, 7, 11, 15);
+        quarter_round(&mut state, 0, 5, 10, 15);
+        quarter_round(&mut state, 1, 6, 11, 12);
+        quarter_round(&mut state, 2, 7, 8, 13);
+        quarter_round(&mut state, 3, 4, 9, 14);
+    }
+    let mut out = [0u8; 64];
+    for i in 0..16 {
+        let word = state[i].wrapping_add(initial[i]).to_le_bytes();
+        out[4 * i..4 * i + 4].copy_from_slice(&word);
+    }
+    out
+}
+
+fn test_chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], input: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len());
+    for (index, chunk) in input.chunks(64).enumerate() {
+        let block = test_chacha20_block(
+            key,
+            counter
+                .checked_add(index as u32)
+                .expect("test ChaCha20 block counter"),
+            nonce,
+        );
+        out.extend(
+            chunk
+                .iter()
+                .zip(block.iter())
+                .map(|(plain, stream)| plain ^ stream),
+        );
+    }
+    out
+}
+
+/// Independent test-side Poly1305 (RFC 8439 section 2.5) with 26-bit limbs.
+fn test_poly1305_tag(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
+    const MASK: u32 = 0x03ff_ffff;
+    fn block(h: &mut [u32; 5], r: &[u32; 5], block: &[u8; 16]) {
+        let t0 = le32(&block[0..]);
+        let t1 = le32(&block[3..]);
+        let t2 = le32(&block[6..]);
+        let t3 = le32(&block[9..]);
+        let t4 = le32(&block[12..]);
+        h[0] = h[0].wrapping_add(t0 & 0x03ff_ffff);
+        h[1] = h[1].wrapping_add((t1 >> 2) & 0x03ff_ffff);
+        h[2] = h[2].wrapping_add((t2 >> 4) & 0x03ff_ffff);
+        h[3] = h[3].wrapping_add((t3 >> 6) & 0x03ff_ffff);
+        h[4] = h[4].wrapping_add((t4 >> 8) | (1u32 << 24));
+
+        let (r0, r1, r2, r3, r4) = (
+            r[0] as u64,
+            r[1] as u64,
+            r[2] as u64,
+            r[3] as u64,
+            r[4] as u64,
+        );
+        let s1 = r1 * 5;
+        let s2 = r2 * 5;
+        let s3 = r3 * 5;
+        let s4 = r4 * 5;
+        let (h0, h1, h2, h3, h4) = (
+            h[0] as u64,
+            h[1] as u64,
+            h[2] as u64,
+            h[3] as u64,
+            h[4] as u64,
+        );
+        let d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1;
+        let mut d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2;
+        let mut d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3;
+        let mut d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4;
+        let mut d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0;
+
+        let mut carry = (d0 >> 26) as u32;
+        h[0] = (d0 as u32) & 0x03ff_ffff;
+        d1 += carry as u64;
+        carry = (d1 >> 26) as u32;
+        h[1] = (d1 as u32) & 0x03ff_ffff;
+        d2 += carry as u64;
+        carry = (d2 >> 26) as u32;
+        h[2] = (d2 as u32) & 0x03ff_ffff;
+        d3 += carry as u64;
+        carry = (d3 >> 26) as u32;
+        h[3] = (d3 as u32) & 0x03ff_ffff;
+        d4 += carry as u64;
+        carry = (d4 >> 26) as u32;
+        h[4] = (d4 as u32) & 0x03ff_ffff;
+        h[0] = h[0].wrapping_add(carry * 5);
+        carry = h[0] >> 26;
+        h[0] &= 0x03ff_ffff;
+        h[1] = h[1].wrapping_add(carry);
+    }
+
+    let t0 = le32(&key[0..]);
+    let t1 = le32(&key[4..]);
+    let t2 = le32(&key[8..]);
+    let t3 = le32(&key[12..]);
+    let r = [
+        t0 & 0x03ff_ffff,
+        ((t0 >> 26) | (t1 << 6)) & 0x03ff_ff03,
+        ((t1 >> 20) | (t2 << 12)) & 0x03ff_c0ff,
+        ((t2 >> 14) | (t3 << 18)) & 0x03f0_3fff,
+        (t3 >> 8) & 0x000f_ffff,
+    ];
+    let mut h = [0u32; 5];
+    for chunk in message.chunks(16) {
+        let mut padded = [0u8; 16];
+        padded[..chunk.len()].copy_from_slice(chunk);
+        if chunk.len() < 16 {
+            padded[chunk.len()] = 1;
+        }
+        block(&mut h, &r, &padded);
+    }
+    let mut carry = h[1] >> 26;
+    h[1] &= MASK;
+    h[2] = h[2].wrapping_add(carry);
+    carry = h[2] >> 26;
+    h[2] &= MASK;
+    h[3] = h[3].wrapping_add(carry);
+    carry = h[3] >> 26;
+    h[3] &= MASK;
+    h[4] = h[4].wrapping_add(carry);
+    carry = h[4] >> 26;
+    h[4] &= MASK;
+    h[0] = h[0].wrapping_add(carry * 5);
+    carry = h[0] >> 26;
+    h[0] &= MASK;
+    h[1] = h[1].wrapping_add(carry);
+
+    let mut g = [0u32; 5];
+    g[0] = h[0].wrapping_add(5);
+    carry = g[0] >> 26;
+    g[0] &= MASK;
+    g[1] = h[1].wrapping_add(carry);
+    carry = g[1] >> 26;
+    g[1] &= MASK;
+    g[2] = h[2].wrapping_add(carry);
+    carry = g[2] >> 26;
+    g[2] &= MASK;
+    g[3] = h[3].wrapping_add(carry);
+    carry = g[3] >> 26;
+    g[3] &= MASK;
+    g[4] = h[4].wrapping_add(carry).wrapping_sub(1 << 26);
+    let select = (g[4] >> 31).wrapping_sub(1);
+    for i in 0..5 {
+        h[i] = (h[i] & !select) | (g[i] & select);
+    }
+    let f0 = (h[0] | (h[1] << 26)) as u64 + le32(&key[16..]) as u64;
+    let f1 = (h[1] >> 6 | (h[2] << 20)) as u64 + le32(&key[20..]) as u64 + (f0 >> 32);
+    let f2 = (h[2] >> 12 | (h[3] << 14)) as u64 + le32(&key[24..]) as u64 + (f1 >> 32);
+    let f3 = (h[3] >> 18 | (h[4] << 8)) as u64 + le32(&key[28..]) as u64 + (f2 >> 32);
+    let mut tag = [0u8; 16];
+    tag[0..4].copy_from_slice(&(f0 as u32).to_le_bytes());
+    tag[4..8].copy_from_slice(&(f1 as u32).to_le_bytes());
+    tag[8..12].copy_from_slice(&(f2 as u32).to_le_bytes());
+    tag[12..16].copy_from_slice(&(f3 as u32).to_le_bytes());
+    tag
+}
+
+/// Test-only RFC 8439 AEAD seal; Shadowsocks always uses empty AAD here.
+fn test_chacha20_poly1305_seal(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    plaintext: &[u8],
+) -> Vec<u8> {
+    let first_block = test_chacha20_block(key, 0, nonce);
+    let poly_key: [u8; 32] = first_block[..32].try_into().unwrap();
+    let mut out = test_chacha20_xor(key, 1, nonce, plaintext);
+    let mut authenticated = Vec::with_capacity(aad.len() + plaintext.len() + 64);
+    authenticated.extend_from_slice(aad);
+    while authenticated.len() % 16 != 0 {
+        authenticated.push(0);
+    }
+    authenticated.extend_from_slice(&out);
+    while authenticated.len() % 16 != 0 {
+        authenticated.push(0);
+    }
+    authenticated.extend_from_slice(&(aad.len() as u64).to_le_bytes());
+    authenticated.extend_from_slice(&(out.len() as u64).to_le_bytes());
+    let tag = test_poly1305_tag(&poly_key, &authenticated);
+    out.extend_from_slice(&tag);
+    out
+}
+
+fn test_chacha20_poly1305_open(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    sealed: &[u8],
+) -> Option<Vec<u8>> {
+    if sealed.len() < 16 {
+        return None;
+    }
+    let (ciphertext, tag) = sealed.split_at(sealed.len() - 16);
+    // Recompute the tag over the received ciphertext without re-encrypting it.
+    let first_block = test_chacha20_block(key, 0, nonce);
+    let poly_key: [u8; 32] = first_block[..32].try_into().unwrap();
+    let mut authenticated = Vec::with_capacity(aad.len() + ciphertext.len() + 64);
+    authenticated.extend_from_slice(aad);
+    while authenticated.len() % 16 != 0 {
+        authenticated.push(0);
+    }
+    authenticated.extend_from_slice(ciphertext);
+    while authenticated.len() % 16 != 0 {
+        authenticated.push(0);
+    }
+    authenticated.extend_from_slice(&(aad.len() as u64).to_le_bytes());
+    authenticated.extend_from_slice(&(ciphertext.len() as u64).to_le_bytes());
+    let expected_tag = test_poly1305_tag(&poly_key, &authenticated);
+    let mut difference = 0u8;
+    for (seen, calculated) in tag.iter().zip(expected_tag.iter()) {
+        difference |= seen ^ calculated;
+    }
+    if difference != 0 {
+        return None;
+    }
+    Some(test_chacha20_xor(key, 1, nonce, ciphertext))
+}
+
+/// One SIP004 direction's independent ChaCha20-IETF-Poly1305 reference state.
+struct RefChaCha20Poly1305 {
+    key: [u8; 32],
+    counter: u128,
+}
+impl RefChaCha20Poly1305 {
+    fn new(password: &str, salt: &[u8]) -> Self {
+        let cipher = yone_transport::ShadowsocksCipher::ChaCha20IetfPoly1305;
+        assert_eq!(salt.len(), cipher.key_len());
+        let master = yone_transport::evp_bytes_to_key(password.as_bytes(), cipher.key_len());
+        let subkey =
+            yone_transport::derive_session_key(cipher, &master, salt).expect("HKDF-SHA1 subkey");
+        let key: [u8; 32] = subkey[..].try_into().unwrap();
+        Self { key, counter: 0 }
+    }
+    fn nonce_at(counter: u128) -> [u8; 12] {
+        let raw = counter.to_le_bytes();
+        let mut nonce = [0u8; 12];
+        nonce.copy_from_slice(&raw[..12]);
+        nonce
+    }
+}
+
+trait SsAead {
+    fn seal(&mut self, plaintext: &[u8]) -> Vec<u8>;
+    fn open(&mut self, sealed: &[u8]) -> Option<Vec<u8>>;
+}
+impl SsAead for RefAead {
+    fn seal(&mut self, plaintext: &[u8]) -> Vec<u8> {
+        RefAead::seal(self, plaintext)
+    }
+    fn open(&mut self, sealed: &[u8]) -> Option<Vec<u8>> {
+        RefAead::open(self, sealed)
+    }
+}
+impl SsAead for RefChaCha20Poly1305 {
+    fn seal(&mut self, plaintext: &[u8]) -> Vec<u8> {
+        let nonce = Self::nonce_at(self.counter);
+        let sealed = test_chacha20_poly1305_seal(&self.key, &nonce, &[], plaintext);
+        self.counter += 1;
+        sealed
+    }
+    fn open(&mut self, sealed: &[u8]) -> Option<Vec<u8>> {
+        let nonce = Self::nonce_at(self.counter);
+        let plain = test_chacha20_poly1305_open(&self.key, &nonce, &[], sealed)?;
+        self.counter += 1;
+        Some(plain)
+    }
+}
+
+/// Test-only AES/ChaCha packet AEAD dispatch. Only key derivation and cipher
+/// lookup reuse the transport API; every packet is computed by the local
+/// reference above or in `support/ref_crypto.rs`, never by the production codec.
+enum RefSsAead {
+    Aes(Box<RefAead>),
+    ChaCha(RefChaCha20Poly1305),
+}
+impl RefSsAead {
+    fn new(cipher: &str, password: &str, salt: &[u8]) -> Result<Self, ()> {
+        match cipher {
+            "aes-128-gcm" | "aes-256-gcm" => {
+                Ok(Self::Aes(Box::new(RefAead::new(cipher, password, salt))))
+            }
+            "chacha20-ietf-poly1305" => Ok(Self::ChaCha(RefChaCha20Poly1305::new(password, salt))),
+            _ => Err(()),
+        }
+    }
+}
+impl SsAead for RefSsAead {
+    fn seal(&mut self, plaintext: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Aes(aead) => aead.seal(plaintext),
+            Self::ChaCha(aead) => aead.seal(plaintext),
+        }
+    }
+    fn open(&mut self, sealed: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            Self::Aes(aead) => aead.open(sealed),
+            Self::ChaCha(aead) => aead.open(sealed),
+        }
+    }
+}
+
+#[test]
+fn reference_chacha20_poly1305_matches_rfc8439_vector() {
+    fn decode(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+    fn encode(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    let key: [u8; 32] = decode("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f")
+        .try_into()
+        .unwrap();
+    let nonce: [u8; 12] = decode("070000004041424344454647").try_into().unwrap();
+    let aad = decode("50515253c0c1c2c3c4c5c6c7");
+    let plaintext = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
+    let expected_ciphertext = concat!(
+        "d31a8d34648e60db7b86afbc53ef7ec2",
+        "a4aded51296e08fea9e2b5a736ee62d6",
+        "3dbea45e8ca9671282fafb69da92728b",
+        "1a71de0a9e060b2905d6a5b67ecd3b36",
+        "92ddbd7f2d778b8c9803aee328091b58",
+        "fab324e4fad675945585808b4831d7bc",
+        "3ff4def08e4b7a9de576d26586cec64b",
+        "6116"
+    );
+    let sealed = test_chacha20_poly1305_seal(&key, &nonce, &aad, plaintext);
+    assert_eq!(sealed.len(), plaintext.len() + 16);
+    assert_eq!(encode(&sealed[..plaintext.len()]), expected_ciphertext);
+    assert_eq!(
+        encode(&sealed[plaintext.len()..]),
+        "1ae10b594f09e26a7e902ecbd0600691"
+    );
+    assert_eq!(
+        test_chacha20_poly1305_open(&key, &nonce, &aad, &sealed).as_deref(),
+        Some(&plaintext[..])
+    );
+    let mut bad_ciphertext = sealed.clone();
+    bad_ciphertext[0] ^= 1;
+    assert!(test_chacha20_poly1305_open(&key, &nonce, &aad, &bad_ciphertext).is_none());
+    let mut bad_tag = sealed;
+    *bad_tag.last_mut().unwrap() ^= 1;
+    assert!(test_chacha20_poly1305_open(&key, &nonce, &aad, &bad_tag).is_none());
+}
+
+async fn next_ss_chunk<A: SsAead + ?Sized>(
     reader: &mut OwnedReadHalf,
-    aead: &mut RefAead,
+    aead: &mut A,
 ) -> Result<Option<Vec<u8>>, ()> {
     let mut first = [0u8; 1];
     match timeout(IO, reader.read(&mut first)).await.map_err(|_| ())? {
@@ -384,7 +773,7 @@ async fn handle_synthetic_ss(
     let (mut cr, mut cw) = stream.into_split();
     let mut client_salt = vec![0u8; key_len];
     io_read_exact(&mut cr, &mut client_salt).await?;
-    let mut aead_in = RefAead::new(cipher, password, &client_salt);
+    let mut aead_in = RefSsAead::new(cipher, password, &client_salt)?;
     let mut first = Vec::new();
     let (host, port, consumed) = loop {
         let chunk = next_ss_chunk(&mut cr, &mut aead_in).await?.ok_or(())?;
@@ -413,7 +802,7 @@ async fn handle_synthetic_ss(
         io_write_all(&mut tw, &first[consumed..]).await?;
     }
     let server_salt = next_test_salt(key_len);
-    let mut aead_out = RefAead::new(cipher, password, &server_salt);
+    let mut aead_out = RefSsAead::new(cipher, password, &server_salt)?;
     io_write_all(&mut cw, &server_salt).await?;
     let upstream = async {
         while let Ok(Some(plain)) = next_ss_chunk(&mut cr, &mut aead_in).await {
@@ -708,6 +1097,199 @@ async fn shadowsocks_aead_real_loopback_for_http_and_socks_inbound() {
         "both real relays dialed the local echo target"
     );
     echo.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shadowsocks_chacha20_ietf_poly1305_real_loopback_for_http_and_socks_inbound() {
+    let echo = spawn_echo().await;
+    let password = "synthetic-chacha20-poly1305-secret";
+    for (index, (inbound, payload_len)) in [("http", 40_001usize), ("socks", 65_537)]
+        .into_iter()
+        .enumerate()
+    {
+        // The synthetic peer authenticates and seals every packet with the
+        // independent RFC 8439 reference above, not the runtime codec.
+        let server = spawn_synthetic_ss("chacha20-ietf-poly1305", password, SsBehavior::Echo).await;
+        let proxies = format!(
+            "proxies:\n  - {{name: ss-chacha, type: ss, server: 127.0.0.1, port: {}, cipher: chacha20-ietf-poly1305, password: {password}}}\n",
+            server.addr.port()
+        );
+        let (engine, proxy) = started(&yaml(&proxies, "  - MATCH,ss-chacha\n")).await;
+        let payload: Vec<u8> = (0..payload_len)
+            .map(|i| ((i * 31 + i / 251 + index * 17) % 256) as u8)
+            .collect();
+        let mut tunnel = open_inbound(proxy, inbound, echo.addr.port()).await;
+        timeout(IO, tunnel.write_all(&payload))
+            .await
+            .expect("chacha payload write timeout")
+            .unwrap();
+        let mut echoed = vec![0u8; payload.len()];
+        read_exact_timed(&mut tunnel, &mut echoed).await;
+        assert_eq!(
+            echoed, payload,
+            "{inbound}: actual ChaCha20-Poly1305 echo changed"
+        );
+        tunnel.shutdown().await.unwrap();
+        let tail = read_to_end_timed(&mut tunnel).await;
+        assert!(
+            tail.is_empty(),
+            "{inbound}: unexpected trailing bytes {tail:?}"
+        );
+        drop(tunnel);
+        let label = format!("shadowsocks chacha20-ietf-poly1305 {inbound}");
+        let stats = wait_stats(&engine, &label, |s| s.legacy.proxied == 1).await;
+        assert_eq!(
+            (
+                stats.legacy.accepted,
+                stats.legacy.direct,
+                stats.legacy.proxied,
+                stats.legacy.failed,
+                stats.legacy.unsupported,
+                stats.legacy.named_failed,
+                stats.legacy.cancelled
+            ),
+            (1, 0, 1, 0, 0, 0, 0),
+            "{label}: {stats:?}"
+        );
+        assert_eq!(
+            (stats.legacy.bytes_up, stats.legacy.bytes_down),
+            (payload.len() as u64, payload.len() as u64),
+            "{label}: plaintext byte accounting"
+        );
+        let node = stats.by_node.get("ss-chacha").expect("ss-chacha stats");
+        assert_eq!(
+            (
+                node.sessions,
+                node.succeeded,
+                node.failed,
+                node.unsupported,
+                node.cancelled,
+                node.bytes_up,
+                node.bytes_down
+            ),
+            (1, 1, 0, 0, 0, payload.len() as u64, payload.len() as u64)
+        );
+        assert_eq!(
+            stats.by_protocol.get("ss").map(|p| (
+                p.sessions,
+                p.succeeded,
+                p.bytes_up,
+                p.bytes_down
+            )),
+            Some((1, 1, payload.len() as u64, payload.len() as u64))
+        );
+        assert_eq!(
+            (
+                server.accepted.load(Ordering::SeqCst),
+                server.authenticated.load(Ordering::SeqCst)
+            ),
+            (1, 1),
+            "{label}: synthetic peer must authenticate independently sealed packet frames"
+        );
+        for rendered in [
+            serde_json::to_string(&engine.status()).unwrap(),
+            format!("{:?}", engine.status()),
+        ] {
+            assert!(
+                !rendered.contains(password),
+                "ChaCha Shadowsocks password leaked in status/debug"
+            );
+        }
+        let stopped = timeout(IO, engine.stop()).await.expect("stop timeout");
+        assert_eq!(stopped.state, "stopped");
+        server.close();
+    }
+    assert_eq!(
+        echo.hits.load(Ordering::SeqCst),
+        2,
+        "both ChaCha relays dialed the local echo target"
+    );
+    echo.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shadowsocks_chacha20_ietf_poly1305_tampered_reply_fail_closed_no_direct() {
+    let echo = spawn_echo().await;
+    let secret = "synthetic-chacha-tamper-secret";
+    let server =
+        spawn_synthetic_ss("chacha20-ietf-poly1305", secret, SsBehavior::CorruptReply).await;
+    let proxies = format!(
+        "proxies:\n  - {{name: ss-chacha-tamper, type: ss, server: 127.0.0.1, port: {}, cipher: chacha20-ietf-poly1305, password: {secret}}}\n",
+        server.addr.port()
+    );
+    let (engine, proxy) = started(&yaml(&proxies, "  - MATCH,ss-chacha-tamper\n")).await;
+    let authority = format!("127.0.0.1:{}", echo.addr.port());
+    let (mut tunnel, head) = http_connect(proxy, &authority).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 200 "),
+        "ChaCha SS transport is lazy: {}",
+        String::from_utf8_lossy(&head)
+    );
+    let payload = b"chacha-must-never-accept-unauthenticated-reply";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .expect("write timeout")
+        .unwrap();
+    let _ = tunnel.shutdown().await;
+    let mut reply = Vec::new();
+    let _ = timeout(IO, tunnel.read_to_end(&mut reply)).await;
+    assert!(
+        reply.is_empty(),
+        "unauthenticated ChaCha reply reached the client: {reply:?}"
+    );
+    drop(tunnel);
+    let stats = wait_stats(&engine, "chacha tampered reply", |s| s.legacy.failed == 1).await;
+    assert_eq!(
+        (
+            stats.legacy.accepted,
+            stats.legacy.direct,
+            stats.legacy.proxied,
+            stats.legacy.unsupported,
+            stats.legacy.named_failed,
+            stats.legacy.cancelled
+        ),
+        (1, 0, 0, 0, 1, 0),
+        "{stats:?}"
+    );
+    let node = stats
+        .by_node
+        .get("ss-chacha-tamper")
+        .expect("ss-chacha-tamper stats");
+    assert_eq!(
+        (node.sessions, node.succeeded, node.failed, node.unsupported),
+        (1, 0, 1, 0)
+    );
+    assert_eq!(
+        (
+            server.accepted.load(Ordering::SeqCst),
+            server.authenticated.load(Ordering::SeqCst)
+        ),
+        (1, 1),
+        "real ChaCha client request authenticated independently; only the peer reply was tampered"
+    );
+    assert_eq!(
+        echo.hits.load(Ordering::SeqCst),
+        0,
+        "tampered ChaCha peer must not trigger a DIRECT fallback"
+    );
+    for rendered in [
+        serde_json::to_string(&engine.status()).unwrap(),
+        format!("{:?}", engine.status()),
+    ] {
+        assert!(
+            !rendered.contains(secret),
+            "ChaCha Shadowsocks password leaked in status/debug"
+        );
+    }
+    assert_eq!(
+        timeout(IO, engine.stop())
+            .await
+            .expect("stop timeout")
+            .state,
+        "stopped"
+    );
+    echo.close();
+    server.close();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -8,7 +8,7 @@ use yone_core::Transport as CoreTransport;
 use yone_core::{ProtocolProfile, ProxyNode, TlsOptions, VlessFlow};
 use yone_transport::{
     BoxStream, OutboundProtocol, ShadowsocksConfig, TargetAddr, TlsClient, TlsClientBuilder,
-    TransportConfig, TrojanConfig, TrustAnchors, VlessConfig,
+    TransportConfig, TrojanConfig, TrustAnchors, VlessConfig, WebSocketConfig,
 };
 
 use super::stats::SessionGuard;
@@ -62,6 +62,25 @@ impl UpstreamMeter for NoopMeter {
 
 fn tls_fail(error: yone_transport::TransportError) -> UpstreamError {
     UpstreamError::Failed(error.code())
+}
+
+fn websocket_config(
+    server: &str,
+    port: u16,
+    path: &str,
+    headers: &std::collections::BTreeMap<String, String>,
+) -> Result<WebSocketConfig, UpstreamError> {
+    let config = WebSocketConfig::for_host(path, server, port).map_err(tls_fail)?;
+    if headers.is_empty() {
+        return Ok(config);
+    }
+    config
+        .with_headers(
+            headers
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        )
+        .map_err(|_| UpstreamError::Unsupported("WEBSOCKET_HEADERS_UNSUPPORTED"))
 }
 
 fn strict_tls(
@@ -493,12 +512,14 @@ fn build_transport(
             if !options.tls.enabled {
                 return Err(UpstreamError::Unsupported("TROJAN_REQUIRES_TLS"));
             }
-            if options.transport != CoreTransport::Tcp
-                || options.ws.is_some()
-                || options.grpc.is_some()
-            {
+            if options.grpc.is_some() {
                 return Err(UpstreamError::Unsupported("TROJAN_TRANSPORT_UNSUPPORTED"));
             }
+            let websocket = match (options.transport, options.ws.as_ref()) {
+                (CoreTransport::Tcp, None) => None,
+                (CoreTransport::Ws, Some(ws)) => Some(ws),
+                _ => return Err(UpstreamError::Unsupported("TROJAN_TRANSPORT_UNSUPPORTED")),
+            };
             let config = TrojanConfig::new(options.password.expose_secret()).map_err(tls_fail)?;
             let base = TransportConfig::new(
                 server,
@@ -510,7 +531,12 @@ fn build_transport(
             )
             .map_err(tls_fail)?;
             let tls = strict_tls(server, &options.tls, trust)?;
-            base.with_tls(tls).map_err(tls_fail)?
+            let mut transport = base.with_tls(tls).map_err(tls_fail)?;
+            if let Some(ws) = websocket {
+                let ws_config = websocket_config(server, port, &ws.path, &ws.headers)?;
+                transport = transport.with_websocket(ws_config).map_err(tls_fail)?;
+            }
+            transport
         }
         ProtocolProfile::Vless(options) => {
             if options.flow != VlessFlow::None {
@@ -546,10 +572,8 @@ fn build_transport(
                     .ws
                     .as_ref()
                     .ok_or(UpstreamError::Unsupported("VLESS_WS_OPTIONS_REQUIRED"))?;
-                if !ws.headers.is_empty() {
-                    return Err(UpstreamError::Unsupported("WEBSOCKET_HEADERS_UNSUPPORTED"));
-                }
-                transport = transport.with_websocket_path(&ws.path).map_err(tls_fail)?;
+                let ws_config = websocket_config(server, port, &ws.path, &ws.headers)?;
+                transport = transport.with_websocket(ws_config).map_err(tls_fail)?;
             } else if options.ws.is_some() {
                 return Err(UpstreamError::Unsupported("VLESS_TRANSPORT_UNSUPPORTED"));
             }

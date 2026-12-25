@@ -462,20 +462,46 @@ mod tests {
         let config = yone_core::parse_config(FULL).unwrap();
         let engine = RuntimeEngine::from_config(config.clone());
         assert!(engine.is_full());
-        // The CLI delegates to the facade for full-v2 configs. While the
-        // facade explainer is still pending this is a sanitized runtime error
-        // (never a legacy route error); once it lands the value must match.
-        match engine.explain("blocked.invalid", 443) {
-            Ok(expected) => {
-                let decision = offline_explain(config, "blocked.invalid", 443).unwrap();
-                assert_eq!(decision, expected);
-            }
-            Err(error) => {
-                let projected = offline_explain(config, "blocked.invalid", 443).unwrap_err();
-                assert!(matches!(&projected, CliError::Runtime(inner) if inner.code == error.code));
-                assert_eq!(projected.exit_code(), 1);
-                assert!(!projected.message().contains("full-runtime-secret"));
-            }
-        }
+        let expected = engine.explain("blocked.invalid", 443).unwrap();
+        assert_eq!(
+            expected,
+            serde_json::json!({
+                "generation": 1,
+                "host": "blocked.invalid",
+                "port": 443,
+                "network": "tcp",
+                "inbound": "http|socks5",
+                "inbound_candidates": ["http", "socks5"],
+                "action": "REJECT",
+                "target": "REJECT",
+                "rule_index": 1,
+                "passed_rules": [],
+                "executable": true,
+                "reason": null,
+                "message": null,
+                "plan": {"kind": "reject", "drops": false, "dial_upstream": false},
+                "group": null,
+                "group_kind": null,
+                "selection": null,
+                "node": null,
+                "protocol": null,
+            })
+        );
+
+        // CLI explain delegates to the same facade. Full-v2 failures keep the
+        // facade's typed code and sanitized message, with runtime exit code 1.
+        let decision = offline_explain(config.clone(), "blocked.invalid", 443).unwrap();
+        assert_eq!(decision, expected);
+        let expected_error = engine.explain("blocked.invalid", 0).unwrap_err();
+        let projected = offline_explain(config.clone(), "blocked.invalid", 0).unwrap_err();
+        assert!(
+            matches!(&projected, CliError::Runtime(inner) if inner.code == expected_error.code && inner.message == expected_error.message)
+        );
+        assert_eq!(projected.exit_code(), 1);
+        assert!(!projected.message().contains("full-runtime-secret"));
+        let malformed = offline_explain(config, "bad..host-secret-marker", 443).unwrap_err();
+        assert!(matches!(&malformed, CliError::Runtime(inner) if inner.code == "INVALID_HOST"));
+        assert_eq!(malformed.exit_code(), 1);
+        assert!(!malformed.message().contains("secret-marker"));
     }
 }

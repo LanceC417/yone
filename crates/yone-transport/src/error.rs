@@ -252,6 +252,10 @@ pub enum WebSocketError {
     InvalidPath,
     /// Host header is not an ASCII `host[:port]` authority.
     InvalidHostHeader,
+    /// Custom WebSocket request headers exceeded the configured count or byte
+    /// bounds, used a non-token name or reserved handshake header, or carried
+    /// a non-printable value. Diagnostics never include header values.
+    InvalidCustomHeaders,
     /// Frame/message size limits are zero or inconsistent (maximum frame must
     /// not exceed maximum message size).
     InvalidLimits,
@@ -314,6 +318,7 @@ impl WebSocketError {
         match self {
             Self::InvalidPath => "TRANSPORT_WS_INVALID_PATH",
             Self::InvalidHostHeader => "TRANSPORT_WS_INVALID_HOST_HEADER",
+            Self::InvalidCustomHeaders => "TRANSPORT_WS_INVALID_CUSTOM_HEADERS",
             Self::InvalidLimits => "TRANSPORT_WS_INVALID_LIMITS",
             Self::RngFailed => "TRANSPORT_WS_RNG_FAILED",
             Self::HandshakeRejected => "TRANSPORT_WS_HANDSHAKE_REJECTED",

@@ -264,6 +264,340 @@ fn port_ranges_and_network_rules() {
 }
 
 #[test]
+fn http_method_condition_uses_only_known_exact_methods_and_fails_closed_when_absent() {
+    let all = [
+        (HttpMethod::Connect, "CONNECT"),
+        (HttpMethod::Get, "GET"),
+        (HttpMethod::Head, "HEAD"),
+        (HttpMethod::Post, "POST"),
+        (HttpMethod::Put, "PUT"),
+        (HttpMethod::Patch, "PATCH"),
+        (HttpMethod::Delete, "DELETE"),
+        (HttpMethod::Options, "OPTIONS"),
+    ];
+    for (method, wire) in all {
+        assert_eq!(method.as_str(), wire);
+        assert_eq!(HttpMethod::parse(wire), Some(method));
+    }
+    for invalid in [
+        "",
+        "get",
+        "Post",
+        "Put",
+        "GET ",
+        "patch",
+        "PATCH ",
+        "delete",
+        "Delete",
+        "DELETE ",
+        "options",
+        "Options",
+        "OPTIONS ",
+        "CONNECT/GET",
+    ] {
+        assert_eq!(HttpMethod::parse(invalid), None, "{invalid:?}");
+    }
+    let c = cfg(
+        &[
+            "HTTP-METHOD,CONNECT,DIRECT",
+            "HTTP-METHOD,GET,REJECT",
+            "HTTP-METHOD,HEAD,Node",
+            "AND,((HTTP-METHOD,POST),(IN-USER,alice)),DIRECT",
+            "HTTP-METHOD,POST,REJECT",
+            "MATCH,Node",
+        ],
+        NODE,
+    );
+    let base = ctx("method.test", 80);
+    // Every evaluated decision carries the terminal rule's matched fields.
+    let connect = c
+        .decide_context(&base.clone().with_http_method(HttpMethod::Connect))
+        .unwrap();
+    assert_eq!((connect.rule_index, connect.target.as_str()), (1, "DIRECT"));
+    let get = c
+        .decide_context(&base.clone().with_http_method(HttpMethod::Get))
+        .unwrap();
+    assert_eq!(get.rule, "HTTP-METHOD,GET,REJECT");
+    hit(
+        &c,
+        &base.clone().with_http_method(HttpMethod::Get),
+        2,
+        "REJECT",
+    );
+    hit(
+        &c,
+        &base.clone().with_http_method(HttpMethod::Head),
+        3,
+        "Node",
+    );
+    hit(
+        &c,
+        &base
+            .clone()
+            .with_username("alice")
+            .with_http_method(HttpMethod::Post),
+        4,
+        "DIRECT",
+    );
+    hit(
+        &c,
+        &base
+            .clone()
+            .with_username("bob")
+            .with_http_method(HttpMethod::Post),
+        5,
+        "REJECT",
+    );
+    hit(
+        &c,
+        &base.clone().with_http_method(HttpMethod::Post),
+        5,
+        "REJECT",
+    );
+    // Anonymous/embedded and SOCKS5 contexts lack the fact entirely; they
+    // reach only the terminal rule and never guess GET or any other method.
+    hit(&c, &base, 6, "Node");
+    hit(&c, &base.clone().with_inbound("socks5"), 6, "Node");
+    let rules = ["HTTP-METHOD,POST,DIRECT", "MATCH,REJECT"];
+    let c = cfg(&rules, "");
+    let get = base.clone().with_http_method(HttpMethod::Get);
+    let post = base.clone().with_http_method(HttpMethod::Post);
+    hit(&c, &post, 1, "DIRECT");
+    hit(&c, &get, 2, "REJECT");
+    hit(&c, &base.clone().with_username("alice"), 2, "REJECT");
+    let unknown = cfg(&["NOT,((HTTP-METHOD,POST)),DIRECT", "MATCH,REJECT"], "");
+    hit(&unknown, &base, 2, "REJECT");
+    hit(&unknown, &post, 2, "REJECT");
+    hit(&unknown, &get, 1, "DIRECT");
+    let and_unknown = cfg(
+        &[
+            "AND,((HTTP-METHOD,GET),(DOMAIN,method.test)),DIRECT",
+            "MATCH,REJECT",
+        ],
+        "",
+    );
+    hit(&and_unknown, &base, 2, "REJECT");
+    hit(&and_unknown, &get, 1, "DIRECT");
+    // False dominates Unknown in AND; a known true OR branch still matches.
+    let dominated = cfg(
+        &[
+            "NOT,((AND,((HTTP-METHOD,POST),(DOMAIN,method.test)))),DIRECT",
+            "OR,((HTTP-METHOD,GET),(DOMAIN,method.test)),Node",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    // Unknown keeps NOT unknown and OR matches the true DOMAIN branch; GET makes
+    // the AND false so NOT matches rule 1, while POST reaches the OR at rule 2.
+    hit(&dominated, &base, 2, "Node");
+    hit(&dominated, &get, 1, "DIRECT");
+    hit(&dominated, &post, 2, "Node");
+    let unmatched = cfg(
+        &[
+            "OR,((HTTP-METHOD,GET),(DOMAIN,other.test)),DIRECT",
+            "MATCH,REJECT",
+        ],
+        "",
+    );
+    hit(&unmatched, &base, 2, "REJECT");
+    hit(&unmatched, &get, 1, "DIRECT");
+}
+
+#[test]
+fn put_and_patch_are_distinct_exact_http_method_facts() {
+    let c = cfg(
+        &[
+            "AND,((HTTP-METHOD,PUT),(IN-USER,alice)),DIRECT",
+            "HTTP-METHOD,PATCH,Node",
+            "HTTP-METHOD,PUT,REJECT",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    let base = ctx("write.test", 80);
+    let alice = base.clone().with_username("alice");
+    hit(
+        &c,
+        &alice.clone().with_http_method(HttpMethod::Put),
+        1,
+        "DIRECT",
+    );
+    hit(
+        &c,
+        &base.clone().with_http_method(HttpMethod::Put),
+        3,
+        "REJECT",
+    );
+    hit(
+        &c,
+        &alice.clone().with_http_method(HttpMethod::Put),
+        1,
+        "DIRECT",
+    );
+    for user in [&base, &alice] {
+        let patched = c
+            .decide_context(&user.clone().with_http_method(HttpMethod::Patch))
+            .unwrap();
+        assert_eq!(patched.rule, "HTTP-METHOD,PATCH,Node");
+    }
+    // POST remains a known method but matches none of these write rules.
+    hit(
+        &c,
+        &alice.clone().with_http_method(HttpMethod::Post),
+        4,
+        "REJECT",
+    );
+    // An absent HTTP fact is Unknown, never coerced into PUT or PATCH.
+    hit(&c, &base, 4, "REJECT");
+    hit(&c, &alice, 4, "REJECT");
+}
+
+#[test]
+fn delete_is_a_distinct_exact_http_method_fact_and_fails_closed_without_it() {
+    let c = cfg(
+        &[
+            "HTTP-METHOD,DELETE,Node",
+            "HTTP-METHOD,PUT,REJECT",
+            "HTTP-METHOD,PATCH,REJECT",
+            "HTTP-METHOD,POST,REJECT",
+            "HTTP-METHOD,GET,REJECT",
+            "HTTP-METHOD,HEAD,REJECT",
+            "HTTP-METHOD,CONNECT,REJECT",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    let base = ctx("delete.test", 80);
+    let delete = base.clone().with_http_method(HttpMethod::Delete);
+    let decision = c.decide_context(&delete).unwrap();
+    assert_eq!((decision.rule_index, decision.target.as_str()), (1, "Node"));
+    hit(&c, &delete.clone().with_username("alice"), 1, "Node");
+    for (method, rule) in [
+        (HttpMethod::Put, 2),
+        (HttpMethod::Patch, 3),
+        (HttpMethod::Post, 4),
+        (HttpMethod::Get, 5),
+        (HttpMethod::Head, 6),
+        (HttpMethod::Connect, 7),
+        (HttpMethod::Options, 8),
+    ] {
+        hit(&c, &base.clone().with_http_method(method), rule, "REJECT");
+    }
+    // No HTTP fact, including a SOCKS5 context, is Unknown and reaches MATCH.
+    hit(&c, &base, 8, "REJECT");
+    hit(&c, &base.clone().with_inbound("socks5"), 8, "REJECT");
+
+    // Negating an absent DELETE fact stays Unknown rather than becoming true.
+    let denied = cfg(&["NOT,((HTTP-METHOD,DELETE)),DIRECT", "MATCH,REJECT"], "");
+    hit(&denied, &delete, 2, "REJECT");
+    hit(&denied, &base, 2, "REJECT");
+    hit(&denied, &base.clone().with_inbound("socks5"), 2, "REJECT");
+    for method in [
+        HttpMethod::Get,
+        HttpMethod::Put,
+        HttpMethod::Patch,
+        HttpMethod::Options,
+    ] {
+        hit(&denied, &base.clone().with_http_method(method), 1, "DIRECT");
+    }
+}
+
+#[test]
+fn options_is_a_distinct_exact_http_method_fact_only_when_present() {
+    let c = cfg(
+        &[
+            "HTTP-METHOD,OPTIONS,DIRECT",
+            "HTTP-METHOD,DELETE,Node",
+            "HTTP-METHOD,GET,REJECT",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    let base = ctx("options.test", 8080);
+    let options = base.clone().with_http_method(HttpMethod::Options);
+    let decision = c.decide_context(&options).unwrap();
+    assert_eq!(
+        (decision.rule_index, decision.target.as_str()),
+        (1, "DIRECT")
+    );
+    for method in [
+        HttpMethod::Connect,
+        HttpMethod::Get,
+        HttpMethod::Head,
+        HttpMethod::Post,
+        HttpMethod::Put,
+        HttpMethod::Patch,
+        HttpMethod::Delete,
+    ] {
+        let expected = if method == HttpMethod::Delete {
+            2
+        } else if method == HttpMethod::Get {
+            3
+        } else {
+            4
+        };
+        hit(
+            &c,
+            &base.clone().with_http_method(method),
+            expected,
+            if method == HttpMethod::Delete {
+                "Node"
+            } else {
+                "REJECT"
+            },
+        );
+    }
+    for absent in [
+        base.clone(),
+        base.clone().with_inbound("socks5"),
+        base.clone().with_inbound("http"),
+    ] {
+        hit(&c, &absent, 4, "REJECT");
+    }
+    // Naming OPTIONS in a negated rule does not invent the fact for an
+    // embedded, SOCKS5 or otherwise method-unknown decision.
+    let denied = cfg(&["NOT,((HTTP-METHOD,OPTIONS)),Node", "MATCH,DIRECT"], NODE);
+    hit(&denied, &options, 2, "DIRECT");
+    hit(
+        &denied,
+        &base.clone().with_http_method(HttpMethod::Get),
+        1,
+        "Node",
+    );
+    hit(&denied, &base, 2, "DIRECT");
+}
+
+#[test]
+fn malformed_http_method_rules_are_rejected_without_echo() {
+    let sentinel = "pAtCh-sentinel-never-echo";
+    for value in [
+        "get",
+        "Get",
+        "PA TCH",
+        "Delete",
+        "options",
+        "Options",
+        "TRACE",
+        "GE T",
+        "GET POST",
+        "CONNECT/GET",
+        sentinel,
+    ] {
+        let rule = format!("HTTP-METHOD,{value},DIRECT");
+        let error = parse_rules(&[rule.as_str()], "").unwrap_err();
+        assert_eq!(error.code, "INVALID_RULE", "{value:?}");
+        assert_eq!(
+            error.message,
+            "HTTP-METHOD value must be exactly CONNECT, GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS"
+        );
+    }
+    let error = parse_rules(&["HTTP-METHOD,POST,GET,DIRECT"], "").unwrap_err();
+    assert_eq!(error.code, "INVALID_RULE");
+    let error = parse_rules(&["HTTP-METHOD,DIRECT"], "").unwrap_err();
+    assert_eq!(error.code, "INVALID_RULE");
+}
+
+#[test]
 fn connection_identity_rules() {
     let c = cfg(
         &[
@@ -600,6 +934,7 @@ fn context_validation_bounds_and_normalization() {
     );
     let bad = [
         ctx("ok.test", 80).with_source_port(0),
+        ctx("ok.test", 80).with_in_port(0),
         ctx("ok.test", 80).with_inbound(""),
         ctx("ok.test", 80).with_inbound("bad token"),
         ctx("ok.test", 80).with_inbound("http/"),
@@ -624,8 +959,15 @@ fn context_validation_bounds_and_normalization() {
         .with_inbound("http/socks5")
         .with_username("alice")
         .with_process_path("C:\\x")
-        .with_source_port(65535);
+        .with_source_port(65535)
+        .with_in_port(65535)
+        .with_in_ip("0.0.0.0".parse().unwrap());
     c.decide_context(&ok).unwrap();
+    let zero = c
+        .decide_context(&ctx("ok.test", 80).with_in_port(0))
+        .unwrap_err();
+    assert_eq!(zero.code, "INVALID_CONTEXT");
+    assert_eq!(zero.message, "in_port must be between 1 and 65535");
 }
 
 #[test]
@@ -875,6 +1217,13 @@ fn rule_count_length_and_malformed_syntax_errors() {
         "DST-PORT,,DIRECT",
         "DST-PORT,1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20/21/22/23/24/25/26/27/28/29/30/31/32/33,DIRECT",
         "SRC-PORT,abc,DIRECT",
+        "IN-PORT,abc,DIRECT",
+        "IN-PORT,0,DIRECT",
+        "IN-PORT,65536,DIRECT",
+        "IN-PORT,8080-8000,DIRECT",
+        "IN-PORT,1-2-3,DIRECT",
+        "IN-PORT,,DIRECT",
+        "IN-PORT,1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20/21/22/23/24/25/26/27/28/29/30/31/32/33,DIRECT",
         "NETWORK,icmp,DIRECT",
         "NETWORK,tcp/udp,DIRECT",
         "IN-TYPE,bad type,DIRECT",
@@ -905,6 +1254,334 @@ fn rule_count_length_and_malformed_syntax_errors() {
     hit(&c, &ctx("foob", 80), 1, "DIRECT");
     hit(&c, &ctx("foc.test", 80), 2, "REJECT");
     assert_eq!(c.profile_rules()[0].kind(), "DOMAIN-REGEX");
+}
+
+#[test]
+fn in_port_matches_only_the_local_listener_fact_and_keeps_axes_separate() {
+    let c = cfg(
+        &[
+            "IN-PORT,8443,DIRECT",
+            "IN-PORT,8000-8010/9000,Node",
+            "IN-PORT,443,REJECT",
+            "IN-PORT,65535,Node",
+            "IN-PORT,1,DIRECT",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    assert_eq!(c.profile_rules()[0].kind(), "IN-PORT");
+    // Without an explicit local-port fact, destination and source ports that
+    // happen to equal rule values are never substituted for IN-PORT.
+    let unknown = ctx("example.test", 8443).with_source_port(8443);
+    assert_eq!(unknown.in_port, None);
+    hit(&c, &unknown, 6, "REJECT");
+    let direct = ctx("example.test", 80)
+        .with_source_port(443)
+        .with_in_port(8443);
+    assert_eq!(direct.in_port, Some(8443));
+    hit(&c, &direct, 1, "DIRECT");
+    // Destination and source ports still equal rule values, but the supplied
+    // local port is outside the set: neither axis leaks into IN-PORT.
+    let other_local = ctx("example.test", 8443)
+        .with_source_port(8443)
+        .with_in_port(80);
+    hit(&c, &other_local, 6, "REJECT");
+    let local_443 = ctx("example.test", 8443)
+        .with_source_port(8443)
+        .with_in_port(443);
+    hit(&c, &local_443, 3, "REJECT");
+    let dest_443 = ctx("example.test", 443)
+        .with_source_port(443)
+        .with_in_port(8443);
+    hit(&c, &dest_443, 1, "DIRECT");
+    for port in [8000, 8010, 9000] {
+        hit(&c, &ctx("example.test", 80).with_in_port(port), 2, "Node");
+    }
+    for port in [2, 442, 444, 7999, 8011, 8080, 8999, 9001, 65534] {
+        hit(&c, &ctx("example.test", 80).with_in_port(port), 6, "REJECT");
+    }
+    hit(&c, &ctx("example.test", 80).with_in_port(1), 5, "DIRECT");
+    hit(&c, &ctx("example.test", 80).with_in_port(65535), 4, "Node");
+    for rule in [
+        "IN-PORT,abc,DIRECT",
+        "IN-PORT,0,DIRECT",
+        "IN-PORT,65536,DIRECT",
+        "IN-PORT,8080-8000,DIRECT",
+        "IN-PORT,1-2-3,DIRECT",
+        "IN-PORT,1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20/21/22/23/24/25/26/27/28/29/30/31/32/33,DIRECT",
+    ] {
+        let e = parse_rules(&[rule, "MATCH,REJECT"], "").unwrap_err();
+        assert_eq!(e.code, "INVALID_RULE", "rule {rule:?}");
+        assert_eq!(e.rule_index, Some(1), "rule {rule:?}");
+        assert_eq!(
+            e.message,
+            "IN-PORT value must be port numbers or ascending ranges separated by /",
+            "rule {rule:?}"
+        );
+    }
+}
+
+#[test]
+fn in_port_participates_in_three_valued_logical_rules() {
+    let either = cfg(
+        &[
+            "OR,((IN-PORT,8443),(DOMAIN,short.test)),DIRECT",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    let missing_short = ctx("short.test", 80);
+    hit(&either, &missing_short, 1, "DIRECT");
+    let missing_other = ctx("other.test", 80);
+    hit(&either, &missing_other, 2, "REJECT");
+    let known_short = ctx("short.test", 80).with_in_port(9000);
+    hit(&either, &known_short, 1, "DIRECT");
+    let known_other = ctx("other.test", 80).with_in_port(8443);
+    hit(&either, &known_other, 1, "DIRECT");
+    let nonmatching_other = ctx("other.test", 80).with_in_port(9000);
+    hit(&either, &nonmatching_other, 2, "REJECT");
+
+    let both = cfg(
+        &[
+            "AND,((IN-PORT,8443),(DOMAIN,gate.test)),Node",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    let missing_gate = ctx("gate.test", 80);
+    hit(&both, &missing_gate, 2, "REJECT");
+    let missing_other = ctx("other.test", 80);
+    hit(&both, &missing_other, 2, "REJECT");
+    let matched_gate = ctx("gate.test", 80).with_in_port(8443);
+    hit(&both, &matched_gate, 1, "Node");
+    let known_gate = ctx("gate.test", 80).with_in_port(9000);
+    hit(&both, &known_gate, 2, "REJECT");
+    let matched_other = ctx("other.test", 80).with_in_port(8443);
+    hit(&both, &matched_other, 2, "REJECT");
+
+    let negated = cfg(&["NOT,((IN-PORT,8443)),DIRECT", "MATCH,REJECT"], NODE);
+    hit(&negated, &ctx("other.test", 80), 2, "REJECT");
+    let negated_match = ctx("other.test", 80).with_in_port(8443);
+    hit(&negated, &negated_match, 2, "REJECT");
+    let negated_mismatch = ctx("other.test", 80).with_in_port(9000);
+    hit(&negated, &negated_mismatch, 1, "DIRECT");
+}
+
+#[test]
+fn in_ip_cidr_matches_only_the_local_listener_fact_and_keeps_axes_separate() {
+    let c = cfg(
+        &[
+            "IN-IP-CIDR,127.0.0.0/8,DIRECT",
+            "IN-IP-CIDR,10.20.0.0/16,Node",
+            "IN-IP-CIDR6,2001:db8:1::/48,REJECT",
+            "IN-IP-CIDR6,::1/128,Node",
+            "IN-IP-CIDR,0.0.0.0/0,DIRECT",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    assert_eq!(c.profile_rules()[0].kind(), "IN-IP-CIDR");
+    assert_eq!(c.profile_rules()[2].kind(), "IN-IP-CIDR6");
+    assert!(!c.profile_rules()[0].no_resolve());
+    let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+    // Without a local-address fact, source address, destination host and
+    // local port values that happen to match the rules are never substituted.
+    let unknown = ctx("127.0.0.1", 80)
+        .with_source_ip(ip("127.0.0.1"))
+        .with_in_port(8443)
+        .with_inbound("http");
+    assert_eq!(unknown.in_ip, None);
+    hit(&c, &unknown, 6, "REJECT");
+    let loopback = ctx("example.test", 80).with_in_ip(ip("127.0.0.1"));
+    assert_eq!(loopback.in_ip, Some(ip("127.0.0.1")));
+    hit(&c, &loopback, 1, "DIRECT");
+    // Source address, destination port and local port do not change which
+    // local-address rule applies.
+    let sourced = ctx("example.test", 443)
+        .with_source_ip(ip("127.0.0.1"))
+        .with_source_port(443)
+        .with_in_port(8443)
+        .with_in_ip(ip("10.20.0.1"));
+    hit(&c, &sourced, 2, "Node");
+    for address in ["10.20.0.0", "10.20.255.255"] {
+        hit(
+            &c,
+            &ctx("example.test", 80).with_in_ip(ip(address)),
+            2,
+            "Node",
+        );
+    }
+    for address in [
+        "10.19.255.255",
+        "10.21.0.0",
+        "192.0.2.1",
+        "0.0.0.0",
+        "255.255.255.255",
+    ] {
+        hit(
+            &c,
+            &ctx("example.test", 80).with_in_ip(ip(address)),
+            5,
+            "DIRECT",
+        );
+    }
+    hit(
+        &c,
+        &ctx("example.test", 80).with_in_ip(ip("::1")),
+        4,
+        "Node",
+    );
+    for address in ["2001:db8:1::", "2001:db8:1:ffff:ffff:ffff:ffff:ffff"] {
+        hit(
+            &c,
+            &ctx("example.test", 80).with_in_ip(ip(address)),
+            3,
+            "REJECT",
+        );
+    }
+    // Other IPv6 values, including a mapped IPv4 loopback literal, match
+    // neither the IPv6 rules nor the IPv4 catch-all.
+    for address in ["2001:db8:2::1", "::ffff:127.0.0.1", "::"] {
+        hit(
+            &c,
+            &ctx("example.test", 80).with_in_ip(ip(address)),
+            6,
+            "REJECT",
+        );
+    }
+}
+
+#[test]
+fn in_ip_cidr_participates_in_three_valued_logical_rules() {
+    let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+    let either = cfg(
+        &[
+            "OR,((IN-IP-CIDR,10.0.0.0/8),(DOMAIN,short.test)),DIRECT",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    hit(&either, &ctx("short.test", 80), 1, "DIRECT");
+    hit(&either, &ctx("other.test", 80), 2, "REJECT");
+    hit(
+        &either,
+        &ctx("short.test", 80).with_in_ip(ip("192.0.2.1")),
+        1,
+        "DIRECT",
+    );
+    hit(
+        &either,
+        &ctx("other.test", 80).with_in_ip(ip("10.1.2.3")),
+        1,
+        "DIRECT",
+    );
+    hit(
+        &either,
+        &ctx("other.test", 80).with_in_ip(ip("192.0.2.1")),
+        2,
+        "REJECT",
+    );
+
+    let both = cfg(
+        &[
+            "AND,((IN-IP-CIDR6,fd00::/8),(DOMAIN,gate.test)),Node",
+            "MATCH,REJECT",
+        ],
+        NODE,
+    );
+    hit(&both, &ctx("gate.test", 80), 2, "REJECT");
+    hit(&both, &ctx("other.test", 80), 2, "REJECT");
+    hit(
+        &both,
+        &ctx("gate.test", 80).with_in_ip(ip("fd00::1")),
+        1,
+        "Node",
+    );
+    hit(
+        &both,
+        &ctx("gate.test", 80).with_in_ip(ip("2001:db8::1")),
+        2,
+        "REJECT",
+    );
+    hit(
+        &both,
+        &ctx("other.test", 80).with_in_ip(ip("fd00::1")),
+        2,
+        "REJECT",
+    );
+
+    let negated = cfg(
+        &["NOT,((IN-IP-CIDR,192.168.0.0/16)),DIRECT", "MATCH,REJECT"],
+        NODE,
+    );
+    hit(&negated, &ctx("other.test", 80), 2, "REJECT");
+    hit(
+        &negated,
+        &ctx("other.test", 80).with_in_ip(ip("192.168.1.1")),
+        2,
+        "REJECT",
+    );
+    hit(
+        &negated,
+        &ctx("other.test", 80).with_in_ip(ip("192.169.1.1")),
+        1,
+        "DIRECT",
+    );
+}
+
+#[test]
+fn in_ip_cidr_rejects_malformed_values_families_and_no_resolve_options() {
+    for (rule, message) in [
+        (
+            "IN-IP-CIDR,abc,DIRECT",
+            "IN-IP-CIDR value must be an IPv4 CIDR",
+        ),
+        (
+            "IN-IP-CIDR,10.0.0.0/33,DIRECT",
+            "IN-IP-CIDR value must be an IPv4 CIDR",
+        ),
+        (
+            "IN-IP-CIDR,10.0.0.0,DIRECT",
+            "IN-IP-CIDR value must be an IPv4 CIDR",
+        ),
+        (
+            "IN-IP-CIDR,2001:db8::/32,DIRECT",
+            "IN-IP-CIDR value must be an IPv4 CIDR",
+        ),
+        (
+            "IN-IP-CIDR6,abc,DIRECT",
+            "IN-IP-CIDR6 value must be an IPv6 CIDR",
+        ),
+        (
+            "IN-IP-CIDR6,fd00::/129,DIRECT",
+            "IN-IP-CIDR6 value must be an IPv6 CIDR",
+        ),
+        (
+            "IN-IP-CIDR6,fd00::,DIRECT",
+            "IN-IP-CIDR6 value must be an IPv6 CIDR",
+        ),
+        (
+            "IN-IP-CIDR6,10.0.0.0/8,DIRECT",
+            "IN-IP-CIDR6 value must be an IPv6 CIDR",
+        ),
+    ] {
+        let e = parse_rules(&[rule, "MATCH,REJECT"], "").unwrap_err();
+        assert_eq!(e.code, "INVALID_RULE", "rule {rule:?}");
+        assert_eq!(e.rule_index, Some(1), "rule {rule:?}");
+        assert_eq!(e.message, message, "rule {rule:?}");
+    }
+    for rule in [
+        "IN-IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+        "IN-IP-CIDR6,fd00::/8,DIRECT,no-resolve",
+    ] {
+        let e = parse_rules(&[rule, "MATCH,REJECT"], "").unwrap_err();
+        assert_eq!(e.code, "UNSUPPORTED_RULE_OPTION", "rule {rule:?}");
+        assert_eq!(e.rule_index, Some(1), "rule {rule:?}");
+        assert_eq!(
+            e.message, "no-resolve is only valid on destination IP rules",
+            "rule {rule:?}"
+        );
+    }
 }
 
 #[test]

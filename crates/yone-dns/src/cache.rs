@@ -291,6 +291,19 @@ impl Cache {
         state.invalidations += 1;
     }
 
+    /// Removes every positive and negative entry whose name is `apex` itself or
+    /// a proper subdomain of it at label boundaries. Sibling, parent, and
+    /// lookalike names are retained. The cache advances one epoch and counts
+    /// one invalidation for the whole subtree, even if no entry matched.
+    pub(crate) fn invalidate_subtree(&self, apex: &Name) {
+        let mut state = self.lock();
+        state
+            .entries
+            .retain(|key, _| !key.name.is_subdomain_of(apex));
+        state.generation = state.generation.wrapping_add(1);
+        state.invalidations += 1;
+    }
+
     pub(crate) fn clear(&self) {
         let mut state = self.lock();
         state.entries.clear();
@@ -595,12 +608,62 @@ mod tests {
             9,
             generation,
         );
+        // Both positive and negative entries follow the same expiry rule; a
+        // due negative entry is reclaimed while a live one remains usable.
+        let due_negative = key("due-negative.test", RecordType::AAAA);
+        let live_negative = key("live-negative.test", RecordType::AAAA);
+        assert_eq!(
+            cache.insert(
+                due_negative.clone(),
+                Vec::new(),
+                ResponseCode::NxDomain,
+                true,
+                2,
+                generation,
+            ),
+            InsertOutcome::Stored
+        );
+        assert_eq!(
+            cache.insert(
+                live_negative.clone(),
+                Vec::new(),
+                ResponseCode::NoError,
+                true,
+                20,
+                generation,
+            ),
+            InsertOutcome::Stored
+        );
         tokio::time::advance(Duration::from_secs(4)).await;
-        assert_eq!(cache.purge_expired(), 1);
+        assert_eq!(cache.purge_expired(), 2);
         assert_eq!(cache.purge_expired(), 0);
+        // Reclaiming expired entries does not advance the epoch: a fill
+        // admitted before the purge can still commit with its old epoch, and
+        // the expired entry itself is simply gone.
+        assert_eq!(cache.generation(), generation);
+        assert!(cache.get(&key("x.test", RecordType::A)).is_none());
+        assert!(cache.get(&key("y.test", RecordType::A)).is_some());
+        assert!(cache.get(&due_negative).is_none());
+        let live_negative_hit = cache.get(&live_negative).unwrap();
+        assert!(live_negative_hit.negative);
+        assert_eq!(live_negative_hit.rcode, ResponseCode::NoError);
+        assert_eq!(
+            cache.insert(
+                key("late.test", RecordType::A),
+                answers("192.0.2.3"),
+                ResponseCode::NoError,
+                false,
+                9,
+                generation
+            ),
+            InsertOutcome::Stored
+        );
         let stats = cache.stats();
-        assert_eq!(stats.entries, 1);
-        assert_eq!(stats.expired, 1);
+        assert_eq!(stats.entries, 3);
+        assert_eq!(stats.expired, 2);
+        assert_eq!(stats.negative_hits, 1);
+        assert_eq!(stats.invalidations, 0);
+        assert_eq!(stats.stale_fills_dropped, 0);
         assert_eq!(cache.clamp_ttl(0), 0);
         assert_eq!(cache.clamp_ttl(500), 100);
         assert!(CacheConfig {

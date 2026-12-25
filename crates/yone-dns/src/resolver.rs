@@ -607,6 +607,27 @@ impl DnsResolver {
         Ok(())
     }
 
+    /// Invalidates cached positive and negative entries for a DNS subtree.
+    ///
+    /// `host` is canonicalized with [`Name::parse`]: ASCII case and one optional
+    /// trailing dot do not distinguish names. The apex itself and proper
+    /// subdomains at label boundaries are removed, across all record types.
+    /// Parent, sibling and lookalike names that do not have `host` as a dotted
+    /// suffix are retained. The root name `.` matches every cached name.
+    ///
+    /// The entire subtree removal advances the cache epoch once and increments
+    /// `invalidations` once, including when no entry matched or the cache is
+    /// disabled. It does not send a query, await in-flight lookups, alter TTLs
+    /// or capacity, or invalidate upstream caches. Completions begun before
+    /// this call cannot be inserted afterward and count as stale fills. This
+    /// method accepts general parsed DNS names; callers enforcing lookup-host
+    /// syntax should validate with [`Name::parse_host`] first.
+    pub fn invalidate_subtree(&self, host: &str) -> Result<(), DnsError> {
+        let apex = Name::parse(host).map_err(DnsError::InvalidName)?;
+        self.cache.invalidate_subtree(&apex);
+        Ok(())
+    }
+
     pub fn clear_cache(&self) {
         self.cache.clear();
     }

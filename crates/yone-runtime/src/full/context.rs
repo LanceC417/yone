@@ -179,6 +179,14 @@ fn eval(condition: &RuleCondition, ctx: &RouteContext, host: &str, port: u16) ->
             Some(actual) => Eval::known(set.matches(actual)),
             None => Eval::unknown("source_port"),
         },
+        RuleCondition::InPort(set) => match ctx.in_port {
+            Some(actual) => Eval::known(set.matches(actual)),
+            None => Eval::unknown("in_port"),
+        },
+        RuleCondition::InIpCidr(network) | RuleCondition::InIpCidr6(network) => match ctx.in_ip {
+            Some(ip) => Eval::known(cidr_matches(network, ip)),
+            None => Eval::unknown("in_ip"),
+        },
         RuleCondition::Network(expected) => match ctx.network {
             Some(actual) => Eval::known(actual == *expected),
             None => Eval::unknown("network"),
@@ -194,6 +202,10 @@ fn eval(condition: &RuleCondition, ctx: &RouteContext, host: &str, port: u16) ->
         RuleCondition::InUser(expected) => match &ctx.username {
             Some(actual) => Eval::known(actual == expected),
             None => Eval::unknown("username"),
+        },
+        RuleCondition::HttpMethod(expected) => match ctx.http_method {
+            Some(actual) => Eval::known(actual == *expected),
+            None => Eval::unknown("http_method"),
         },
         RuleCondition::Uid(expected) => match ctx.uid {
             Some(actual) => Eval::known(actual == *expected),

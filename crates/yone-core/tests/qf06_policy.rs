@@ -3054,6 +3054,9 @@ fn rule_terminator_arity_and_field_diagnostics() {
         "PROCESS-PATH",
         "DST-PORT",
         "SRC-PORT",
+        "IN-PORT",
+        "IN-IP-CIDR",
+        "IN-IP-CIDR6",
         "SRC-IP-CIDR",
         "IN-TYPE",
         "NETWORK",
@@ -3064,7 +3067,7 @@ fn rule_terminator_arity_and_field_diagnostics() {
         "NOT",
         "SUB-RULE",
     ];
-    assert_eq!(explicit.len(), 16);
+    assert_eq!(explicit.len(), 19);
     for kind in explicit {
         let raw = format!("{},payload,DIRECT", kind.to_ascii_lowercase());
         let message = format!(

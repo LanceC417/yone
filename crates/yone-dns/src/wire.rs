@@ -158,6 +158,15 @@ impl Name {
                 && self.0.ends_with(&suffix.0)
                 && self.0.as_bytes()[self.0.len() - suffix.0.len() - 1] == b'.')
     }
+
+    /// Returns true only for a proper subdomain: the suffix itself and the
+    /// root do not match. Label boundaries are preserved.
+    pub fn is_strict_subdomain_of(&self, suffix: &Name) -> bool {
+        !suffix.is_root()
+            && self.0.len() > suffix.0.len()
+            && self.0.ends_with(&suffix.0)
+            && self.0.as_bytes()[self.0.len() - suffix.0.len() - 1] == b'.'
+    }
 }
 
 impl fmt::Display for Name {

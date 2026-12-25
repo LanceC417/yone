@@ -7,6 +7,7 @@
 //! for an unsupported route or transport.
 mod context;
 mod dns;
+mod dns_control;
 mod health;
 mod import_apply;
 mod migrate;
@@ -14,7 +15,14 @@ mod session;
 mod stats;
 mod upstream;
 
-pub use health::{FullGroupHealthSnapshot, FullHealthSnapshot, FullNodeHealthSnapshot};
+pub use dns_control::FullDnsCacheSnapshot;
+pub(crate) use dns_control::{
+    validated_cache_invalidation_name, validated_typed_cache_invalidation,
+};
+pub use health::{
+    FullGroupHealthSnapshot, FullHealthSnapshot, FullNodeHealthSnapshot,
+    MAX_ON_DEMAND_PROBES_PER_GROUP,
+};
 pub use import_apply::{ImportApplyReceipt, ImportCollisionPolicy};
 pub use migrate::{migrate_legacy_config, migrate_legacy_config_with_trust_anchors};
 pub use stats::{FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot};
@@ -429,6 +437,37 @@ impl FullEngine {
         }
     }
 
+    /// Explicitly request one immediate probe round for one automatic group
+    /// of the running published generation. The returned snapshot is from the
+    /// single owning group task after a committed round; concurrent requests
+    /// are coalesced with an in-flight or newly started round and never run
+    /// overlapping probes for that group. The wait holds no engine lock.
+    /// At most 16 requests are outstanding per group, including a request
+    /// that woke the current round; callers release their slot on completion,
+    /// cancellation or losing the generation. An accepted wakeup runs now and
+    /// measures the next scheduled wait from that round's commit.
+    /// Stopped engines, unknown or non-automatic groups and a full per-group
+    /// queue are rejected without resetting the periodic schedule. Calls made
+    /// just before reload or stop may fail with `GROUP_HEALTH_UNAVAILABLE`
+    /// when that generation is cancelled before committing. A committed round
+    /// containing failed probes is still a successful refresh with those
+    /// failures represented in the snapshot. Rust embedders can call this
+    /// operation directly and FFI hosts through `runtime.probe_group_now`.
+    /// It is not exposed through YAML, CLI or loopback control.
+    pub async fn probe_group_now(
+        &self,
+        group: &str,
+    ) -> Result<FullGroupHealthSnapshot, RuntimeError> {
+        let runtime = {
+            let control = self.inner.lock();
+            control.published.health.clone()
+        };
+        let Some(runtime) = runtime else {
+            return Err(health::probe_generation_unavailable());
+        };
+        runtime.probe_group_now(group).await
+    }
+
     pub fn status(&self) -> FullStatus {
         let control = self.inner.lock();
         let (state, mixed_address) = match control.running.as_ref() {
@@ -820,18 +859,15 @@ fn explain_candidate(
             }
         }
     }
-    let observed = if decision.action == ProfileAction::NamedProxy {
+    let mut observed = if decision.action == ProfileAction::NamedProxy {
         health
             .map(|runtime| runtime.group_input(&decision.target))
             .unwrap_or_default()
     } else {
         GroupInput::new()
     };
-    let input = GroupInput {
-        node_health: observed.node_health,
-        selections: selections.clone(),
-    };
-    let plan = match config.resolve_context_plan(&ctx, &decision, &input) {
+    observed.selections = selections.clone();
+    let plan = match config.resolve_context_plan(&ctx, &decision, &observed) {
         Ok(plan) => plan,
         Err(error) => {
             out["plan"] = json!({"kind": "unavailable", "dial_upstream": false});
@@ -877,7 +913,7 @@ fn explain_candidate(
             }
         }
         ProfileRoutePlan::Group(group_plan) => {
-            explain_group(out, config, &input, &group_plan, trust)
+            explain_group(out, config, &observed, &group_plan, trust)
         }
     }
 }

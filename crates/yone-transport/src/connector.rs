@@ -7,7 +7,7 @@
 //! | Protocol | Transport layers |
 //! | --- | --- |
 //! | Shadowsocks AEAD | direct TCP (AEAD is the encryption layer) |
-//! | Trojan | TCP + strict TLS |
+//! | Trojan | TCP + strict TLS, optionally inside RFC 6455 WebSocket |
 //! | VLESS | TCP + TLS (default), raw TCP (explicit `without_tls`), plain WebSocket, or WebSocket + TLS (WSS) |
 //!
 //! TLS is enabled by default for Trojan and VLESS and always uses WebPKI roots
@@ -40,7 +40,7 @@ pub enum OutboundProtocol {
         /// Final destination embedded in the first encrypted chunk.
         target: TargetAddr,
     },
-    /// Trojan TCP over TLS to `target`.
+    /// Trojan to `target` over strict TLS with an optional WebSocket layer.
     Trojan {
         /// Pre-derived authentication credential.
         config: TrojanConfig,
@@ -163,11 +163,15 @@ impl TransportConfig {
 
     /// Wrap the transport in an RFC 6455 WebSocket layer using `config`.
     ///
-    /// Supported for VLESS only: combined with TLS it yields VLESS over WSS;
-    /// after [`TransportConfig::without_tls`] it yields VLESS over plain WS.
-    /// Trojan and Shadowsocks reject WebSocket wrapping as non-standard.
+    /// Supported for VLESS and Trojan. With TLS, both yield a WebSocket
+    /// upgrade inside the encrypted connection (WSS). VLESS may also use plain
+    /// WebSocket after [`TransportConfig::without_tls`]. Trojan always keeps
+    /// its mandatory TLS layer; Shadowsocks rejects WebSocket wrapping.
     pub fn with_websocket(mut self, config: WebSocketConfig) -> Result<Self> {
-        if !matches!(self.protocol, OutboundProtocol::Vless { .. }) {
+        if !matches!(
+            self.protocol,
+            OutboundProtocol::Vless { .. } | OutboundProtocol::Trojan { .. }
+        ) {
             return Err(ConfigError::UnsupportedCombination.into());
         }
         self.websocket = Some(config);
@@ -185,7 +189,7 @@ impl TransportConfig {
     pub fn validate(&self) -> Result<()> {
         let ok = match &self.protocol {
             OutboundProtocol::Shadowsocks { .. } => self.tls.is_none() && self.websocket.is_none(),
-            OutboundProtocol::Trojan { .. } => self.tls.is_some() && self.websocket.is_none(),
+            OutboundProtocol::Trojan { .. } => self.tls.is_some(),
             OutboundProtocol::Vless { .. } => true,
         };
         if ok {

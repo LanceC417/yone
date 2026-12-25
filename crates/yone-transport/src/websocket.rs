@@ -37,6 +37,21 @@ const MAX_FRAME_SIZE_LIMIT: usize = 256 * 1024 * 1024;
 const MAX_MESSAGE_SIZE_LIMIT: usize = 1024 * 1024 * 1024;
 const MAX_HANDSHAKE_SIZE_LIMIT: usize = 1024 * 1024;
 const MAX_PATH_LEN: usize = 8192;
+const MAX_CUSTOM_HEADERS: usize = 16;
+const MAX_CUSTOM_HEADER_NAME_BYTES: usize = 64;
+const MAX_CUSTOM_HEADER_VALUE_BYTES: usize = 256;
+const RESERVED_CUSTOM_HEADER_NAMES: [&str; 10] = [
+    "host",
+    "upgrade",
+    "connection",
+    "content-length",
+    "transfer-encoding",
+    "proxy-authorization",
+    "proxy-connection",
+    "keep-alive",
+    "te",
+    "trailer",
+];
 /// Application bytes accepted per `poll_write` (one complete masked binary frame).
 const WRITE_CHUNK_SIZE: usize = 16 * 1024;
 const IO_BUFFER_SIZE: usize = 8 * 1024;
@@ -50,13 +65,37 @@ const MAX_CONTROL_ONLY_READS_PER_POLL: usize = 8;
 ///
 /// Construct with [`WebSocketConfig::new`] or [`WebSocketConfig::for_host`];
 /// the fields are private so invalid paths/Host values cannot be injected later.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WebSocketConfig {
     path: String,
     host_header: String,
+    headers: Vec<(String, String)>,
     max_frame_size: usize,
     max_message_size: usize,
     max_handshake_size: usize,
+}
+
+impl fmt::Debug for WebSocketConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Custom header values can carry credentials. Keep their names
+        // observable for diagnostics without rendering any value bytes.
+        f.debug_struct("WebSocketConfig")
+            .field("path", &self.path)
+            .field("host_header", &self.host_header)
+            .field(
+                "custom_header_names",
+                &self
+                    .headers
+                    .iter()
+                    .map(|(name, _)| name)
+                    .collect::<Vec<_>>(),
+            )
+            .field("custom_header_values", &"<redacted>")
+            .field("max_frame_size", &self.max_frame_size)
+            .field("max_message_size", &self.max_message_size)
+            .field("max_handshake_size", &self.max_handshake_size)
+            .finish()
+    }
 }
 
 impl WebSocketConfig {
@@ -76,6 +115,7 @@ impl WebSocketConfig {
         Ok(Self {
             path: path.to_owned(),
             host_header: host_header.to_owned(),
+            headers: Vec::new(),
             max_frame_size: DEFAULT_MAX_FRAME_SIZE,
             max_message_size: DEFAULT_MAX_MESSAGE_SIZE,
             max_handshake_size: DEFAULT_MAX_HANDSHAKE_SIZE,
@@ -103,6 +143,33 @@ impl WebSocketConfig {
     /// (or the derived canonical authority from [`WebSocketConfig::for_host`]).
     pub fn host_header(&self) -> &str {
         &self.host_header
+    }
+
+    /// Replace the optional custom headers sent after the fixed RFC 6455
+    /// opening handshake headers.
+    ///
+    /// At most 16 entries are accepted. Names are 1..=64 ASCII alphanumeric
+    /// or `-` bytes and must be unique ignoring ASCII case. Values are
+    /// 0..=256 bytes with no ASCII control bytes or DEL; bytes >= 0x80 are
+    /// passed through unchanged. The fixed handshake headers, the
+    /// `Sec-WebSocket-` namespace and hop-by-hop/proxy management names are
+    /// reserved and rejected. Each `name: value` pair is appended in iteration
+    /// order after `Sec-WebSocket-Version: 13`. Header values can contain
+    /// secrets, so `Debug` redacts them and validation errors never echo input.
+    /// Calling this again replaces, rather than extends, the previous set.
+    pub fn with_headers<I, K, V>(mut self, headers: I) -> Result<Self>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: AsRef<str>,
+        V: AsRef<str>,
+    {
+        let headers: Vec<(String, String)> = headers
+            .into_iter()
+            .map(|(name, value)| (name.as_ref().to_owned(), value.as_ref().to_owned()))
+            .collect();
+        validate_custom_headers(&headers)?;
+        self.headers = headers;
+        Ok(self)
     }
 
     /// Maximum incoming frame payload size in bytes.
@@ -180,6 +247,33 @@ fn validate_request_path(path: &str) -> std::result::Result<(), WebSocketError> 
     let lower = path.to_ascii_lowercase();
     if lower.contains("%00") || lower.contains("%0d") || lower.contains("%0a") {
         return Err(WebSocketError::InvalidPath);
+    }
+    Ok(())
+}
+
+fn validate_custom_headers(
+    headers: &[(String, String)],
+) -> std::result::Result<(), WebSocketError> {
+    if headers.len() > MAX_CUSTOM_HEADERS {
+        return Err(WebSocketError::InvalidCustomHeaders);
+    }
+    let mut seen: Vec<&str> = Vec::with_capacity(headers.len());
+    for (name, value) in headers {
+        let valid_name = !name.is_empty()
+            && name.len() <= MAX_CUSTOM_HEADER_NAME_BYTES
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        let lower = name.to_ascii_lowercase();
+        let reserved = lower.starts_with("sec-websocket-")
+            || RESERVED_CUSTOM_HEADER_NAMES.contains(&lower.as_str());
+        if !valid_name || reserved || seen.iter().any(|prev| prev.eq_ignore_ascii_case(name)) {
+            return Err(WebSocketError::InvalidCustomHeaders);
+        }
+        if value.len() > MAX_CUSTOM_HEADER_VALUE_BYTES
+            || !value.bytes().all(|b| b >= 0x20 && b != 0x7f)
+        {
+            return Err(WebSocketError::InvalidCustomHeaders);
+        }
+        seen.push(name);
     }
     Ok(())
 }
@@ -495,7 +589,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
     ///
     /// Sends `GET <path> HTTP/1.1` with exactly the required WebSocket headers
     /// (`Host`, `Upgrade: websocket`, `Connection: Upgrade`, random
-    /// `Sec-WebSocket-Key` and `Sec-WebSocket-Version: 13`), then strictly
+    /// `Sec-WebSocket-Key` and `Sec-WebSocket-Version: 13`), optionally followed
+    /// by the validated custom headers supplied through
+    /// [`WebSocketConfig::with_headers`], then strictly
     /// validates the `101 Switching Protocols` response. Bytes received after
     /// the HTTP header are retained as the start of the frame stream.
     pub async fn handshake(mut stream: S, config: &WebSocketConfig) -> Result<Self>
@@ -507,6 +603,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
         if !validate_authority(&config.host_header) {
             return Err(WebSocketError::InvalidHostHeader.into());
         }
+        validate_custom_headers(&config.headers)?;
         let key = generate_client_key()?;
         let mut request = Vec::with_capacity(256);
         request.extend_from_slice(b"GET ");
@@ -517,7 +614,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketStream<S> {
             b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ",
         );
         request.extend_from_slice(key.as_bytes());
-        request.extend_from_slice(b"\r\nSec-WebSocket-Version: 13\r\n\r\n");
+        request.extend_from_slice(b"\r\nSec-WebSocket-Version: 13\r\n");
+        for (name, value) in &config.headers {
+            request.extend_from_slice(name.as_bytes());
+            request.extend_from_slice(b": ");
+            request.extend_from_slice(value.as_bytes());
+            request.extend_from_slice(b"\r\n");
+        }
+        request.extend_from_slice(b"\r\n");
         stream.write_all(&request).await?;
         stream.flush().await?;
 
@@ -1354,6 +1458,192 @@ mod tests {
             .clone()
             .with_max_handshake_size(MAX_HANDSHAKE_SIZE_LIMIT + 1)
             .is_err());
+    }
+
+    #[test]
+    fn custom_headers_are_bounded_validated_and_redacted() {
+        let base = WebSocketConfig::new("/ws", "example.com:443").unwrap();
+        let default = base
+            .clone()
+            .with_headers(Vec::<(String, String)>::new())
+            .unwrap();
+        assert_eq!(default, base);
+        assert_eq!(format!("{default:?}").matches("<redacted>").count(), 1);
+
+        let long_name = format!("X-{}", "a".repeat(62));
+        let long_value = "v".repeat(MAX_CUSTOM_HEADER_VALUE_BYTES);
+        assert_eq!(long_name.len(), MAX_CUSTOM_HEADER_NAME_BYTES);
+        let full: Vec<(String, String)> = (0..MAX_CUSTOM_HEADERS)
+            .map(|i| (format!("X-H{i:02}"), long_value.clone()))
+            .collect();
+        let valid = base.clone().with_headers(full).unwrap();
+        assert_eq!(valid.headers.len(), MAX_CUSTOM_HEADERS);
+        assert!(base
+            .clone()
+            .with_headers([(long_name.as_str(), long_value.as_str())])
+            .is_ok());
+        // Non-ASCII UTF-8 bytes >= 0x80 are passed through, matching the
+        // runtime header model; ASCII controls and DEL remain forbidden.
+        assert!(base.clone().with_headers([("X-Unicode", "café")]).is_ok());
+        assert!(base
+            .clone()
+            .with_headers([("X-Padded", "  padded value ")])
+            .is_ok());
+        assert!(base.clone().with_headers([("X-Empty", "")]).is_ok());
+
+        let secret = "Bearer synthetic-ws-header-secret";
+        let marked = base
+            .clone()
+            .with_headers([("Authorization", secret), ("X-Trace", "trace-marker")])
+            .unwrap();
+        let debug = format!("{marked:?}");
+        assert!(debug.contains("Authorization") && debug.contains("X-Trace"));
+        assert!(debug.contains("<redacted>") && debug.contains("custom_header_names"));
+        assert!(!debug.contains(secret) && !debug.contains("trace-marker"));
+        let replaced = marked.clone().with_headers([("X-New", "fresh")]).unwrap();
+        assert_eq!(replaced.headers.len(), 1);
+        assert_eq!(replaced.headers[0].0, "X-New");
+        assert_eq!(
+            replaced,
+            base.clone().with_headers([("X-New", "fresh")]).unwrap()
+        );
+
+        let check_rejected = |headers: Vec<(String, String)>, label: &str| {
+            let err = base.clone().with_headers(headers).unwrap_err();
+            assert_eq!(err.code(), "TRANSPORT_WS_INVALID_CUSTOM_HEADERS", "{label}");
+            assert!(matches!(
+                err,
+                TransportError::WebSocket(WebSocketError::InvalidCustomHeaders)
+            ));
+            assert!(
+                !format!("{err:?}").contains("synthetic-secret"),
+                "{label}: leaked"
+            );
+        };
+        let pair = |name: String, value: String| vec![(name, value)];
+        for name in [
+            String::new(),
+            "Bad Header".into(),
+            "X:Bad".into(),
+            "X_Bad".into(),
+            "X-é".into(),
+            "X-Tab\t".into(),
+            format!("X-{}", "a".repeat(63)),
+        ] {
+            check_rejected(pair(name, "synthetic-secret".into()), "invalid name");
+        }
+        for value in [
+            "synthetic-secret\r\nX-Injected: yes".into(),
+            "synthetic-secret\n".into(),
+            "synthetic-secret\tvalue".into(),
+            "synthetic-secret\u{7f}".into(),
+            "synthetic-secret\u{1f}".into(),
+            format!(
+                "synthetic-secret{}",
+                "v".repeat(MAX_CUSTOM_HEADER_VALUE_BYTES)
+            ),
+        ] {
+            check_rejected(pair("X-Value".into(), value), "invalid value");
+        }
+        check_rejected(
+            vec![
+                ("X-Duplicate".into(), "synthetic-secret".into()),
+                ("x-duplicate".into(), "other".into()),
+            ],
+            "duplicate ignoring ASCII case",
+        );
+        let mut too_many: Vec<(String, String)> = (0..=MAX_CUSTOM_HEADERS)
+            .map(|i| (format!("X-Many-{i}"), "synthetic-secret".into()))
+            .collect();
+        check_rejected(too_many.clone(), "too many");
+        too_many.truncate(MAX_CUSTOM_HEADERS);
+        for reserved in [
+            "Host",
+            "UPGRADE",
+            "connection",
+            "Content-Length",
+            "transfer-encoding",
+            "Proxy-Authorization",
+            "Proxy-Connection",
+            "Keep-Alive",
+            "TE",
+            "Trailer",
+            "Sec-WebSocket-Key",
+            "sec-websocket-version",
+            "Sec-WebSocket-Extensions",
+            "Sec-WebSocket-Protocol",
+            "Sec-WebSocket-Origin",
+        ] {
+            check_rejected(pair(reserved.into(), "synthetic-secret".into()), reserved);
+        }
+    }
+
+    #[tokio::test]
+    async fn handshake_appends_validated_custom_headers_after_fixed_headers() {
+        let (client, mut server) = tokio::io::duplex(4096);
+        let config = WebSocketConfig::new("/ws?room=1", "example.com:80")
+            .unwrap()
+            .with_headers([
+                ("Authorization", "Bearer synthetic-ws-secret"),
+                ("X-Trace", "alpha  beta"),
+                ("X-Empty", ""),
+            ])
+            .unwrap();
+        let peer = tokio::spawn(async move {
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 512];
+            while find_header_end(&raw).is_none() {
+                let n = server.read(&mut buf).await.unwrap();
+                assert_ne!(n, 0, "client closed before completing request headers");
+                raw.extend_from_slice(&buf[..n]);
+            }
+            assert_eq!(
+                find_header_end(&raw).map(|idx| idx + 4),
+                Some(raw.len()),
+                "unexpected bytes after client request headers"
+            );
+            let text = std::str::from_utf8(&raw).unwrap();
+            let key = text
+                .split("\r\n")
+                .find_map(|line| line.strip_prefix("Sec-WebSocket-Key: "))
+                .expect("Sec-WebSocket-Key request header");
+            let response = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+                websocket_accept(key)
+            );
+            server.write_all(response.as_bytes()).await.unwrap();
+            server.flush().await.unwrap();
+            raw
+        });
+        let deadline = std::time::Duration::from_secs(2);
+        let _stream = tokio::time::timeout(deadline, WebSocketStream::handshake(client, &config))
+            .await
+            .expect("client handshake timed out")
+            .expect("client handshake failed");
+        let raw = tokio::time::timeout(deadline, peer)
+            .await
+            .expect("peer timed out")
+            .unwrap();
+        let actual = std::str::from_utf8(&raw).unwrap();
+        let prefix = concat!(
+            "GET /ws?room=1 HTTP/1.1\r\n",
+            "Host: example.com:80\r\n",
+            "Upgrade: websocket\r\n",
+            "Connection: Upgrade\r\n",
+            "Sec-WebSocket-Key: "
+        );
+        let rest = actual.strip_prefix(prefix).expect("fixed handshake prefix");
+        let (key, tail) = rest.split_once("\r\n").expect("generated key line");
+        assert_eq!(key.len(), 24);
+        assert_eq!(
+            tail,
+            concat!(
+                "Sec-WebSocket-Version: 13\r\n",
+                "Authorization: Bearer synthetic-ws-secret\r\n",
+                "X-Trace: alpha  beta\r\n",
+                "X-Empty: \r\n\r\n"
+            )
+        );
     }
 
     #[test]

@@ -299,8 +299,9 @@ async fn reject_pass_vmess_and_unsupported_transports_fail_closed_without_dialin
         "proxies:\n",
         "  - {{name: vmess-node, type: vmess, server: 127.0.0.1, port: {port}, uuid: {uuid}, alterId: 0, cipher: auto}}\n",
         "  - {{name: ss-bad, type: ss, server: 127.0.0.1, port: {port}, cipher: aes-192-gcm, password: synthetic-ss-secret}}\n",
-        "  - {{name: trojan-ws, type: trojan, server: 127.0.0.1, port: {port}, password: synthetic-trojan-secret, tls: true, network: ws, ws-opts: {{path: /trojan}}}}\n",
-        "  - {{name: vless-vision, type: vless, server: 127.0.0.1, port: {port}, uuid: {uuid}, flow: xtls-rprx-vision, tls: true}}\n"
+        "  - {{name: trojan-ws-header, type: trojan, server: 127.0.0.1, port: {port}, password: synthetic-trojan-secret, tls: true, network: ws, ws-opts: {{path: /trojan, headers: {{Host: blocked}}}}}}\n",
+        "  - {{name: vless-vision, type: vless, server: 127.0.0.1, port: {port}, uuid: {uuid}, flow: xtls-rprx-vision, tls: true}}\n",
+        "  - {{name: trojan-grpc, type: trojan, server: 127.0.0.1, port: {port}, password: synthetic-trojan-secret, tls: true, network: grpc, grpc-opts: {{grpc-service-name: svc}}}}\n"
     ), port = port, uuid = uuid);
     // Automatic-group validation is covered separately; this fixture exercises
     // per-node unsupported protocols on direct rules.
@@ -315,8 +316,9 @@ async fn reject_pass_vmess_and_unsupported_transports_fail_closed_without_dialin
             "  - DOMAIN,pass.invalid,REJECT\n",
             "  - DOMAIN,vmess.invalid,vmess-node\n",
             "  - DOMAIN,ss.invalid,ss-bad\n",
-            "  - DOMAIN,trojan.invalid,trojan-ws\n",
+            "  - DOMAIN,trojan.invalid,trojan-ws-header\n",
             "  - DOMAIN,vless.invalid,vless-vision\n",
+            "  - DOMAIN,trojan-grpc.invalid,trojan-grpc\n",
             "  - IP-CIDR,127.0.0.1/32,DIRECT\n",
             "  - MATCH,REJECT\n"
         ),
@@ -418,10 +420,11 @@ async fn reject_pass_vmess_and_unsupported_transports_fail_closed_without_dialin
     );
 
     // SOCKS5 inbound also reports unsupported generically, without DIRECT fallback.
-    for (host, expected_node, expected_proto) in [
-        ("ss.invalid", "ss-bad", "ss"),
-        ("trojan.invalid", "trojan-ws", "trojan"),
-        ("vless.invalid", "vless-vision", "vless"),
+    for (host, expected_node, expected_proto, expected_proto_unsupported) in [
+        ("ss.invalid", "ss-bad", "ss", 1),
+        ("trojan.invalid", "trojan-ws-header", "trojan", 1),
+        ("vless.invalid", "vless-vision", "vless", 1),
+        ("trojan-grpc.invalid", "trojan-grpc", "trojan", 2),
     ] {
         let (stream, reply) = socks_connect(proxy, host, 443).await;
         assert_eq!(reply[1], 1, "{host}: SOCKS failure code");
@@ -441,12 +444,12 @@ async fn reject_pass_vmess_and_unsupported_transports_fail_closed_without_dialin
                 .by_protocol
                 .get(expected_proto)
                 .map(|p| p.unsupported),
-            Some(1)
+            Some(expected_proto_unsupported)
         );
     }
-    stats = wait_stats(&engine, "all unsupported", |s| s.legacy.unsupported == 4).await;
+    stats = wait_stats(&engine, "all unsupported", |s| s.legacy.unsupported == 5).await;
     assert_eq!(stats.legacy.rejected, 3);
-    assert_eq!(stats.legacy.accepted, 7);
+    assert_eq!(stats.legacy.accepted, 8);
     assert_eq!(stats.legacy.direct, 0);
     assert_eq!(stats.legacy.proxied, 0);
     assert_eq!(stats.legacy.failed, 0);
@@ -1656,5 +1659,257 @@ async fn missing_dns_or_identity_facts_fail_closed_while_supplied_context_facts_
     assert_eq!(stats.legacy.failed, 0);
     assert_eq!(echo.hits.load(Ordering::SeqCst), 2);
     let _ = timeout(IO, peer_engine.stop()).await.unwrap();
+    echo.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_port_routes_real_sessions_by_bound_listener_and_offline_explain_fails_closed() {
+    let echo = spawn_echo().await;
+    // Reserve an ephemeral loopback port, then ask the engine to bind exactly
+    // that port so the rule can distinguish it from its adjacent value.
+    let listener_port = {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        probe.local_addr().unwrap().port()
+    };
+    let other_port = if listener_port == 65535 {
+        65534
+    } else {
+        listener_port + 1
+    };
+    let source = yaml(
+        "",
+        "",
+        &format!(
+            "  - IN-PORT,{other_port},REJECT\n  - IN-PORT,{listener_port},DIRECT\n  - MATCH,REJECT\n"
+        ),
+    )
+    .replace("mixed-port: 0", &format!("mixed-port: {listener_port}"));
+    let (engine, proxy) = started(&source).await;
+    assert_eq!(proxy.port(), listener_port);
+
+    // Offline explain has no listener socket, so the first rule is Unknown and
+    // the runtime refuses to invent either the bound port or a fallback route.
+    let explained = engine.explain("example.com", 80).unwrap();
+    assert_eq!(explained["executable"], false);
+    assert_eq!(explained["reason"], "ROUTE_CONTEXT_UNAVAILABLE");
+    assert_eq!(
+        explained["unavailable_fields"],
+        serde_json::json!(["in_port"])
+    );
+    assert_eq!(explained["context_rule_index"], 1);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 0);
+
+    // HTTP CONNECT: the adjacent-port REJECT rule must not fire; the exact
+    // bound local port selects DIRECT through the second rule.
+    let (mut tunnel, head) = http_connect(proxy, &format!("127.0.0.1:{}", echo.addr.port())).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 200 "),
+        "CONNECT response: {}",
+        String::from_utf8_lossy(&head)
+    );
+    let payload = b"in-port-http-connect-direct";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    assert_eq!(echoed, payload);
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    let stats = wait_stats(&engine, "in-port HTTP CONNECT direct", |s| {
+        s.legacy.direct == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 1);
+
+    // SOCKS5 uses the same accepted socket's local port fact.
+    let (mut tunnel, reply) = socks_connect(proxy, "127.0.0.1", echo.addr.port()).await;
+    assert_eq!(reply, [5, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+    let payload = b"in-port-socks5-direct";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    assert_eq!(echoed, payload);
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    let stats = wait_stats(&engine, "in-port SOCKS5 direct", |s| s.legacy.direct == 2).await;
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 2);
+
+    // Plain HTTP forwarding is a separate route-resolution call site and must
+    // receive the same local listener fact.
+    let origin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin_addr = origin_listener.local_addr().unwrap();
+    let origin = tokio::spawn(async move {
+        let Ok((mut stream, _)) = origin_listener.accept().await else {
+            return;
+        };
+        let _head = read_head(&mut stream).await;
+        let body = b"in-port-origin-response";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes()).await;
+        let _ = stream.write_all(body).await;
+        let _ = stream.shutdown().await;
+    });
+    let mut client = timeout(IO, TcpStream::connect(proxy))
+        .await
+        .unwrap()
+        .unwrap();
+    let request = format!(
+        "GET http://{origin_addr}/in-port?x=1 HTTP/1.1\r\nHost: ignored.invalid\r\nProxy-Connection: close\r\n\r\n"
+    );
+    timeout(IO, client.write_all(request.as_bytes()))
+        .await
+        .unwrap()
+        .unwrap();
+    let response = read_to_end_timed(&mut client).await;
+    assert!(
+        response.starts_with(b"HTTP/1.1 200 OK\r\n"),
+        "origin response: {}",
+        String::from_utf8_lossy(&response)
+    );
+    assert!(response.ends_with(b"in-port-origin-response"));
+    let _ = client.shutdown().await;
+    drop(client);
+    let stats = wait_stats(&engine, "in-port plain HTTP direct", |s| {
+        s.legacy.direct == 3
+    })
+    .await;
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.unsupported, 0);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 2);
+    origin.abort();
+    let _ = timeout(IO, engine.stop()).await.unwrap();
+    echo.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_ip_cidr_routes_real_sessions_by_bound_listener_address_and_offline_explain_fails_closed(
+) {
+    let echo = spawn_echo().await;
+    let source = yaml(
+        "",
+        "",
+        "  - IN-IP-CIDR,127.0.0.2/32,REJECT\n  - IN-IP-CIDR,127.0.0.0/8,DIRECT\n  - MATCH,REJECT\n",
+    );
+    let (engine, proxy) = started(&source).await;
+    assert_eq!(proxy.ip(), std::net::IpAddr::V4(Ipv4Addr::LOCALHOST));
+
+    // Offline explain has no accepted listener socket: it cannot invent the
+    // local address from the configured bind-address or destination host.
+    let explained = engine.explain("example.com", 80).unwrap();
+    assert_eq!(explained["executable"], false);
+    assert_eq!(explained["reason"], "ROUTE_CONTEXT_UNAVAILABLE");
+    assert_eq!(
+        explained["unavailable_fields"],
+        serde_json::json!(["in_ip"])
+    );
+    assert_eq!(explained["context_rule_index"], 1);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 0);
+
+    // HTTP CONNECT: the adjacent-address REJECT rule does not fire; the
+    // socket accepted on 127.0.0.1 selects DIRECT through the /8 rule.
+    let (mut tunnel, head) = http_connect(proxy, &format!("127.0.0.1:{}", echo.addr.port())).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 200 "),
+        "CONNECT response: {}",
+        String::from_utf8_lossy(&head)
+    );
+    let payload = b"in-ip-http-connect-direct";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    assert_eq!(echoed, payload);
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    let stats = wait_stats(&engine, "in-ip HTTP CONNECT direct", |s| {
+        s.legacy.direct == 1
+    })
+    .await;
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(stats.legacy.unsupported, 0);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 1);
+
+    // SOCKS5 receives the same local address from its accepted socket.
+    let (mut tunnel, reply) = socks_connect(proxy, "127.0.0.1", echo.addr.port()).await;
+    assert_eq!(reply, [5, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+    let payload = b"in-ip-socks5-direct";
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    assert_eq!(echoed, payload);
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    let stats = wait_stats(&engine, "in-ip SOCKS5 direct", |s| s.legacy.direct == 2).await;
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(stats.legacy.unsupported, 0);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 2);
+
+    // Plain HTTP forwarding is a separate route-resolution call site and must
+    // receive the same accepted socket's local address.
+    let origin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin_addr = origin_listener.local_addr().unwrap();
+    let origin = tokio::spawn(async move {
+        let Ok((mut stream, _)) = origin_listener.accept().await else {
+            return;
+        };
+        let _head = read_head(&mut stream).await;
+        let body = b"in-ip-origin-response";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes()).await;
+        let _ = stream.write_all(body).await;
+        let _ = stream.shutdown().await;
+    });
+    let mut client = timeout(IO, TcpStream::connect(proxy))
+        .await
+        .unwrap()
+        .unwrap();
+    let request = format!(
+        "GET http://{origin_addr}/in-ip?x=1 HTTP/1.1\r\nHost: ignored.invalid\r\nProxy-Connection: close\r\n\r\n"
+    );
+    timeout(IO, client.write_all(request.as_bytes()))
+        .await
+        .unwrap()
+        .unwrap();
+    let response = read_to_end_timed(&mut client).await;
+    assert!(
+        response.starts_with(b"HTTP/1.1 200 OK\r\n"),
+        "origin response: {}",
+        String::from_utf8_lossy(&response)
+    );
+    assert!(response.ends_with(b"in-ip-origin-response"));
+    let _ = client.shutdown().await;
+    drop(client);
+    let stats = wait_stats(&engine, "in-ip plain HTTP direct", |s| s.legacy.direct == 3).await;
+    assert_eq!(stats.legacy.proxied, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.unsupported, 0);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 2);
+    origin.abort();
+    let _ = timeout(IO, engine.stop()).await.unwrap();
     echo.close();
 }

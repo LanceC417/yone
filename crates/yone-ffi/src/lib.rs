@@ -4,6 +4,10 @@
 //! string must be released with yone_string_free. No Rust type, Tokio handle
 //! or unwinding panic crosses the ABI boundary.
 
+// The additive capabilities projection is deeply nested JSON; keep its
+// declarative fixture and response under one explicit macro recursion budget.
+#![recursion_limit = "256"]
+
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::Deserialize;
 use serde_json::error::Category;
@@ -16,7 +20,9 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use yone_core::{ConfigError, RouteError};
-use yone_runtime::{RuntimeEngine, RuntimeError, RuntimeStatus};
+use yone_runtime::{
+    FullGroupHealthSnapshot, FullHealthSnapshot, RuntimeEngine, RuntimeError, RuntimeStatus,
+};
 
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 
@@ -218,6 +224,25 @@ struct ReloadParams {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct InvalidateDnsHostParams {
+    runtime: u64,
+    host: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InvalidateDnsSubtreeParams {
+    runtime: u64,
+    apex: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InvalidateDnsHostTypeParams {
+    runtime: u64,
+    host: String,
+    record_type: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ExplainParams {
     runtime: u64,
     host: String,
@@ -229,6 +254,12 @@ struct SelectGroupParams {
     runtime: u64,
     group: String,
     member: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProbeGroupParams {
+    runtime: u64,
+    group: String,
 }
 
 #[derive(Debug)]
@@ -365,6 +396,122 @@ impl RuntimeHandle {
         }))
     }
 
+    // Health is a pure read of the already-published generation. It does not
+    // start probes or take the lifecycle gate, and retirement still rejects
+    // calls that find this handle unavailable.
+    fn health(&self) -> Result<FullHealthSnapshot, ApiError> {
+        self.ensure_available()?;
+        self.engine.health().ok_or_else(|| {
+            ApiError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.health requires yone-profile: full-v2",
+            )
+        })
+    }
+
+    // On-demand probing is an action, not an observation: it waits for one
+    // committed automatic-group round. It deliberately does not hold the
+    // lifecycle gate across that await, so a concurrent stop, reload or
+    // destroy can cancel the retired generation's waiters. At most 16
+    // outstanding requests per group are admitted by the runtime itself.
+    async fn probe_group_now(&self, group: &str) -> Result<FullGroupHealthSnapshot, ApiError> {
+        self.ensure_available()?;
+        self.engine
+            .probe_group_now(group)
+            .await
+            .map_err(ApiError::from)
+    }
+
+    // Cache observations use the same pure read / retirement check as health.
+    // No live resolver is represented by a successful JSON null payload.
+    fn dns_cache_stats(&self) -> Result<Value, ApiError> {
+        self.ensure_available()?;
+        if !self.engine.is_full() {
+            return Err(ApiError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.dns_cache_stats requires yone-profile: full-v2",
+            ));
+        }
+        Ok(json!(self.engine.dns_cache_stats()))
+    }
+
+    // Explicit invalidation changes resolver-owned cache state, so it shares
+    // the lifecycle gate with start, stop, reload, groups and destroy.
+    async fn clear_dns_cache(&self) -> Result<Value, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        if !self.engine.is_full() {
+            return Err(ApiError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.clear_dns_cache requires yone-profile: full-v2",
+            ));
+        }
+        Ok(json!({ "cleared": self.engine.clear_dns_cache() }))
+    }
+
+    // Reclaiming expired entries mutates resolver-owned cache state and uses
+    // the same lifecycle gate as clear. Only the count is returned; JSON null
+    // means no resolver is currently published, while zero means a selected
+    // resolver had nothing expired. No hostnames or cached data are exposed.
+    async fn purge_expired_dns_cache(&self) -> Result<Value, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        if !self.engine.is_full() {
+            return Err(ApiError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.purge_expired_dns_cache requires yone-profile: full-v2",
+            ));
+        }
+        Ok(json!({ "removed": self.engine.purge_expired_dns_cache() }))
+    }
+
+    // Selective invalidation also changes resolver-owned cache state and shares
+    // the lifecycle gate with clear, reload and stop. The runtime facade owns
+    // canonical host validation and fixed non-reflective errors; the FFI adds
+    // no cache or second validation dialect and never echoes the requested host.
+    async fn invalidate_dns_host(&self, host: &str) -> Result<Value, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        let invalidated = self
+            .engine
+            .invalidate_dns_host(host)
+            .map_err(ApiError::from)?;
+        Ok(json!({ "invalidated": invalidated }))
+    }
+
+    // Subtree invalidation removes resolver-owned cache entries and shares
+    // the same lifecycle gate with clear, reload, stop and exact-host
+    // invalidation. The runtime facade owns validation and fixed errors; the
+    // FFI adds no cache or validation dialect and never echoes the requested
+    // apex, which the runtime also rejects when it is a root or wildcard.
+    async fn invalidate_dns_subtree(&self, apex: &str) -> Result<Value, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        let invalidated = self
+            .engine
+            .invalidate_dns_subtree(apex)
+            .map_err(ApiError::from)?;
+        Ok(json!({ "invalidated": invalidated }))
+    }
+
+    // Typed invalidation changes resolver-owned cache state under the same
+    // lifecycle gate. Both selector and host are passed unchanged to the
+    // runtime facade; FFI adds neither normalization nor a second cache and
+    // never echoes either input.
+    async fn invalidate_dns_host_type(
+        &self,
+        host: &str,
+        record_type: &str,
+    ) -> Result<Value, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        let invalidated = self
+            .engine
+            .invalidate_dns_host_type(host, record_type)
+            .map_err(ApiError::from)?;
+        Ok(json!({ "invalidated": invalidated }))
+    }
+
     async fn select_group(
         &self,
         group: &str,
@@ -482,6 +629,185 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                     "core.capabilities takes no params",
                 ));
             }
+            let expected_status = json!({
+                "optional": true,
+                "default_range": {"min": 200, "max": 299},
+                "explicit_integer_range": {"min": 200, "max": 599},
+                "explicit_wildcard": "*",
+                "explicit_expression": {
+                    "max_chars": 127,
+                    "code_range": {"min": 200, "max": 599},
+                    "separators": ["/", "-"],
+                    "ranges": "ascending inclusive"
+                }
+            });
+            let probe_headers = json!({
+              "config_key": "headers",
+              "optional": true,
+              "null_uses_empty": true,
+              "default": {},
+              "max_entries": 16,
+              "name": {
+                "encoding": "ASCII",
+                "syntax": "HTTP token",
+                "min_bytes": 1,
+                "max_bytes": 64,
+                "unique_ignoring_ascii_case": true
+              },
+              "value": {
+                "type": "string",
+                "ascii_only": true,
+                "min_bytes": 1,
+                "max_bytes": 1024,
+                "allowed_bytes": "0x20-0x7E or internal HTAB 0x09; first and last bytes 0x21-0x7E"
+              },
+              "combined_name_value_max_bytes": 8192,
+              "reserved_names_case_insensitive": [
+                "host", "user-agent", "accept", "connection", "content-length", "transfer-encoding",
+                "proxy-authorization", "proxy-connection", "keep-alive", "te", "trailer", "upgrade"
+              ],
+              "wire": "appended_after_fixed_probe_headers_on_each_probe",
+              "health_snapshots_exclude_headers": true
+            });
+            let max_failed_times = json!({
+                "config_key": "max-failed-times",
+                "optional": true,
+                "default": 1,
+                "integer_range": {"min": 1, "max": 255},
+                "scope": "consecutive_failed_probe_rounds_per_member_within_generation"
+            });
+            let probe_method = json!({
+                "config_key": "method",
+                "optional": true,
+                "default": "GET",
+                "allowed_values": ["GET", "HEAD", "OPTIONS", "POST"],
+                "scope": "http_request_method_for_each_health_probe_within_generation"
+            });
+            let health_probe_methods = json!(["runtime.probe_group_now"]);
+            let http_method_rules = json!({
+                "rule_condition": "HTTP-METHOD",
+                "allowed_values": ["CONNECT", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+                "exact_uppercase_only": true,
+                "fact_source": "parsed_outer_inbound_http_request_method",
+                "http_inbound": true,
+                "socks5_fact": "unavailable_fail_closed",
+                "http_explain_fact": "unavailable_fail_closed",
+                "short_circuit_three_valued": true,
+                "override_headers": false,
+                "tunnel_payload_inspection": false
+            });
+            let bounded_write_body = json!({
+                    "framing": "exactly_one_content_length",
+                    "max_body_bytes": 65536,
+                    "opaque_body": true,
+                    "fully_buffered_before_routing_or_upstream_dial": true,
+                    "transfer_encoding": false,
+                    "expect_continue": false,
+                    "streaming": false
+            });
+            let plain_http_forwarding = json!({
+                "methods": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"],
+                "bodyless_forward_methods": ["GET", "HEAD", "OPTIONS"],
+                "bounded_write_methods": ["POST", "PUT", "PATCH", "DELETE"],
+                "bounded_write_body": bounded_write_body.clone(),
+                "post": bounded_write_body
+            });
+            let inbound_authentication = json!({
+                "conditional": true,
+                "activation": {
+                    "config_key": "authentication",
+                    "default_enabled": false,
+                    "omitted_or_null": "open_unauthenticated"
+                },
+                "mechanisms": ["http_basic", "socks5_rfc1929"],
+                "protocols": ["http_connect", "http_forward_get_head", "http_forward_options", "http_forward_bounded_post", "http_forward_bounded_put", "http_forward_bounded_patch", "http_forward_bounded_delete", "socks5_connect"],
+                "tls_inbound": false,
+                "credential_count": {"min": 1, "max": 64},
+                "component_bytes": {"min": 1, "max": 255},
+                "printable_ascii": {"min": 33, "max": 126},
+                "identity": {"unique": true, "forbids_colon": true},
+                "route_identity": {
+                    "source": "verified_inbound_credential",
+                    "rule_condition": "IN-USER",
+                    "scope": "own_authenticated_session_only",
+                    "unauthenticated": "unavailable_fail_closed"
+                },
+                "http_basic": {
+                    "scheme_case_insensitive": true,
+                    "canonical_base64": true,
+                    "token_max_bytes": 684
+                },
+                "socks5": {
+                    "subnegotiation_version": 1,
+                    "method": 2
+                }
+            });
+            let cache_policy = json!({
+                "optional": true,
+                "default_enabled": true,
+                "boolean_or_mapping": true,
+                "null_uses_defaults": true,
+                "disabled_retains_bounds": true,
+                "fields": {
+                    "enabled": {"type": "boolean", "default": true},
+                    "max-entries": {"type": "integer", "min": 1, "max": 4096, "default": 1024},
+                    "min-ttl": {"type": "integer", "unit": "seconds", "min": 0, "max": 86400, "default": 0},
+                    "max-ttl": {"type": "integer", "unit": "seconds", "min": 1, "max": 86400, "default": 86400},
+                    "negative-ttl": {"type": "integer", "unit": "seconds", "min": 1, "max": 86400, "default": 60}
+                },
+                "constraints": ["min-ttl <= max-ttl"]
+            });
+            let dot_server_name = json!({
+                "config_form": "tls://IP[:port]?server_name=<ASCII DNS hostname>",
+                "optional_query": true,
+                "default_port": 853,
+                "endpoint_requirement": "numeric IP literal; no bootstrap or system lookup",
+                "explicit_identity": {
+                    "ascii_ldh_hostname": true,
+                    "lowercased": true,
+                    "max_bytes": 253,
+                    "label_min_bytes": 1,
+                    "label_max_bytes": 63,
+                    "allowed_label_bytes": "ASCII alphanumeric or hyphen; no leading or trailing hyphen",
+                    "final_label_requires_ascii_letter": true,
+                    "trailing_dot_allowed": false,
+                    "ip_literal_allowed": false
+                },
+                "query_parameters_allowed": ["server_name"],
+                "duplicate_or_additional_query_parameters": false,
+                "omitted_query_uses_ip_identity": true,
+                "verification": "existing strict rustls certificate and DNS server-name verification against the unchanged numeric peer"
+            });
+            let doh_bootstrap_hosts = json!({
+            "config_key": "dns.bootstrap-hosts",
+            "optional": true,
+            "null_uses_empty": true,
+            "default": {},
+            "max_hosts": 32,
+            "addresses_per_host": {"min": 1, "max": 8},
+            "hostname": {"syntax": "bounded ASCII DNS hostname", "canonicalization": "ASCII lowercase", "trailing_dot": false, "wildcards": false, "ip_literals": false, "ports": false, "unique_ignoring_ascii_case": true},
+            "addresses": {"ip_literals_only": true, "ports_allowed": false, "unique_per_host_after_canonicalization": true},
+            "scope": "DoH nameserver URLs and named tls:// DoT endpoints in dns.nameserver, dns.fallback and dns.nameserver-policy",
+            "effective_port": "DoH: one per hostname across all DoH lists, default 443; named DoT: each endpoint URI port, default 853",
+            "identity": "DoH: URL hostname remains TLS certificate identity and HTTP Host; named DoT: URI hostname or explicit server_name is TLS identity and SNI; mappings supply socket peers only",
+            "implicit_or_system_dns_bootstrap": false,
+            "unused_mappings_passed_to_resolver": false,
+            "scope_note": "DoH hostnames use all mapped addresses; named DoT URI hostnames require exactly one mapped IP address; numeric DoT peers are unchanged and ignore mappings keyed by server_name"
+            });
+            let resolver_limits = json!({
+                "optional": true,
+                "null_uses_defaults": true,
+                "fields": {
+                    "request-timeout-ms": {
+                        "type": "integer", "unit": "milliseconds", "min": 100, "max": 30000, "default": 5000,
+                        "scope": "per_transport_exchange_not_end_to_end_lookup"
+                    },
+                    "max-cname-depth": {
+                        "type": "integer", "min": 1, "max": 32, "default": 8,
+                        "scope": "cname_links_followed_inside_one_upstream_answer_not_across_queries"
+                    }
+                }
+            });
             Ok(json!({
                 "name": yone_core::NAME,
                 "version": yone_core::VERSION,
@@ -520,8 +846,19 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                     ],
                     "manual_group_selection": true,
                     "group_selection_methods": ["runtime.groups", "runtime.select_group"],
+                    "health_observation_methods": ["runtime.health"],
+                    "health_probe_methods": health_probe_methods,
+                    "dns_cache_observation_methods": ["runtime.dns_cache_stats"],
+                    "dns_cache_control_methods": ["runtime.clear_dns_cache"],
+                    "dns_cache_expiry_methods": ["runtime.purge_expired_dns_cache"],
+                    "dns_cache_selective_invalidation_methods": ["runtime.invalidate_dns_host"],
+                    "dns_cache_subtree_invalidation_methods": ["runtime.invalidate_dns_subtree"],
+                    "dns_cache_type_invalidation_methods": ["runtime.invalidate_dns_host_type"],
                     "atomic_reload": true,
                     "inbounds": ["mixed"],
+                    "inbound_authentication": inbound_authentication,
+                    "plain_http_forwarding": plain_http_forwarding,
+                    "http_method_rules": http_method_rules,
                     // These booleans mean the full-v2 runtime has a wired
                     // implementation, not that every configuration enables
                     // it. The nested objects state the actual conditions.
@@ -534,11 +871,23 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                             "requires_explicit_nameserver": true
                         },
                         "executable_transports": ["udp", "tcp", "tls", "https"],
+                        "cache_policy": cache_policy,
+                        "dot_server_name": dot_server_name,
+                "resolver_limits": resolver_limits,
+                "doh_bootstrap_hosts": doh_bootstrap_hosts,
+                        "fallback_policy": {
+                            "config_key": "dns.fallback-on",
+                            "default_triggers": ["transport-error", "server-failure"],
+                            "explicit_triggers": ["transport-error", "server-failure", "nxdomain", "empty"],
+                            "requires_explicit_fallback": true,
+                            "replaces_defaults": true
+                        },
                         "restrictions": [
                             "normal enhanced-mode only",
-                            "numeric nameserver endpoints only",
-                            "exact ASCII nameserver-policy hosts only",
-                            "no fallback, bootstrap or respect-rules routing"
+                            "numeric nameserver endpoints, except DoH hostnames and named tls:// DoT hostnames explicitly mapped by dns.bootstrap-hosts (DoT requires exactly one mapped IP)",
+                            "plain ASCII nameserver-policy exact names, '+.' suffixes or trailing '*' literal prefixes only",
+                            "dns.hosts exact names or leading '*.' suffix wildcards only",
+                            "explicit fallback nameservers only; dns.fallback-on selects a non-empty distinct list of transport-error/server-failure/nxdomain/empty triggers, requires those fallback nameservers and replaces the defaults; no legacy fallback-filter or implicit negative-answer fallback; no implicit bootstrap, default-nameserver bootstrap or respect-rules routing"
                         ]
                     },
                     "automatic_group_selection": true,
@@ -547,9 +896,31 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                         "kinds": ["url-test", "fallback", "load-balance"],
                         "requires": {
                             "health_url": true,
-                            "lazy": false,
+                            "lazy": {
+                                "config_key": "lazy",
+                                "optional": true,
+                                "null_uses_default": true,
+                                "default": true,
+                                "modes": {
+                                    "false": "eager_startup_and_interval_rounds",
+                                    "true": "explicit_on_demand_only_no_automatic_rounds_or_timers"
+                                },
+                                "retains_committed_observations_until_explicit_refresh": true
+                            },
                             "tolerance": 0,
-                            "flat_direct_executable_members": true
+                            // Compatibility lower bound shared by every kind.
+                            // Consult the inclusive per-kind ranges for what
+                            // each parser and runtime actually accepts.
+                            "tolerance_ranges": {
+                                "url-test": {"min": 0, "max": 255},
+                                "fallback": {"min": 0, "max": 0},
+                                "load-balance": {"min": 0, "max": 0}
+                            },
+                            "flat_direct_executable_members": true,
+                            "expected_status": expected_status,
+                            "max_failed_times": max_failed_times,
+                            "method": probe_method,
+                            "headers": probe_headers,
                         }
                     },
                     "udp": false,
@@ -669,6 +1040,53 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
             let rt = tokio_runtime()?;
             let groups = rt.block_on(handle.groups())?;
             Ok(groups)
+        }
+        "runtime.health" => {
+            let request: RuntimeParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            Ok(json!(handle.health()?))
+        }
+        "runtime.probe_group_now" => {
+            let request: ProbeGroupParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            let snapshot = rt.block_on(handle.probe_group_now(&request.group))?;
+            Ok(json!(snapshot))
+        }
+        "runtime.dns_cache_stats" => {
+            let request: RuntimeParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            handle.dns_cache_stats()
+        }
+        "runtime.clear_dns_cache" => {
+            let request: RuntimeParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            rt.block_on(handle.clear_dns_cache())
+        }
+        "runtime.purge_expired_dns_cache" => {
+            let request: RuntimeParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            rt.block_on(handle.purge_expired_dns_cache())
+        }
+        "runtime.invalidate_dns_host" => {
+            let request: InvalidateDnsHostParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            rt.block_on(handle.invalidate_dns_host(&request.host))
+        }
+        "runtime.invalidate_dns_subtree" => {
+            let request: InvalidateDnsSubtreeParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            rt.block_on(handle.invalidate_dns_subtree(&request.apex))
+        }
+        "runtime.invalidate_dns_host_type" => {
+            let request: InvalidateDnsHostTypeParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            rt.block_on(handle.invalidate_dns_host_type(&request.host, &request.record_type))
         }
         "runtime.select_group" => {
             let request: SelectGroupParams = params(envelope.params)?;
@@ -951,6 +1369,185 @@ mod tests {
         );
         assert_eq!(data["candidate"], true);
         assert_eq!(data["accepted"], false);
+        let expected_status = json!({
+                        "optional": true,
+                        "default_range": {"min": 200, "max": 299},
+                        "explicit_integer_range": {"min": 200, "max": 599},
+                        "explicit_wildcard": "*",
+                        "explicit_expression": {
+                            "max_chars": 127,
+                            "code_range": {"min": 200, "max": 599},
+                            "separators": ["/", "-"],
+                            "ranges": "ascending inclusive"
+                        }
+        });
+        let probe_headers = json!({
+          "config_key": "headers",
+          "optional": true,
+          "null_uses_empty": true,
+          "default": {},
+          "max_entries": 16,
+          "name": {
+            "encoding": "ASCII",
+            "syntax": "HTTP token",
+            "min_bytes": 1,
+            "max_bytes": 64,
+            "unique_ignoring_ascii_case": true
+          },
+          "value": {
+            "type": "string",
+            "ascii_only": true,
+            "min_bytes": 1,
+            "max_bytes": 1024,
+            "allowed_bytes": "0x20-0x7E or internal HTAB 0x09; first and last bytes 0x21-0x7E"
+          },
+          "combined_name_value_max_bytes": 8192,
+          "reserved_names_case_insensitive": [
+            "host", "user-agent", "accept", "connection", "content-length", "transfer-encoding",
+            "proxy-authorization", "proxy-connection", "keep-alive", "te", "trailer", "upgrade"
+          ],
+          "wire": "appended_after_fixed_probe_headers_on_each_probe",
+          "health_snapshots_exclude_headers": true
+        });
+        let max_failed_times = json!({
+            "config_key": "max-failed-times",
+            "optional": true,
+            "default": 1,
+            "integer_range": {"min": 1, "max": 255},
+            "scope": "consecutive_failed_probe_rounds_per_member_within_generation"
+        });
+        let probe_method = json!({
+            "config_key": "method",
+            "optional": true,
+            "default": "GET",
+            "allowed_values": ["GET", "HEAD", "OPTIONS", "POST"],
+            "scope": "http_request_method_for_each_health_probe_within_generation"
+        });
+        let health_probe_methods = json!(["runtime.probe_group_now"]);
+        let http_method_rules = json!({
+            "rule_condition": "HTTP-METHOD",
+            "allowed_values": ["CONNECT", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            "exact_uppercase_only": true,
+            "fact_source": "parsed_outer_inbound_http_request_method",
+            "http_inbound": true,
+            "socks5_fact": "unavailable_fail_closed",
+            "http_explain_fact": "unavailable_fail_closed",
+            "short_circuit_three_valued": true,
+            "override_headers": false,
+            "tunnel_payload_inspection": false
+        });
+        let bounded_write_body = json!({
+                "framing": "exactly_one_content_length",
+                "max_body_bytes": 65536,
+                "opaque_body": true,
+                "fully_buffered_before_routing_or_upstream_dial": true,
+                "transfer_encoding": false,
+                "expect_continue": false,
+                "streaming": false
+        });
+        let plain_http_forwarding = json!({
+            "methods": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"],
+                "bodyless_forward_methods": ["GET", "HEAD", "OPTIONS"],
+            "bounded_write_methods": ["POST", "PUT", "PATCH", "DELETE"],
+            "bounded_write_body": bounded_write_body.clone(),
+            "post": bounded_write_body
+        });
+        let inbound_authentication = json!({
+        "conditional": true,
+        "activation": {
+        "config_key": "authentication",
+        "default_enabled": false,
+        "omitted_or_null": "open_unauthenticated"
+        },
+        "mechanisms": ["http_basic", "socks5_rfc1929"],
+        "protocols": ["http_connect", "http_forward_get_head", "http_forward_options", "http_forward_bounded_post", "http_forward_bounded_put", "http_forward_bounded_patch", "http_forward_bounded_delete", "socks5_connect"],
+        "tls_inbound": false,
+        "credential_count": {"min": 1, "max": 64},
+        "component_bytes": {"min": 1, "max": 255},
+        "printable_ascii": {"min": 33, "max": 126},
+        "identity": {"unique": true, "forbids_colon": true},
+                "route_identity": {
+                    "source": "verified_inbound_credential",
+                    "rule_condition": "IN-USER",
+                    "scope": "own_authenticated_session_only",
+                    "unauthenticated": "unavailable_fail_closed"
+                },
+        "http_basic": {
+        "scheme_case_insensitive": true,
+        "canonical_base64": true,
+        "token_max_bytes": 684
+        },
+        "socks5": {
+        "subnegotiation_version": 1,
+        "method": 2
+        }
+        });
+        let cache_policy = json!({
+            "optional": true,
+            "default_enabled": true,
+            "boolean_or_mapping": true,
+            "null_uses_defaults": true,
+            "disabled_retains_bounds": true,
+            "fields": {
+                "enabled": {"type": "boolean", "default": true},
+                "max-entries": {"type": "integer", "min": 1, "max": 4096, "default": 1024},
+                "min-ttl": {"type": "integer", "unit": "seconds", "min": 0, "max": 86400, "default": 0},
+                "max-ttl": {"type": "integer", "unit": "seconds", "min": 1, "max": 86400, "default": 86400},
+                "negative-ttl": {"type": "integer", "unit": "seconds", "min": 1, "max": 86400, "default": 60}
+            },
+            "constraints": ["min-ttl <= max-ttl"]
+        });
+        let dot_server_name = json!({
+            "config_form": "tls://IP[:port]?server_name=<ASCII DNS hostname>",
+            "optional_query": true,
+            "default_port": 853,
+            "endpoint_requirement": "numeric IP literal; no bootstrap or system lookup",
+            "explicit_identity": {
+                "ascii_ldh_hostname": true,
+                "lowercased": true,
+                "max_bytes": 253,
+                "label_min_bytes": 1,
+                "label_max_bytes": 63,
+                "allowed_label_bytes": "ASCII alphanumeric or hyphen; no leading or trailing hyphen",
+                "final_label_requires_ascii_letter": true,
+                "trailing_dot_allowed": false,
+                "ip_literal_allowed": false
+            },
+            "query_parameters_allowed": ["server_name"],
+            "duplicate_or_additional_query_parameters": false,
+            "omitted_query_uses_ip_identity": true,
+            "verification": "existing strict rustls certificate and DNS server-name verification against the unchanged numeric peer"
+        });
+        let doh_bootstrap_hosts = json!({
+        "config_key": "dns.bootstrap-hosts",
+        "optional": true,
+        "null_uses_empty": true,
+        "default": {},
+        "max_hosts": 32,
+        "addresses_per_host": {"min": 1, "max": 8},
+        "hostname": {"syntax": "bounded ASCII DNS hostname", "canonicalization": "ASCII lowercase", "trailing_dot": false, "wildcards": false, "ip_literals": false, "ports": false, "unique_ignoring_ascii_case": true},
+        "addresses": {"ip_literals_only": true, "ports_allowed": false, "unique_per_host_after_canonicalization": true},
+        "scope": "DoH nameserver URLs and named tls:// DoT endpoints in dns.nameserver, dns.fallback and dns.nameserver-policy",
+        "effective_port": "DoH: one per hostname across all DoH lists, default 443; named DoT: each endpoint URI port, default 853",
+        "identity": "DoH: URL hostname remains TLS certificate identity and HTTP Host; named DoT: URI hostname or explicit server_name is TLS identity and SNI; mappings supply socket peers only",
+        "implicit_or_system_dns_bootstrap": false,
+        "unused_mappings_passed_to_resolver": false,
+        "scope_note": "DoH hostnames use all mapped addresses; named DoT URI hostnames require exactly one mapped IP address; numeric DoT peers are unchanged and ignore mappings keyed by server_name"
+        });
+        let resolver_limits = json!({
+            "optional": true,
+            "null_uses_defaults": true,
+            "fields": {
+                "request-timeout-ms": {
+                    "type": "integer", "unit": "milliseconds", "min": 100, "max": 30000, "default": 5000,
+                    "scope": "per_transport_exchange_not_end_to_end_lookup"
+                },
+                "max-cname-depth": {
+                    "type": "integer", "min": 1, "max": 32, "default": 8,
+                    "scope": "cname_links_followed_inside_one_upstream_answer_not_across_queries"
+                }
+            }
+        });
         assert_eq!(
             data["full_v2"],
             json!({
@@ -962,8 +1559,27 @@ mod tests {
                     "requires": {
                         "flat_direct_executable_members": true,
                         "health_url": true,
-                        "lazy": false,
-                        "tolerance": 0
+                        "lazy": {
+                            "config_key": "lazy",
+                            "optional": true,
+                            "null_uses_default": true,
+                            "default": true,
+                            "modes": {
+                                "false": "eager_startup_and_interval_rounds",
+                                "true": "explicit_on_demand_only_no_automatic_rounds_or_timers"
+                            },
+                            "retains_committed_observations_until_explicit_refresh": true
+                        },
+                        "tolerance": 0,
+                        "tolerance_ranges": {
+                            "url-test": {"min": 0, "max": 255},
+                            "fallback": {"min": 0, "max": 0},
+                            "load-balance": {"min": 0, "max": 0}
+                        },
+                        "expected_status": expected_status,
+                        "max_failed_times": max_failed_times,
+                        "method": probe_method,
+                            "headers": probe_headers,
                     }
                 },
                 "dns": {
@@ -974,16 +1590,39 @@ mod tests {
                     },
                     "conditional": true,
                     "executable_transports": ["udp", "tcp", "tls", "https"],
+                    "cache_policy": cache_policy,
+                        "dot_server_name": dot_server_name,
+                "resolver_limits": resolver_limits,
+                "doh_bootstrap_hosts": doh_bootstrap_hosts,
+                    "fallback_policy": {
+                        "config_key": "dns.fallback-on",
+                        "default_triggers": ["transport-error", "server-failure"],
+                        "explicit_triggers": ["transport-error", "server-failure", "nxdomain", "empty"],
+                        "requires_explicit_fallback": true,
+                        "replaces_defaults": true
+                    },
                     "restrictions": [
                         "normal enhanced-mode only",
-                        "numeric nameserver endpoints only",
-                        "exact ASCII nameserver-policy hosts only",
-                        "no fallback, bootstrap or respect-rules routing"
+                        "numeric nameserver endpoints, except DoH hostnames and named tls:// DoT hostnames explicitly mapped by dns.bootstrap-hosts (DoT requires exactly one mapped IP)",
+                        "plain ASCII nameserver-policy exact names, '+.' suffixes or trailing '*' literal prefixes only",
+                        "dns.hosts exact names or leading '*.' suffix wildcards only",
+                        "explicit fallback nameservers only; dns.fallback-on selects a non-empty distinct list of transport-error/server-failure/nxdomain/empty triggers, requires those fallback nameservers and replaces the defaults; no legacy fallback-filter or implicit negative-answer fallback; no implicit bootstrap, default-nameserver bootstrap or respect-rules routing"
                     ]
                 },
                 "dns_enabled": true,
                 "group_selection_methods": ["runtime.groups", "runtime.select_group"],
+                "health_observation_methods": ["runtime.health"],
+                "health_probe_methods": health_probe_methods,
+                    "dns_cache_observation_methods": ["runtime.dns_cache_stats"],
+                    "dns_cache_control_methods": ["runtime.clear_dns_cache"],
+                    "dns_cache_expiry_methods": ["runtime.purge_expired_dns_cache"],
+                    "dns_cache_selective_invalidation_methods": ["runtime.invalidate_dns_host"],
+                    "dns_cache_subtree_invalidation_methods": ["runtime.invalidate_dns_subtree"],
+                    "dns_cache_type_invalidation_methods": ["runtime.invalidate_dns_host_type"],
                 "inbounds": ["mixed"],
+                "inbound_authentication": inbound_authentication,
+                "plain_http_forwarding": plain_http_forwarding,
+                    "http_method_rules": http_method_rules,
                 "manual_group_selection": true,
                 "named_outbound_execution": true,
                 "opt_in": true,
@@ -1268,6 +1907,134 @@ mod tests {
         });
     }
 
+    #[test]
+    fn full_v2_explain_uses_plan_aware_facade_and_preserves_sanitized_errors() {
+        let config = concat!(
+            "yone-profile: full-v2\n",
+            "mode: rule\n",
+            "mixed-port: 0\n",
+            "bind-address: 127.0.0.1\n",
+            "proxies:\n",
+            "  - {name: alpha, type: http, server: 127.0.0.1, port: 18080, username: synthetic-ffi-user, password: ffi-secret-sentinel-A1}\n",
+            "  - {name: beta, type: socks5, server: 127.0.0.1, port: 18081}\n",
+            "proxy-groups:\n",
+            "  - {name: Manual, type: select, proxies: [alpha, beta]}\n",
+            "rules:\n",
+            "  - DOMAIN,manual.example,Manual\n",
+            "  - DOMAIN,node.example,beta\n",
+            "  - MATCH,DIRECT\n",
+        );
+        let created = call(json!({"method": "runtime.create", "params": {"config": config}}));
+        assert_eq!(created["ok"], true, "{created}");
+        let id = created["data"]["runtime"].as_u64().expect("runtime id");
+
+        let explained = call(json!({
+            "method": "runtime.explain",
+            "params": {"runtime": id, "host": "manual.example", "port": 443}
+        }));
+        assert_eq!(explained["ok"], true, "{explained}");
+        let expected = json!({
+            "generation": 1,
+            "host": "manual.example",
+            "port": 443,
+            "network": "tcp",
+            "inbound": "http|socks5",
+            "inbound_candidates": ["http", "socks5"],
+            "action": "NAMED_PROXY",
+            "target": "Manual",
+            "rule_index": 1,
+            "passed_rules": [],
+            "executable": true,
+            "reason": null,
+            "message": null,
+            "plan": {
+                "kind": "group",
+                "group": "Manual",
+                "group_kind": "select",
+                "nodes": ["alpha"],
+                "planned_node": "alpha",
+                "dial_upstream": true
+            },
+            "group": "Manual",
+            "group_kind": "select",
+            "selection": "alpha",
+            "node": "alpha",
+            "protocol": "http"
+        });
+        assert_eq!(explained["data"], expected);
+        assert_eq!(explained["data"]["inbound"], "http|socks5");
+        assert!(explained["data"].get("rule").is_none());
+        for secret in ["ffi-secret-sentinel-A1", "synthetic-ffi-user"] {
+            assert!(
+                !explained.to_string().contains(secret),
+                "explain leaked {secret}"
+            );
+        }
+
+        let selected = call(json!({
+            "method": "runtime.select_group",
+            "params": {"runtime": id, "group": "Manual", "member": "beta"}
+        }));
+        assert_eq!(selected["ok"], true, "{selected}");
+        assert_eq!(selected["data"]["generation"], 1);
+        let explained = call(json!({
+            "method": "runtime.explain",
+            "params": {"runtime": id, "host": "manual.example", "port": 443}
+        }));
+        assert_eq!(explained["ok"], true, "{explained}");
+        assert_eq!(explained["data"]["generation"], 1);
+        assert_eq!(explained["data"]["executable"], true);
+        assert_eq!(explained["data"]["target"], "Manual");
+        assert_eq!(explained["data"]["selection"], "beta");
+        assert_eq!(explained["data"]["node"], "beta");
+        assert_eq!(explained["data"]["protocol"], "socks5");
+        assert_eq!(
+            explained["data"]["plan"],
+            json!({
+                "kind": "group",
+                "group": "Manual",
+                "group_kind": "select",
+                "nodes": ["beta"],
+                "planned_node": "beta",
+                "dial_upstream": true
+            })
+        );
+
+        let named = call(json!({
+            "method": "runtime.explain",
+            "params": {"runtime": id, "host": "node.example", "port": 8443}
+        }));
+        assert_eq!(named["ok"], true, "{named}");
+        assert_eq!(
+            named["data"]["plan"],
+            json!({"kind": "named_proxy", "node": "beta", "protocol": "socks5", "dial_upstream": true})
+        );
+        assert_eq!(named["data"]["executable"], true);
+
+        let rejected = call(json!({
+            "method": "runtime.explain",
+            "params": {"runtime": id, "host": "bad!ffi-host-secret-marker.example", "port": 443}
+        }));
+        assert_eq!(rejected["ok"], false, "{rejected}");
+        assert_eq!(rejected["error"]["code"], "INVALID_HOST");
+        assert_eq!(
+            rejected["error"]["message"],
+            "destination domain contains unsupported characters or empty labels"
+        );
+        for secret in [
+            "ffi-host-secret-marker",
+            "ffi-secret-sentinel-A1",
+            "synthetic-ffi-user",
+        ] {
+            assert!(
+                !rejected.to_string().contains(secret),
+                "error leaked {secret}"
+            );
+        }
+
+        let destroyed = call(json!({"method": "runtime.destroy", "params": {"runtime": id}}));
+        assert_eq!(destroyed["ok"], true, "{destroyed}");
+    }
     #[test]
     fn retired_handle_rejects_queued_group_calls_and_restore_makes_them_usable() {
         use std::future::Future;

@@ -6,19 +6,22 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::ServerConfig;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 use yone_core::parse_config;
-use yone_runtime::{FullEngine, FullHealthSnapshot, FullStatsSnapshot, TrustAnchors};
+use yone_runtime::{
+    FullEngine, FullGroupHealthSnapshot, FullHealthSnapshot, FullStatsSnapshot, TrustAnchors,
+    MAX_ON_DEMAND_PROBES_PER_GROUP,
+};
 
 const IO: Duration = Duration::from_secs(5);
 const SAFETY: Duration = Duration::from_secs(15);
@@ -493,6 +496,147 @@ async fn url_test_routes_to_lowest_measured_latency_and_switches_after_new_round
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn url_test_tolerance_keeps_incumbent_within_margin_and_switches_beyond_it() {
+    let echo = spawn_echo().await;
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let incumbent = spawn_http_named(false, 0, None).await;
+    let challenger = spawn_http_named(false, 350, None).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let proxies = format!(
+        "{}{}",
+        http_node("incumbent", incumbent.addr.port(), ""),
+        http_node("challenger", challenger.addr.port(), "")
+    );
+    let groups = automatic_group(
+        "auto",
+        "url-test",
+        "incumbent, challenger",
+        &health_url,
+        2,
+        2,
+        false,
+    )
+    .replace("tolerance: 0", "tolerance: 255");
+    assert!(groups.contains("tolerance: 255"));
+    let source = yaml_config(&proxies, &groups, "  - MATCH,auto\n");
+    let (engine, proxy) = started(&source, None).await;
+
+    let first = wait_health(&engine, "tolerant initial measurements", |h| {
+        h.generation == 1
+            && h.groups["auto"].completed_rounds >= 1
+            && h.groups["auto"].nodes["incumbent"].alive
+            && h.groups["auto"].nodes["challenger"].alive
+    })
+    .await;
+    let first_incumbent = first.groups["auto"].nodes["incumbent"].latency_ms.unwrap();
+    let first_challenger = first.groups["auto"].nodes["challenger"].latency_ms.unwrap();
+    assert!(
+        first_incumbent < first_challenger,
+        "initial round should select the lower-latency incumbent: {first_incumbent} vs {first_challenger}"
+    );
+    let initial = engine.explain("example.test", 80).unwrap();
+    assert_eq!(initial["node"], "incumbent");
+    assert_eq!(initial["plan"]["planned_node"], "incumbent");
+    let first_payload = b"tolerant-url-test-initial-incumbent";
+    assert_eq!(
+        connect_echo_round_trip(proxy, &echo.addr.to_string(), first_payload).await,
+        first_payload
+    );
+    let after_first = wait_stats(&engine, "tolerant first route", |s| s.legacy.proxied == 1).await;
+    assert_eq!(after_first.by_node["incumbent"].sessions, 1);
+    assert!(!after_first.by_node.contains_key("challenger"));
+    assert_eq!(after_first.legacy.direct, 0);
+
+    // The challenger is now faster, but by less than tolerance. Keep the live incumbent.
+    incumbent.delay_ms.store(170, Ordering::SeqCst);
+    challenger.delay_ms.store(0, Ordering::SeqCst);
+    let retained = wait_health(&engine, "measurements within tolerance", |h| {
+        let group = &h.groups["auto"];
+        let a = &group.nodes["incumbent"];
+        let b = &group.nodes["challenger"];
+        group.completed_rounds >= 2
+            && a.alive
+            && b.alive
+            && a.attempts >= 2
+            && b.attempts >= 2
+            && a.latency_ms.unwrap() >= 170
+            && b.latency_ms.unwrap() < a.latency_ms.unwrap()
+            && a.latency_ms.unwrap() - b.latency_ms.unwrap() <= 255
+    })
+    .await;
+    let retained_a = retained.groups["auto"].nodes["incumbent"]
+        .latency_ms
+        .unwrap();
+    let retained_b = retained.groups["auto"].nodes["challenger"]
+        .latency_ms
+        .unwrap();
+    assert!(retained_b < retained_a);
+    let hysteresis = engine.explain("example.test", 80).unwrap();
+    assert_eq!(hysteresis["executable"], true);
+    assert_eq!(hysteresis["node"], "incumbent");
+    assert_eq!(hysteresis["plan"]["planned_node"], "incumbent");
+    let second_payload = b"tolerant-url-test-hysteresis-holds-incumbent";
+    assert_eq!(
+        connect_echo_round_trip(proxy, &echo.addr.to_string(), second_payload).await,
+        second_payload
+    );
+    let after_second = wait_stats(&engine, "tolerant retained route", |s| {
+        s.legacy.proxied == 2
+    })
+    .await;
+    assert_eq!(after_second.by_node["incumbent"].sessions, 2);
+    assert!(!after_second.by_node.contains_key("challenger"));
+    assert_eq!(after_second.legacy.direct, 0);
+
+    // Once the challenger improves on the incumbent by more than tolerance, switch.
+    incumbent.delay_ms.store(500, Ordering::SeqCst);
+    let switched = wait_health(&engine, "measurements beyond tolerance", |h| {
+        let group = &h.groups["auto"];
+        let a = &group.nodes["incumbent"];
+        let b = &group.nodes["challenger"];
+        group.completed_rounds >= 3
+            && a.alive
+            && b.alive
+            && a.latency_ms.unwrap() >= 500
+            && b.latency_ms.unwrap() + 255 < a.latency_ms.unwrap()
+    })
+    .await;
+    let switched_a = switched.groups["auto"].nodes["incumbent"]
+        .latency_ms
+        .unwrap();
+    let switched_b = switched.groups["auto"].nodes["challenger"]
+        .latency_ms
+        .unwrap();
+    assert!(switched_b + 255 < switched_a);
+    let next = engine.explain("example.test", 80).unwrap();
+    assert_eq!(next["node"], "challenger");
+    assert_eq!(next["plan"]["planned_node"], "challenger");
+    let third_payload = b"tolerant-url-test-switches-beyond-margin";
+    assert_eq!(
+        connect_echo_round_trip(proxy, &echo.addr.to_string(), third_payload).await,
+        third_payload
+    );
+    let done = wait_stats(&engine, "tolerant switched route", |s| {
+        s.legacy.proxied == 3
+    })
+    .await;
+    assert_eq!(done.by_node["incumbent"].sessions, 2);
+    assert_eq!(done.by_node["challenger"].sessions, 1);
+    let payload_total = (first_payload.len() + second_payload.len() + third_payload.len()) as u64;
+    assert_eq!(done.legacy.bytes_up, payload_total);
+    assert_eq!(done.legacy.bytes_down, payload_total);
+    assert_eq!(done.legacy.direct, 0);
+    assert_eq!(done.legacy.failed, 0);
+    assert_eq!(done.legacy.named_failed, 0);
+    assert_eq!(done.by_protocol["http"].sessions, 3);
+    stop_engine(&engine).await;
+    drop(echo);
+    drop(health);
+    drop(incumbent);
+    drop(challenger);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fallback_moves_to_first_alive_member_and_recovers_after_first_repairs() {
     let echo = spawn_echo().await;
     let health = spawn_http_target(TargetMode::Ok).await;
@@ -888,8 +1032,8 @@ async fn non_2xx_redirect_malformed_and_timed_out_health_responses_stay_dead() {
     )
     .await;
     let expected = [
-        ("g503", "HEALTH_HTTP_NON_2XX"),
-        ("g302", "HEALTH_HTTP_NON_2XX"),
+        ("g503", "HEALTH_HTTP_UNEXPECTED_STATUS"),
+        ("g302", "HEALTH_HTTP_UNEXPECTED_STATUS"),
         ("gmalformed", "HEALTH_INVALID_RESPONSE"),
         ("ghang", "HEALTH_TIMEOUT"),
     ];
@@ -939,6 +1083,465 @@ async fn non_2xx_redirect_malformed_and_timed_out_health_responses_stay_dead() {
     drop(redirect);
     drop(malformed);
     drop(hanging);
+    drop(proxy_server);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn expected_status_matches_explicit_policies_each_round_and_keeps_heads_strict() {
+    let echo = spawn_echo().await;
+    let status503 = spawn_http_target(TargetMode::Status503).await;
+    let status404 = spawn_http_target(TargetMode::Status404).await;
+    let status429 = spawn_http_target(TargetMode::Status429).await;
+    let redirect = spawn_http_target(TargetMode::Redirect).await;
+    let malformed = spawn_http_target(TargetMode::Malformed).await;
+    let dynamic = spawn_http_target(TargetMode::Status429).await;
+    let proxy_server = spawn_http_named(false, 0, None).await;
+    let proxies = http_node("via-upstream", proxy_server.addr.port(), "");
+    let make = |group: &str, port: u16, policy: &str| {
+        let url = format!("http://127.0.0.1:{port}/health");
+        automatic_group(group, "url-test", "via-upstream", &url, 1, 1, false).replacen(
+            ", lazy: false",
+            &format!(", expected-status: {policy}, lazy: false"),
+            1,
+        )
+    };
+    let mut groups = String::new();
+    groups.push_str(&make("g503", status503.addr.port(), "503"));
+    groups.push_str(&make("gwild302", redirect.addr.port(), "\"*\""));
+    groups.push_str(&make("gwild404", status404.addr.port(), "\"*\""));
+    groups.push_str(&make("grange", status429.addr.port(), "\"429-431/404\""));
+    let default_url = format!("http://127.0.0.1:{}/health", status503.addr.port());
+    groups.push_str(&automatic_group(
+        "gdefault",
+        "url-test",
+        "via-upstream",
+        &default_url,
+        1,
+        1,
+        false,
+    ));
+    groups.push_str(&make("gnull", status404.addr.port(), "null"));
+    groups.push_str(&make("gmiss", status429.addr.port(), "\"500-502/301-303\""));
+    groups.push_str(&make("ginvalid", malformed.addr.port(), "\"*\""));
+    groups.push_str(&make("gdynamic", dynamic.addr.port(), "\"429/503\""));
+    let source = yaml_config(&proxies, &groups, "  - MATCH,g503\n");
+    let (engine, proxy) = started(&source, None).await;
+    let snapshot = wait_health(
+        &engine,
+        "expected-status groups complete first round",
+        |health| {
+            health.generation == 1
+                && health.groups.len() == 9
+                && health
+                    .groups
+                    .values()
+                    .all(|group| group.completed_rounds >= 1)
+        },
+    )
+    .await;
+    let alive = ["g503", "gwild302", "gwild404", "grange", "gdynamic"];
+    for group in alive {
+        let node = &snapshot.groups[group].nodes["via-upstream"];
+        assert!(node.alive, "group {group} must be alive: {node:?}");
+        assert_eq!(node.outcome, "HEALTH_OK", "group {group}");
+        assert!(node.latency_ms.is_some(), "group {group}");
+        assert!(node.attempts >= 1, "group {group}");
+    }
+    let dead = [
+        ("gdefault", "HEALTH_HTTP_UNEXPECTED_STATUS"),
+        ("gnull", "HEALTH_HTTP_UNEXPECTED_STATUS"),
+        ("gmiss", "HEALTH_HTTP_UNEXPECTED_STATUS"),
+        ("ginvalid", "HEALTH_INVALID_RESPONSE"),
+    ];
+    for (group, outcome) in dead {
+        let node = &snapshot.groups[group].nodes["via-upstream"];
+        assert!(!node.alive, "group {group} must stay dead: {node:?}");
+        assert_eq!(node.outcome, outcome, "group {group}");
+        assert_eq!(node.latency_ms, None, "group {group}");
+        assert!(node.attempts >= 1, "group {group}");
+    }
+    for target in [
+        &status503, &status404, &status429, &redirect, &malformed, &dynamic,
+    ] {
+        assert!(target.requests.load(Ordering::SeqCst) >= 1);
+    }
+
+    dynamic.set_mode(TargetMode::Status404);
+    let second = wait_health(&engine, "dynamic policy leaves the list", |health| {
+        health.groups["gdynamic"].completed_rounds >= 2
+    })
+    .await;
+    let node = &second.groups["gdynamic"].nodes["via-upstream"];
+    assert!(!node.alive);
+    assert_eq!(node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS");
+    assert_eq!(node.latency_ms, None);
+    assert!(node.attempts >= 2);
+
+    dynamic.set_mode(TargetMode::Status503);
+    let third = wait_health(&engine, "dynamic policy returns to the list", |health| {
+        health.groups["gdynamic"].completed_rounds >= 3
+    })
+    .await;
+    let node = &third.groups["gdynamic"].nodes["via-upstream"];
+    assert!(node.alive);
+    assert_eq!(node.outcome, "HEALTH_OK");
+    assert!(node.latency_ms.is_some());
+    assert!(node.attempts >= 3);
+
+    let payload = b"expected-status-explicit-503-route";
+    let echoed = timeout(
+        IO,
+        connect_echo_round_trip(proxy, &echo.addr.to_string(), payload),
+    )
+    .await
+    .expect("explicitly accepted health status must route");
+    assert_eq!(echoed, payload);
+    let stats = wait_stats(&engine, "accepted-status route is accounted", |stats| {
+        stats.legacy.accepted == 1 && stats.legacy.proxied == 1 && stats.legacy.active == 0
+    })
+    .await;
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.named_failed, 0);
+    assert_eq!(stats.by_group["g503"].succeeded, 1);
+    assert_eq!(stats.by_node["via-upstream"].succeeded, 1);
+    assert_eq!(stats.by_node.len(), 1);
+    stop_engine(&engine).await;
+    drop(echo);
+    drop(status503);
+    drop(status404);
+    drop(status429);
+    drop(redirect);
+    drop(malformed);
+    drop(dynamic);
+    drop(proxy_server);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn health_probe_methods_default_to_get_and_exact_head_options_or_post_change_wire_request() {
+    let echo = spawn_echo().await;
+    let health_target = spawn_http_target(TargetMode::HeadOptionsOrPost).await;
+    let proxy_server = spawn_http_named(false, 0, None).await;
+    let proxies = http_node("via-upstream", proxy_server.addr.port(), "");
+    let health_url = format!("http://127.0.0.1:{}/health", health_target.addr.port());
+    let make = |group: &str, kind: &str, method: Option<&str>| {
+        let base = automatic_group(group, kind, "via-upstream", &health_url, 1, 1, false);
+        match method {
+            Some(verb) => base.replacen(
+                ", lazy: false",
+                &format!(", method: {verb}, lazy: false"),
+                1,
+            ),
+            None => base,
+        }
+    };
+    let mut groups = String::new();
+    groups.push_str(&make("ghead", "url-test", Some("HEAD")));
+    groups.push_str(&make("gheadfallback", "fallback", Some("HEAD")));
+    groups.push_str(&make("gheadbalance", "load-balance", Some("HEAD")));
+    groups.push_str(&make("goption", "url-test", Some("OPTIONS")));
+    groups.push_str(&make("goptionfallback", "fallback", Some("OPTIONS")));
+    groups.push_str(&make("goptionbalance", "load-balance", Some("OPTIONS")));
+    groups.push_str(&make("gpost", "url-test", Some("POST")));
+    groups.push_str(&make("gpostfallback", "fallback", Some("POST")));
+    groups.push_str(&make("gpostbalance", "load-balance", Some("POST")));
+    groups.push_str(&make("gdefault", "url-test", None));
+    groups.push_str(&make("gget", "fallback", Some("GET")));
+    groups.push_str(&make("gheadnull", "load-balance", Some("null")));
+    let source = yaml_config(&proxies, &groups, "  - MATCH,ghead\n");
+    let (engine, proxy) = started(&source, None).await;
+    let snapshot = wait_health(&engine, "method groups complete first round", |health| {
+        health.generation == 1
+            && health.groups.len() == 12
+            && health
+                .groups
+                .values()
+                .all(|group| group.completed_rounds >= 1)
+    })
+    .await;
+    for group in ["ghead", "gheadfallback", "gheadbalance"] {
+        let node = &snapshot.groups[group].nodes["via-upstream"];
+        assert!(node.alive, "group {group} must accept HEAD: {node:?}");
+        assert_eq!(node.outcome, "HEALTH_OK", "group {group}");
+        assert!(node.latency_ms.is_some(), "group {group}");
+        assert!(node.attempts >= 1, "group {group}");
+    }
+    for group in ["goption", "goptionfallback", "goptionbalance"] {
+        let node = &snapshot.groups[group].nodes["via-upstream"];
+        assert!(node.alive, "group {group} must accept OPTIONS: {node:?}");
+        assert_eq!(node.outcome, "HEALTH_OK", "group {group}");
+        assert!(node.latency_ms.is_some(), "group {group}");
+        assert_eq!(node.consecutive_failures, 0, "group {group}");
+        assert!(node.attempts >= 1, "group {group}");
+    }
+    for group in ["gpost", "gpostfallback", "gpostbalance"] {
+        let node = &snapshot.groups[group].nodes["via-upstream"];
+        assert!(node.alive, "group {group} must accept POST: {node:?}");
+        assert_eq!(node.outcome, "HEALTH_OK", "group {group}");
+        assert!(node.latency_ms.is_some(), "group {group}");
+        assert_eq!(node.consecutive_failures, 0, "group {group}");
+        assert!(node.attempts >= 1, "group {group}");
+    }
+    for group in ["gdefault", "gget", "gheadnull"] {
+        let node = &snapshot.groups[group].nodes["via-upstream"];
+        assert!(!node.alive, "group {group} must send GET: {node:?}");
+        assert_eq!(
+            node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS",
+            "group {group}"
+        );
+        assert_eq!(node.latency_ms, None, "group {group}");
+        assert!(node.attempts >= 1, "group {group}");
+    }
+    let methods = health_target
+        .methods
+        .lock()
+        .expect("method log lock")
+        .clone();
+    assert!(methods
+        .iter()
+        .all(|method| matches!(method.as_str(), "GET" | "HEAD" | "OPTIONS" | "POST")));
+    assert!(methods.iter().any(|method| method == "HEAD"));
+    assert!(methods.iter().any(|method| method == "OPTIONS"));
+    assert!(methods.iter().any(|method| method == "POST"));
+    assert!(methods.iter().any(|method| method == "GET"));
+
+    let payload = b"explicit-head-health-route";
+    let echoed = timeout(
+        IO,
+        connect_echo_round_trip(proxy, &echo.addr.to_string(), payload),
+    )
+    .await
+    .expect("a healthy HEAD-probed group must route");
+    assert_eq!(echoed, payload);
+    let stats = wait_stats(&engine, "HEAD-probed route is accounted", |stats| {
+        stats.legacy.accepted == 1 && stats.legacy.proxied == 1 && stats.legacy.active == 0
+    })
+    .await;
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.legacy.named_failed, 0);
+    assert_eq!(stats.by_group["ghead"].succeeded, 1);
+    assert_eq!(stats.by_node["via-upstream"].succeeded, 1);
+    assert_eq!(stats.by_node.len(), 1);
+    stop_engine(&engine).await;
+    drop(echo);
+    drop(health_target);
+    drop(proxy_server);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn max_failed_times_retains_routes_until_bound_resets_on_success_and_recovers() {
+    let echo = spawn_echo().await;
+    let health_target = spawn_http_target(TargetMode::Ok).await;
+    let proxy_server = spawn_http_named(false, 0, None).await;
+    let proxies = http_node("via-upstream", proxy_server.addr.port(), "");
+    let health_url = format!("http://127.0.0.1:{}/health", health_target.addr.port());
+    let groups = automatic_group(
+        "gthreshold",
+        "fallback",
+        "via-upstream",
+        &health_url,
+        2,
+        2,
+        false,
+    )
+    .replacen(", lazy: false", ", max-failed-times: 3, lazy: false", 1);
+    let source = yaml_config(&proxies, &groups, "  - MATCH,gthreshold\n");
+    let (engine, proxy) = started(&source, None).await;
+    let baseline = wait_health(&engine, "threshold group has a live baseline", |health| {
+        health.generation == 1
+            && health.groups["gthreshold"].completed_rounds >= 1
+            && health.groups["gthreshold"].nodes["via-upstream"].alive
+    })
+    .await;
+    let first = &baseline.groups["gthreshold"];
+    let first_round = first.completed_rounds;
+    let initial_latency = first.nodes["via-upstream"]
+        .latency_ms
+        .expect("a live probe must have measured latency");
+    assert_eq!(first.nodes["via-upstream"].outcome, "HEALTH_OK");
+    assert_eq!(first.nodes["via-upstream"].attempts, first_round);
+    assert_eq!(first.nodes["via-upstream"].consecutive_failures, 0);
+
+    health_target.set_mode(TargetMode::Status503);
+    let failed_one = wait_health(
+        &engine,
+        "first failed probe stays provisionally live",
+        |health| health.groups["gthreshold"].completed_rounds > first_round,
+    )
+    .await;
+    let group = &failed_one.groups["gthreshold"];
+    assert_eq!(group.completed_rounds, first_round + 1);
+    let node = &group.nodes["via-upstream"];
+    assert!(node.alive);
+    assert_eq!(node.latency_ms, Some(initial_latency));
+    assert_eq!(node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS");
+    assert_eq!(node.attempts, first_round + 1);
+    assert_eq!(node.consecutive_failures, 1);
+    let authority = echo.addr.to_string();
+    let payload = b"threshold-pending-one";
+    let echoed = timeout(IO, connect_echo_round_trip(proxy, &authority, payload))
+        .await
+        .expect("a provisionally live fallback must still route");
+    assert_eq!(echoed, payload);
+    wait_stats(
+        &engine,
+        "first pending-failure route is accounted",
+        |stats| stats.legacy.accepted == 1 && stats.legacy.proxied == 1 && stats.legacy.active == 0,
+    )
+    .await;
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 1);
+
+    let failed_two = wait_health(
+        &engine,
+        "second failed probe remains below bound",
+        |health| health.groups["gthreshold"].completed_rounds >= first_round + 2,
+    )
+    .await;
+    let group = &failed_two.groups["gthreshold"];
+    assert_eq!(group.completed_rounds, first_round + 2);
+    let node = &group.nodes["via-upstream"];
+    assert!(node.alive);
+    assert_eq!(node.latency_ms, Some(initial_latency));
+    assert_eq!(node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS");
+    assert_eq!(node.attempts, first_round + 2);
+    assert_eq!(node.consecutive_failures, 2);
+    let payload = b"threshold-pending-two";
+    let echoed = timeout(IO, connect_echo_round_trip(proxy, &authority, payload))
+        .await
+        .expect("the second pending failure must still route below the bound");
+    assert_eq!(echoed, payload);
+    let stats = wait_stats(
+        &engine,
+        "second pending-failure route is accounted",
+        |stats| stats.legacy.accepted == 2 && stats.legacy.proxied == 2 && stats.legacy.active == 0,
+    )
+    .await;
+    let only = "gthreshold";
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.failed, 0);
+    assert_eq!(stats.by_group[only].succeeded, 2);
+    assert_eq!(stats.by_node["via-upstream"].succeeded, 2);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 2);
+
+    // A success before reaching the bound clears the streak. A subsequent
+    // failure must start a fresh count rather than withdrawing the member.
+    health_target.set_mode(TargetMode::Ok);
+    let repaired = wait_health(
+        &engine,
+        "success before bound resets the streak",
+        |health| health.groups["gthreshold"].completed_rounds >= first_round + 3,
+    )
+    .await;
+    let group = &repaired.groups["gthreshold"];
+    assert_eq!(group.completed_rounds, first_round + 3);
+    let node = &group.nodes["via-upstream"];
+    assert!(node.alive);
+    assert_eq!(node.outcome, "HEALTH_OK");
+    let refreshed_latency = node.latency_ms.expect("repaired probe latency");
+    assert_eq!(node.attempts, first_round + 3);
+    assert_eq!(node.consecutive_failures, 0);
+
+    health_target.set_mode(TargetMode::Status503);
+    let restarted = wait_health(
+        &engine,
+        "first failure after reset is pending again",
+        |health| health.groups["gthreshold"].completed_rounds >= first_round + 4,
+    )
+    .await;
+    let group = &restarted.groups["gthreshold"];
+    assert_eq!(group.completed_rounds, first_round + 4);
+    let node = &group.nodes["via-upstream"];
+    assert!(
+        node.alive,
+        "a success must reset the prior two-failure streak: {node:?}"
+    );
+    assert_eq!(node.latency_ms, Some(refreshed_latency));
+    assert_eq!(node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS");
+    assert_eq!(node.attempts, first_round + 4);
+    assert_eq!(node.consecutive_failures, 1);
+
+    let second_fresh_failure =
+        wait_health(&engine, "second failure after reset is pending", |health| {
+            health.groups["gthreshold"].completed_rounds >= first_round + 5
+        })
+        .await;
+    let group = &second_fresh_failure.groups["gthreshold"];
+    assert_eq!(group.completed_rounds, first_round + 5);
+    let node = &group.nodes["via-upstream"];
+    assert!(node.alive);
+    assert_eq!(node.latency_ms, Some(refreshed_latency));
+    assert_eq!(node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS");
+    assert_eq!(node.attempts, first_round + 5);
+    assert_eq!(node.consecutive_failures, 2);
+
+    let withdrawn = wait_health(&engine, "third fresh failure reaches the bound", |health| {
+        health.groups["gthreshold"].completed_rounds >= first_round + 6
+    })
+    .await;
+    let group = &withdrawn.groups["gthreshold"];
+    assert_eq!(group.completed_rounds, first_round + 6);
+    let node = &group.nodes["via-upstream"];
+    assert!(!node.alive);
+    assert_eq!(node.latency_ms, None);
+    assert_eq!(node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS");
+    assert_eq!(node.attempts, first_round + 6);
+    assert_eq!(node.consecutive_failures, 3);
+    let (mut refused, head) = http_connect(proxy, &authority).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 502 "),
+        "withdrawn fallback must fail closed, got {:?}",
+        String::from_utf8_lossy(&head)
+    );
+    let _ = refused.shutdown().await;
+    drop(refused);
+    let stats = wait_stats(
+        &engine,
+        "withdrawn fallback rejects without direct dial",
+        |stats| stats.legacy.accepted == 3 && stats.legacy.failed == 1 && stats.legacy.active == 0,
+    )
+    .await;
+    assert_eq!(stats.legacy.proxied, 2);
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(stats.legacy.named_failed, 0);
+    assert_eq!(stats.by_group[only].succeeded, 2);
+    assert_eq!(stats.by_group[only].failed, 1);
+    assert_eq!(stats.by_node["via-upstream"].succeeded, 2);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 2);
+
+    health_target.set_mode(TargetMode::Ok);
+    let recovered = wait_health(&engine, "recovery after withdrawal is observed", |health| {
+        health.groups["gthreshold"].completed_rounds >= first_round + 7
+    })
+    .await;
+    let group = &recovered.groups["gthreshold"];
+    assert_eq!(group.completed_rounds, first_round + 7);
+    let node = &group.nodes["via-upstream"];
+    assert!(node.alive);
+    assert_eq!(node.outcome, "HEALTH_OK");
+    assert!(node.latency_ms.is_some());
+    assert_eq!(node.attempts, first_round + 7);
+    assert_eq!(node.consecutive_failures, 0);
+    let payload = b"threshold-recovered-route";
+    let echoed = timeout(IO, connect_echo_round_trip(proxy, &authority, payload))
+        .await
+        .expect("a recovered fallback must route again");
+    assert_eq!(echoed, payload);
+    let stats = wait_stats(&engine, "recovered route is accounted", |stats| {
+        stats.legacy.accepted == 4 && stats.legacy.proxied == 3 && stats.legacy.active == 0
+    })
+    .await;
+    assert_eq!(stats.legacy.failed, 1);
+    assert_eq!(stats.legacy.direct, 0);
+    assert_eq!(stats.legacy.rejected, 0);
+    assert_eq!(stats.by_group[only].succeeded, 3);
+    assert_eq!(stats.by_group[only].failed, 1);
+    assert_eq!(stats.by_node["via-upstream"].succeeded, 3);
+    assert_eq!(echo.hits.load(Ordering::SeqCst), 3);
+    stop_engine(&engine).await;
+    drop(echo);
+    drop(health_target);
     drop(proxy_server);
 }
 
@@ -1106,14 +1709,17 @@ async fn reload_swaps_automatic_generation_pins_old_sessions_and_failed_reloads_
     })
     .await;
     let rounds_before = before_failed.groups["auto"].completed_rounds;
-    let lazy_candidate = new_source.replace("lazy: false", "lazy: true");
-    assert_ne!(lazy_candidate, new_source);
+    // A malformed candidate is still rejected atomically while the eager
+    // generation keeps its published state and probes. Lazy booleans are
+    // valid since ADR-0066 and have their own scheduling tests below.
+    let invalid_candidate = new_source.replace("lazy: false", "lazy: not-a-boolean");
+    assert_ne!(invalid_candidate, new_source);
     let error = engine
-        .reload_config(&lazy_candidate)
-        .expect_err("lazy candidate rejected");
+        .reload_config(&invalid_candidate)
+        .expect_err("invalid health candidate rejected");
     assert_eq!(error.code, "RELOAD_INVALID_CONFIG");
     assert!(
-        error.message.contains("GROUP_HEALTH_LAZY_UNSUPPORTED"),
+        error.message.contains("INVALID_HEALTH_CHECK"),
         "{}",
         error.message
     );
@@ -1359,21 +1965,19 @@ async fn unsupported_automatic_group_requirements_are_rejected_before_bind_or_pr
     );
     let cases = [
         (
-            "explicit lazy:true",
+            "nonzero fallback tolerance",
             proxies.clone(),
-            valid.replace("lazy: false", "lazy: true"),
-            "GROUP_HEALTH_LAZY_UNSUPPORTED",
+            valid
+                .replace("type: url-test", "type: fallback")
+                .replace("tolerance: 0", "tolerance: 1"),
+            "GROUP_HEALTH_TOLERANCE_UNSUPPORTED",
         ),
         (
-            "default lazy",
+            "nonzero load-balance tolerance",
             proxies.clone(),
-            valid.replace(", lazy: false", ""),
-            "GROUP_HEALTH_LAZY_UNSUPPORTED",
-        ),
-        (
-            "nonzero tolerance",
-            proxies.clone(),
-            valid.replace("tolerance: 0", "tolerance: 1"),
+            valid
+                .replace("type: url-test", "type: load-balance")
+                .replace("tolerance: 0", "tolerance: 1"),
             "GROUP_HEALTH_TOLERANCE_UNSUPPORTED",
         ),
         (
@@ -1391,7 +1995,7 @@ async fn unsupported_automatic_group_requirements_are_rejected_before_bind_or_pr
         (
             "unsupported VLESS Vision flow",
             unsupported_vless,
-            valid,
+            valid.clone(),
             "VLESS_FLOW_UNSUPPORTED",
         ),
     ];
@@ -1568,9 +2172,12 @@ async fn unsupported_relay_and_nested_select_fail_closed_until_a_direct_member_i
 enum TargetMode {
     Ok,
     Status503,
+    Status404,
+    Status429,
     Redirect,
     Malformed,
     Hang,
+    HeadOptionsOrPost,
 }
 impl TargetMode {
     fn code(self) -> u8 {
@@ -1580,6 +2187,9 @@ impl TargetMode {
             Self::Redirect => 2,
             Self::Malformed => 3,
             Self::Hang => 4,
+            Self::Status404 => 5,
+            Self::Status429 => 6,
+            Self::HeadOptionsOrPost => 7,
         }
     }
     fn from_code(code: u8) -> Self {
@@ -1588,6 +2198,9 @@ impl TargetMode {
             1 => Self::Status503,
             2 => Self::Redirect,
             3 => Self::Malformed,
+            5 => Self::Status404,
+            6 => Self::Status429,
+            7 => Self::HeadOptionsOrPost,
             _ => Self::Hang,
         }
     }
@@ -1852,6 +2465,7 @@ async fn serve_socks_named(mut stream: TcpStream) {
 struct HttpTarget {
     addr: SocketAddr,
     requests: Arc<AtomicUsize>,
+    methods: Arc<Mutex<Vec<String>>>,
     hang_closed: Arc<AtomicUsize>,
     mode: Arc<AtomicU8>,
     handle: JoinHandle<()>,
@@ -1871,9 +2485,11 @@ async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let requests = Arc::new(AtomicUsize::new(0));
+    let methods = Arc::new(Mutex::new(Vec::new()));
     let hang_closed = Arc::new(AtomicUsize::new(0));
     let mode = Arc::new(AtomicU8::new(initial.code()));
     let task_requests = requests.clone();
+    let task_methods = methods.clone();
     let task_hang_closed = hang_closed.clone();
     let task_mode = mode.clone();
     let handle = tokio::spawn(async move {
@@ -1882,13 +2498,23 @@ async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
                 break;
             };
             let requests = task_requests.clone();
+            let methods = task_methods.clone();
             let hang_closed = task_hang_closed.clone();
             let mode = task_mode.clone();
             tokio::spawn(async move {
                 let _ = timeout(SAFETY, async move {
-                    let Some(_head) = read_head_io(&mut stream).await else {
+                    let Some(head) = read_head_io(&mut stream).await else {
                         return;
                     };
+                    let method = {
+                        let text = String::from_utf8_lossy(&head);
+                        text.lines()
+                            .next()
+                            .and_then(|line| line.split(' ').next())
+                            .unwrap_or("")
+                            .to_owned()
+                    };
+                    methods.lock().expect("method log lock").push(method.clone());
                     requests.fetch_add(1, Ordering::SeqCst);
                     match TargetMode::from_code(mode.load(Ordering::SeqCst)) {
                         TargetMode::Ok => {
@@ -1903,6 +2529,22 @@ async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
                             let _ = stream
                                 .write_all(
                                     b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                )
+                                .await;
+                            let _ = stream.shutdown().await;
+                        }
+                        TargetMode::Status404 => {
+                            let _ = stream
+                                .write_all(
+                                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                )
+                                .await;
+                            let _ = stream.shutdown().await;
+                        }
+                        TargetMode::Status429 => {
+                            let _ = stream
+                                .write_all(
+                                    b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                                 )
                                 .await;
                             let _ = stream.shutdown().await;
@@ -1926,6 +2568,17 @@ async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
                             let _ = stream.read(&mut byte).await;
                             hang_closed.fetch_add(1, Ordering::SeqCst);
                         }
+                        TargetMode::HeadOptionsOrPost => {
+                            let response: &[u8] = if method == "HEAD" {
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n"
+                            } else if method == "OPTIONS" || method == "POST" {
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            } else {
+                                b"HTTP/1.1 405 Method Not Allowed\r\nAllow: HEAD, OPTIONS, POST\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            };
+                            let _ = stream.write_all(response).await;
+                            let _ = stream.shutdown().await;
+                        }
                     }
                 })
                 .await;
@@ -1935,6 +2588,7 @@ async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
     HttpTarget {
         addr,
         requests,
+        methods,
         hang_closed,
         mode,
         handle,
@@ -2091,6 +2745,24 @@ async fn read_exact_timed(stream: &mut TcpStream, bytes: &mut [u8]) {
         .expect("unexpected EOF");
 }
 
+async fn connect_echo_round_trip(proxy: SocketAddr, authority: &str, payload: &[u8]) -> Vec<u8> {
+    let (mut tunnel, head) = http_connect(proxy, authority).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 200 "),
+        "CONNECT failed: {}",
+        String::from_utf8_lossy(&head)
+    );
+    timeout(IO, tunnel.write_all(payload))
+        .await
+        .expect("payload write timeout")
+        .expect("payload write failed");
+    let mut echoed = vec![0u8; payload.len()];
+    read_exact_timed(&mut tunnel, &mut echoed).await;
+    let _ = tunnel.shutdown().await;
+    drop(tunnel);
+    echoed
+}
+
 async fn http_connect(proxy: SocketAddr, authority: &str) -> (TcpStream, Vec<u8>) {
     let mut stream = timeout(IO, TcpStream::connect(proxy))
         .await
@@ -2153,4 +2825,1045 @@ async fn socks_connect(proxy: SocketAddr, host: &str, port: u16) -> (TcpStream, 
     assert_eq!(reply[0], 5);
     assert_eq!(reply[2..], [0, 1, 0, 0, 0, 0, 0, 0]);
     (stream, reply)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_demand_probe_wakes_idle_group_refreshes_health_and_rejects_unknown_and_stopped_groups()
+{
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let alpha = spawn_http_named(false, 0, None).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let proxies = http_node("alpha", alpha.addr.port(), "");
+    let groups = format!(
+        "{}{}",
+        automatic_group("auto", "url-test", "alpha", &health_url, 300, 2, false),
+        "  - {name: manual, type: select, proxies: [alpha]}\n"
+    );
+    let manual_declared = groups.contains("name: manual");
+    let source = yaml_config(&proxies, &groups, "  - MATCH,auto\n");
+    let (engine, _proxy) = started(&source, None).await;
+    assert!(manual_declared);
+
+    let initial = wait_health(&engine, "initial idle automatic round", |h| {
+        h.generation == 1
+            && h.groups["auto"].completed_rounds == 1
+            && h.groups["auto"].nodes["alpha"].attempts == 1
+            && h.groups["auto"].nodes["alpha"].alive
+    })
+    .await;
+    assert_eq!(initial.groups["auto"].nodes["alpha"].outcome, "HEALTH_OK");
+    assert_eq!(
+        initial.groups["auto"].nodes["alpha"].consecutive_failures,
+        0
+    );
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+    let active = engine.explain("example.test", 80).unwrap();
+    assert_eq!(active["executable"], true);
+    assert_eq!(active["node"], "alpha");
+
+    // The configured interval is five minutes; this refresh must be driven by
+    // the explicit request while the owning task is idle between rounds.
+    health.set_mode(TargetMode::Status503);
+    let failed = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("on-demand probe did not wake the idle group")
+        .expect("a committed round with a failed probe is still a refresh");
+    let failed_node = &failed.nodes["alpha"];
+    assert_eq!(failed.kind, "url-test");
+    assert_eq!(failed.completed_rounds, 2);
+    assert!(!failed_node.alive);
+    assert_eq!(failed_node.latency_ms, None);
+    assert_eq!(failed_node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS");
+    assert_eq!(failed_node.attempts, 2);
+    assert_eq!(failed_node.consecutive_failures, 1);
+    assert_eq!(engine.health().groups["auto"], failed);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 2);
+    let denied = engine.explain("example.test", 80).unwrap();
+    assert_eq!(denied["executable"], false);
+    assert_eq!(denied["reason"], "NO_AVAILABLE_PROXY");
+
+    health.set_mode(TargetMode::Ok);
+    let recovered = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("second on-demand probe did not wake the idle group")
+        .expect("recovered probe round");
+    let recovered_node = &recovered.nodes["alpha"];
+    assert_eq!(recovered.kind, "url-test");
+    assert_eq!(recovered.completed_rounds, 3);
+    assert!(recovered_node.alive);
+    assert!(recovered_node.latency_ms.is_some());
+    assert_eq!(recovered_node.outcome, "HEALTH_OK");
+    assert_eq!(recovered_node.attempts, 3);
+    assert_eq!(recovered_node.consecutive_failures, 0);
+    assert_eq!(engine.health().groups["auto"], recovered);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 3);
+    let restored = engine.explain("example.test", 80).unwrap();
+    assert_eq!(restored["executable"], true);
+    assert_eq!(restored["node"], "alpha");
+
+    let unknown = timeout(IO, engine.probe_group_now("missing"))
+        .await
+        .expect("unknown group rejection")
+        .expect_err("unknown group cannot be probed");
+    assert_eq!(unknown.code, "GROUP_NOT_FOUND");
+    assert_eq!(
+        unknown.message,
+        "no automatic group with this name is configured in this generation"
+    );
+    let manual = timeout(IO, engine.probe_group_now("manual"))
+        .await
+        .expect("manual group rejection")
+        .expect_err("manual group cannot be probed");
+    assert_eq!(manual.code, "GROUP_NOT_FOUND");
+    assert_eq!(
+        manual.message,
+        "no automatic group with this name is configured in this generation"
+    );
+    assert_eq!(health.requests.load(Ordering::SeqCst), 3);
+    assert_eq!(engine.health().groups["auto"].completed_rounds, 3);
+
+    stop_engine(&engine).await;
+    let stopped = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("stopped rejection")
+        .expect_err("stopped engine cannot schedule a probe");
+    assert_eq!(stopped.code, "GROUP_HEALTH_UNAVAILABLE");
+    assert_eq!(
+        stopped.message,
+        "no active automatic-group probe runtime is available for this generation"
+    );
+    assert_eq!(health.requests.load(Ordering::SeqCst), 3);
+    drop(health);
+    drop(alpha);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn on_demand_woken_round_counts_its_waiter_in_bounded_outstanding_requests() {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    // Keep the probe in flight long enough to fill the queue, while the long
+    // interval leaves no periodic round competing with the manual wakeup.
+    let alpha = spawn_http_named(false, 5_000, None).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let proxies = http_node("alpha", alpha.addr.port(), "");
+    let groups = automatic_group("auto", "url-test", "alpha", &health_url, 60_000, 30, false);
+    let source = yaml_config(&proxies, &groups, "  - MATCH,auto\n");
+    let (engine, _proxy) = started(&source, None).await;
+    let engine = Arc::new(engine);
+    let initial = wait_health(&engine, "initial delayed probe", |h| {
+        h.generation == 1
+            && h.groups["auto"].completed_rounds == 1
+            && h.groups["auto"].nodes["alpha"].alive
+    })
+    .await;
+    assert_eq!(initial.groups["auto"].nodes["alpha"].attempts, 1);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+
+    // This caller wakes round 2. Once selected by run_group it is no longer
+    // buffered in the channel, but must still consume one of the 16 permits.
+    let leading_engine = engine.clone();
+    let leading = tokio::spawn(async move { leading_engine.probe_group_now("auto").await });
+    let deadline = tokio::time::Instant::now() + IO;
+    while alpha.hits.load(Ordering::SeqCst) < 2 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "woken round did not start"
+        );
+        sleep(Duration::from_millis(5)).await;
+    }
+
+    let (done_tx, mut done_rx) =
+        mpsc::channel::<Result<u64, String>>(MAX_ON_DEMAND_PROBES_PER_GROUP);
+    let mut extras = Vec::new();
+    for _ in 0..MAX_ON_DEMAND_PROBES_PER_GROUP {
+        let caller = engine.clone();
+        let done = done_tx.clone();
+        extras.push(tokio::spawn(async move {
+            let observed = caller
+                .probe_group_now("auto")
+                .await
+                .map(|snapshot| snapshot.completed_rounds)
+                .map_err(|error| error.code);
+            let _ = done.send(observed).await;
+        }));
+    }
+    drop(done_tx);
+    let refused = timeout(SAFETY, done_rx.recv())
+        .await
+        .expect("overflow response timed out")
+        .expect("overflow task did not report");
+    assert_eq!(refused, Err("GROUP_HEALTH_BUSY".to_owned()));
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 2);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+
+    let leading = timeout(SAFETY, leading)
+        .await
+        .expect("leading refresh timed out")
+        .expect("leading task panicked")
+        .expect("leading refresh should commit round 2");
+    assert_eq!(leading.completed_rounds, 2);
+    assert!(leading.nodes["alpha"].alive);
+    for _ in 0..MAX_ON_DEMAND_PROBES_PER_GROUP - 1 {
+        let joined = timeout(SAFETY, done_rx.recv())
+            .await
+            .expect("joined refresh timed out")
+            .expect("joined task did not report");
+        assert_eq!(joined, Ok(2));
+    }
+    for extra in extras {
+        timeout(SAFETY, extra)
+            .await
+            .expect("extra task did not finish")
+            .expect("extra task panicked");
+    }
+    assert!(timeout(IO, done_rx.recv())
+        .await
+        .expect("channel close timed out")
+        .is_none());
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 2);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 2);
+    stop_engine(&engine).await;
+    drop(engine);
+    drop(health);
+    drop(alpha);
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn on_demand_probes_coalesce_with_an_inflight_round_and_bound_the_waiting_queue() {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let gate = Arc::new(Gate::new());
+    let alpha = spawn_http_named(false, 0, Some(gate.clone())).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let proxies = http_node("alpha", alpha.addr.port(), "");
+    let groups = automatic_group("auto", "url-test", "alpha", &health_url, 300, 30, false);
+    let source = yaml_config(&proxies, &groups, "  - MATCH,auto\n");
+    let (engine, _proxy) = started(&source, None).await;
+    wait_at_least(&alpha.hits, 1, "blocked initial automatic probe").await;
+    assert_eq!(alpha.released.load(Ordering::SeqCst), 0);
+    assert_eq!(engine.health().groups["auto"].completed_rounds, 0);
+
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+    let started = Arc::new(AtomicUsize::new(0));
+    let request_total = MAX_ON_DEMAND_PROBES_PER_GROUP + 1;
+    let mut handles: Vec<Option<JoinHandle<Result<FullGroupHealthSnapshot, String>>>> =
+        Vec::with_capacity(request_total);
+    for index in 0..request_total {
+        let engine = engine.clone();
+        let started = started.clone();
+        let done_tx = done_tx.clone();
+        handles.push(Some(tokio::spawn(async move {
+            started.fetch_add(1, Ordering::SeqCst);
+            let result = engine.probe_group_now("auto").await.map_err(|e| e.code);
+            let _ = done_tx.send(index);
+            result
+        })));
+    }
+    // While the gate is closed no request can succeed. The first completed
+    // request must therefore be the overflow request rejected by try_send.
+    let busy_index = timeout(IO, done_rx.recv())
+        .await
+        .expect("neither a bounded request nor a busy error completed")
+        .expect("request completion channel closed");
+    assert_eq!(started.load(Ordering::SeqCst), request_total);
+    let busy_handle = handles[busy_index]
+        .take()
+        .expect("completed request has one task handle");
+    let busy_result = timeout(IO, busy_handle)
+        .await
+        .expect("busy request join timed out")
+        .expect("busy request task panicked");
+    let busy_error = busy_result.expect_err("busy request must not be queued");
+    assert_eq!(busy_error, "GROUP_HEALTH_BUSY");
+    let mut waiting: Vec<JoinHandle<Result<FullGroupHealthSnapshot, String>>> = handles
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, handle)| {
+            if index == busy_index {
+                None
+            } else {
+                Some(handle.expect("only the busy request completed while gated"))
+            }
+        })
+        .collect();
+    assert_eq!(waiting.len(), MAX_ON_DEMAND_PROBES_PER_GROUP);
+    assert!(done_rx.try_recv().is_err());
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 0);
+
+    // Cancelling a client future drops only its queued request. The owning
+    // scheduled round remains in flight for the other waiters.
+    let cancelled = waiting.pop().expect("one accepted waiter");
+    cancelled.abort();
+    assert!(cancelled
+        .await
+        .expect_err("aborted waiter cannot return a snapshot")
+        .is_cancelled());
+    assert_eq!(waiting.len(), MAX_ON_DEMAND_PROBES_PER_GROUP - 1);
+    assert_eq!(engine.health().groups["auto"].completed_rounds, 0);
+
+    gate.open();
+    let mut snapshots = Vec::new();
+    for waiter in waiting {
+        let snapshot = timeout(IO, waiter)
+            .await
+            .expect("coalesced on-demand waiter timed out")
+            .expect("waiter task panicked")
+            .expect("gated round should commit and wake all remaining waiters");
+        snapshots.push(snapshot);
+    }
+    assert_eq!(snapshots.len(), MAX_ON_DEMAND_PROBES_PER_GROUP - 1);
+    for snapshot in &snapshots {
+        assert_eq!(snapshot, &snapshots[0]);
+    }
+    let coalesced = &snapshots[0];
+    assert_eq!(coalesced.kind, "url-test");
+    let node = &coalesced.nodes["alpha"];
+    assert!(node.alive);
+    assert_eq!(node.outcome, "HEALTH_OK");
+    assert_eq!(node.attempts, 1);
+    assert_eq!(coalesced.completed_rounds, 1);
+    assert_eq!(node.consecutive_failures, 0);
+    // All waiters shared the one already-running round, not one probe each.
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+
+    // A fresh accepted request after the round wakes a new single round.
+    let refreshed = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("post-round on-demand refresh timed out")
+        .expect("post-round refresh should succeed");
+    assert_eq!(refreshed.kind, "url-test");
+    assert_eq!(refreshed.completed_rounds, 2);
+    assert_eq!(refreshed.nodes["alpha"].attempts, 2);
+    assert!(refreshed.nodes["alpha"].alive);
+    assert_eq!(refreshed.nodes["alpha"].outcome, "HEALTH_OK");
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 2);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 2);
+    stop_engine(&engine).await;
+    drop(health);
+    drop(alpha);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reload_and_stop_cancel_on_demand_waiters_without_committing_retired_rounds() {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let reload_gate = Arc::new(Gate::new());
+    let old_proxy = spawn_http_named(false, 0, Some(reload_gate.clone())).await;
+    let new_proxy = spawn_http_named(false, 0, None).await;
+    let stop_gate = Arc::new(Gate::new());
+    let stop_proxy = spawn_http_named(false, 0, Some(stop_gate.clone())).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let old_groups = automatic_group("auto", "url-test", "n-old", &health_url, 30, 30, false);
+    let old_source = yaml_config(
+        &http_node("n-old", old_proxy.addr.port(), ""),
+        &old_groups,
+        "  - MATCH,auto\n",
+    );
+    let new_groups = automatic_group("auto", "url-test", "n-new", &health_url, 30, 30, false);
+    let new_source = yaml_config(
+        &http_node("n-new", new_proxy.addr.port(), ""),
+        &new_groups,
+        "  - MATCH,auto\n",
+    );
+    let stop_groups = automatic_group("auto", "url-test", "n-stop", &health_url, 30, 30, false);
+    let stop_source = yaml_config(
+        &http_node("n-stop", stop_proxy.addr.port(), ""),
+        &stop_groups,
+        "  - MATCH,auto\n",
+    );
+    let (engine, _proxy) = started(&old_source, None).await;
+    wait_at_least(&old_proxy.hits, 1, "blocked old generation probe").await;
+    assert_eq!(old_proxy.released.load(Ordering::SeqCst), 0);
+    let before = engine.health();
+    assert_eq!(before.generation, 1);
+    assert_eq!(before.groups["auto"].completed_rounds, 0);
+
+    // This task increments the counter immediately before polling the public
+    // method; the method queues synchronously before its first await point.
+    let entered = Arc::new(AtomicUsize::new(0));
+    let waiter_engine = engine.clone();
+    let waiter_entered = entered.clone();
+    let old_waiter = tokio::spawn(async move {
+        waiter_entered.fetch_add(1, Ordering::SeqCst);
+        waiter_engine
+            .probe_group_now("auto")
+            .await
+            .map_err(|error| error.code)
+    });
+    wait_at_least(&entered, 1, "old generation on-demand waiter").await;
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!old_waiter.is_finished());
+    let receipt = engine
+        .reload_config(&new_source)
+        .expect("valid replacement");
+    assert_eq!(receipt.generation, 2);
+    let retired_error = timeout(IO, old_waiter)
+        .await
+        .expect("retired waiter did not wake")
+        .expect("waiter task panicked")
+        .expect_err("retired generation waiter must not receive a snapshot");
+    assert_eq!(retired_error, "GROUP_HEALTH_UNAVAILABLE");
+    wait_at_least(&new_proxy.hits, 1, "new generation probe started").await;
+    wait_health(&engine, "new generation healthy", |h| {
+        h.generation == 2 && h.groups["auto"].nodes["n-new"].alive
+    })
+    .await;
+
+    // Release the retired synthetic peer only after the replacement commits.
+    // Its old outcome and the old waiter must not enter generation two.
+    reload_gate.open();
+    wait_at_least(&old_proxy.released, 1, "retired peer released").await;
+    sleep(Duration::from_millis(200)).await;
+    let after_reload = engine.health();
+    assert_eq!(after_reload.generation, 2);
+    assert_eq!(after_reload.groups["auto"].completed_rounds, 1);
+    assert!(!after_reload.groups["auto"].nodes.contains_key("n-old"));
+    assert_eq!(
+        after_reload.groups["auto"].nodes["n-new"].outcome,
+        "HEALTH_OK"
+    );
+    let refreshed = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("generation two on-demand refresh timed out")
+        .expect("generation two should commit a fresh round");
+    assert_eq!(refreshed.kind, "url-test");
+    assert_eq!(refreshed.completed_rounds, 2);
+    assert_eq!(refreshed.nodes["n-new"].attempts, 2);
+    assert!(refreshed.nodes["n-new"].alive);
+
+    let receipt = engine
+        .reload_config(&stop_source)
+        .expect("third generation");
+    assert_eq!(receipt.generation, 3);
+    wait_at_least(&stop_proxy.hits, 1, "blocked third generation probe").await;
+    assert_eq!(stop_proxy.released.load(Ordering::SeqCst), 0);
+    let stop_entered = Arc::new(AtomicUsize::new(0));
+    let stop_waiter_engine = engine.clone();
+    let stop_waiter_entered = stop_entered.clone();
+    let stop_waiter = tokio::spawn(async move {
+        stop_waiter_entered.fetch_add(1, Ordering::SeqCst);
+        stop_waiter_engine
+            .probe_group_now("auto")
+            .await
+            .map_err(|error| error.code)
+    });
+    wait_at_least(&stop_entered, 1, "third generation on-demand waiter").await;
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!stop_waiter.is_finished());
+    stop_engine(&engine).await;
+    let stopped_error = timeout(IO, stop_waiter)
+        .await
+        .expect("stop did not wake the on-demand waiter")
+        .expect("waiter task panicked")
+        .expect_err("stopped generation cannot commit a snapshot");
+    assert_eq!(stopped_error, "GROUP_HEALTH_UNAVAILABLE");
+    stop_gate.open();
+    wait_at_least(&stop_proxy.released, 1, "stopped peer released").await;
+    sleep(Duration::from_millis(200)).await;
+    let stopped = engine.health();
+    assert_eq!(stopped.generation, 3);
+    assert_eq!(stopped.groups["auto"].completed_rounds, 0);
+    let stopped_node = &stopped.groups["auto"].nodes["n-stop"];
+    assert!(!stopped_node.alive);
+    assert_eq!(stopped_node.attempts, 0);
+    assert_eq!(stopped_node.outcome, "NOT_YET_PROBED");
+    let after_stop = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("stopped rejection timed out")
+        .expect_err("stopped engine cannot schedule");
+    assert_eq!(after_stop.code, "GROUP_HEALTH_UNAVAILABLE");
+    drop(health);
+    drop(old_proxy);
+    drop(new_proxy);
+    drop(stop_proxy);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_on_demand_requests_after_commit_share_a_new_single_round() {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let alpha = spawn_http_named(false, 300, None).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let proxies = http_node("alpha", alpha.addr.port(), "");
+    let groups = automatic_group("auto", "url-test", "alpha", &health_url, 300, 30, false);
+    let source = yaml_config(&proxies, &groups, "  - MATCH,auto\n");
+    let (engine, _proxy) = started(&source, None).await;
+    let initial = wait_health(&engine, "initial delayed probe", |h| {
+        h.generation == 1
+            && h.groups["auto"].completed_rounds == 1
+            && h.groups["auto"].nodes["alpha"].alive
+            && h.groups["auto"].nodes["alpha"].attempts == 1
+    })
+    .await;
+    assert_eq!(initial.groups["auto"].nodes["alpha"].outcome, "HEALTH_OK");
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+
+    // Both requests arrive while the group task is idle after the initial
+    // commit. The first wakes a new round; the second must join that round
+    // rather than driving an overlapping probe or committing a third round.
+    let (left, right) = timeout(IO, async {
+        tokio::join!(
+            engine.probe_group_now("auto"),
+            engine.probe_group_now("auto")
+        )
+    })
+    .await
+    .expect("concurrent on-demand refresh timed out");
+    let left = left.expect("first refresh should commit");
+    let right = right.expect("second refresh should join the same commit");
+    assert_eq!(left, right);
+    assert_eq!(left.kind, "url-test");
+    assert_eq!(left.completed_rounds, 2);
+    assert!(left.nodes["alpha"].alive);
+    assert_eq!(left.nodes["alpha"].outcome, "HEALTH_OK");
+    assert_eq!(left.nodes["alpha"].attempts, 2);
+    assert_eq!(left.nodes["alpha"].consecutive_failures, 0);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 2);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 2);
+    assert_eq!(engine.health().groups["auto"], left);
+
+    // The queue drained after that commit, so a later caller can wake round 3.
+    let next = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("later refresh timed out")
+        .expect("later refresh should commit");
+    assert_eq!(next.kind, "url-test");
+    assert_eq!(next.completed_rounds, 3);
+    assert_eq!(next.nodes["alpha"].attempts, 3);
+    assert!(next.nodes["alpha"].alive);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 3);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 3);
+    stop_engine(&engine).await;
+    drop(health);
+    drop(alpha);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lazy_default_and_null_groups_never_auto_probe_and_explicit_refresh_is_exact() {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let alpha = spawn_http_named(false, 0, None).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let proxies = http_node("alpha", alpha.addr.port(), "");
+    let explicit = automatic_group("explicit", "url-test", "alpha", &health_url, 1, 1, true);
+    let default = automatic_group("default", "fallback", "alpha", &health_url, 1, 1, true)
+        .replace(", lazy: true", "");
+    let implicit_null = automatic_group(
+        "implicit_null",
+        "url-test",
+        "alpha",
+        &health_url,
+        1,
+        1,
+        true,
+    )
+    .replace(", lazy: true", ", lazy: null");
+    assert!(!default.contains("lazy"));
+    assert!(implicit_null.contains("lazy: null"));
+    let groups = format!("{explicit}{default}{implicit_null}");
+    let source = yaml_config(&proxies, &groups, "  - MATCH,explicit\n");
+    let (engine, _proxy) = started(&source, None).await;
+
+    // One full one-second interval plus margin: a lazy group must not dial at
+    // activation or arm a periodic timer even when its interval is exhausted.
+    sleep(Duration::from_millis(1150)).await;
+    let idle = engine.health();
+    assert_eq!(idle.generation, 1);
+    for (name, kind) in [
+        ("explicit", "url-test"),
+        ("default", "fallback"),
+        ("implicit_null", "url-test"),
+    ] {
+        let group = &idle.groups[name];
+        assert_eq!(group.kind, kind);
+        assert_eq!(group.completed_rounds, 0);
+        let node = &group.nodes["alpha"];
+        assert!(!node.alive);
+        assert_eq!(node.latency_ms, None);
+        assert_eq!(node.outcome, "NOT_YET_PROBED");
+        assert_eq!(node.attempts, 0);
+        assert_eq!(node.consecutive_failures, 0);
+    }
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 0);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 0);
+    let before_first = engine.explain("example.test", 80).unwrap();
+    assert_eq!(before_first["executable"], false);
+    assert_eq!(before_first["reason"], "NO_AVAILABLE_PROXY");
+
+    let first = timeout(IO, engine.probe_group_now("explicit"))
+        .await
+        .expect("explicit lazy probe timed out")
+        .expect("explicit lazy probe should commit one round");
+    assert_eq!(first.kind, "url-test");
+    assert_eq!(first.completed_rounds, 1);
+    assert_eq!(first.nodes.len(), 1);
+    let node = &first.nodes["alpha"];
+    assert!(node.alive);
+    assert!(node.latency_ms.is_some());
+    assert_eq!(node.outcome, "HEALTH_OK");
+    assert_eq!(node.attempts, 1);
+    assert_eq!(node.consecutive_failures, 0);
+    assert_eq!(engine.health().groups["explicit"], first);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+    for name in ["default", "implicit_null"] {
+        assert_eq!(engine.health().groups[name].completed_rounds, 0);
+        assert_eq!(engine.health().groups[name].nodes["alpha"].attempts, 0);
+    }
+
+    // Lazy is explicit-only, not delayed startup. The committed observation is
+    // deliberately retained until the caller refreshes it; no timer fires.
+    sleep(Duration::from_millis(1250)).await;
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+    let retained = engine.health();
+    assert_eq!(retained.generation, 1);
+    assert_eq!(retained.groups["explicit"], first);
+    let after_first = engine.explain("example.test", 80).unwrap();
+    assert_eq!(after_first["executable"], true);
+    assert_eq!(after_first["node"], "alpha");
+
+    let default_first = timeout(IO, engine.probe_group_now("default"))
+        .await
+        .expect("omitted-lazy explicit probe timed out")
+        .expect("omitted lazy defaults to explicit-only and should commit");
+    assert_eq!(default_first.kind, "fallback");
+    assert_eq!(default_first.completed_rounds, 1);
+    assert!(default_first.nodes["alpha"].alive);
+    assert_eq!(default_first.nodes["alpha"].attempts, 1);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 2);
+    assert_eq!(engine.health().groups["explicit"], first);
+    assert_eq!(engine.health().groups["implicit_null"].completed_rounds, 0);
+
+    let null_first = timeout(IO, engine.probe_group_now("implicit_null"))
+        .await
+        .expect("null-lazy explicit probe timed out")
+        .expect("null lazy uses the default explicit-only mode");
+    assert_eq!(null_first.kind, "url-test");
+    assert_eq!(null_first.completed_rounds, 1);
+    assert!(null_first.nodes["alpha"].alive);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 3);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 3);
+    assert_eq!(engine.health().groups["explicit"], first);
+    assert_eq!(engine.health().groups["default"], default_first);
+
+    // Existing failure/outcome/threshold semantics still apply per explicit
+    // round; only the scheduler differs. The last good observation is not
+    // refreshed behind the caller's back.
+    health.set_mode(TargetMode::Status503);
+    let failed = timeout(IO, engine.probe_group_now("explicit"))
+        .await
+        .expect("failed lazy refresh timed out")
+        .expect("a committed failed round is still an explicit refresh");
+    assert_eq!(failed.kind, "url-test");
+    assert_eq!(failed.completed_rounds, 2);
+    let failed_node = &failed.nodes["alpha"];
+    assert!(!failed_node.alive);
+    assert_eq!(failed_node.latency_ms, None);
+    assert_eq!(failed_node.outcome, "HEALTH_HTTP_UNEXPECTED_STATUS");
+    assert_eq!(failed_node.attempts, 2);
+    assert_eq!(failed_node.consecutive_failures, 1);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 4);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 4);
+    let denied = engine.explain("example.test", 80).unwrap();
+    assert_eq!(denied["executable"], false);
+    assert_eq!(denied["reason"], "NO_AVAILABLE_PROXY");
+
+    health.set_mode(TargetMode::Ok);
+    let recovered = timeout(IO, engine.probe_group_now("explicit"))
+        .await
+        .expect("recovery lazy refresh timed out")
+        .expect("recovered explicit round should commit");
+    assert_eq!(recovered.kind, "url-test");
+    assert_eq!(recovered.completed_rounds, 3);
+    let recovered_node = &recovered.nodes["alpha"];
+    assert!(recovered_node.alive);
+    assert!(recovered_node.latency_ms.is_some());
+    assert_eq!(recovered_node.outcome, "HEALTH_OK");
+    assert_eq!(recovered_node.attempts, 3);
+    assert_eq!(recovered_node.consecutive_failures, 0);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 5);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 5);
+    assert_eq!(engine.health().groups["explicit"], recovered);
+    assert_eq!(engine.explain("example.test", 80).unwrap()["node"], "alpha");
+    stop_engine(&engine).await;
+    drop(health);
+    drop(alpha);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reload_from_eager_to_lazy_and_stop_cancel_rounds_without_auto_or_late_commits() {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let old_gate = Arc::new(Gate::new());
+    let old_proxy = spawn_http_named(false, 0, Some(old_gate.clone())).await;
+    let new_proxy = spawn_http_named(false, 0, None).await;
+    let stop_gate = Arc::new(Gate::new());
+    let stop_proxy = spawn_http_named(false, 0, Some(stop_gate.clone())).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let old_source = yaml_config(
+        &http_node("n-old", old_proxy.addr.port(), ""),
+        &automatic_group("auto", "url-test", "n-old", &health_url, 30, 30, false),
+        "  - MATCH,auto\n",
+    );
+    let new_source = yaml_config(
+        &http_node("n-new", new_proxy.addr.port(), ""),
+        &automatic_group("auto", "url-test", "n-new", &health_url, 1, 1, true),
+        "  - MATCH,auto\n",
+    );
+    let stop_source = yaml_config(
+        &http_node("n-stop", stop_proxy.addr.port(), ""),
+        &automatic_group("auto", "url-test", "n-stop", &health_url, 30, 30, true),
+        "  - MATCH,auto\n",
+    );
+
+    let (engine, _proxy) = started(&old_source, None).await;
+    wait_at_least(&old_proxy.hits, 1, "eager generation started a gated probe").await;
+    let before = engine.health();
+    assert_eq!(before.generation, 1);
+    assert_eq!(before.groups["auto"].completed_rounds, 0);
+    assert_eq!(old_proxy.released.load(Ordering::SeqCst), 0);
+
+    let receipt = engine
+        .reload_config(&new_source)
+        .expect("lazy generation accepted at reload");
+    assert_eq!(receipt.generation, 2);
+    let initial = engine.health();
+    assert_eq!(initial.generation, 2);
+    assert_eq!(initial.groups["auto"].completed_rounds, 0);
+    let node = &initial.groups["auto"].nodes["n-new"];
+    assert!(!node.alive);
+    assert_eq!(node.outcome, "NOT_YET_PROBED");
+    assert_eq!(node.attempts, 0);
+    assert_eq!(node.consecutive_failures, 0);
+    sleep(Duration::from_millis(300)).await;
+    assert_eq!(new_proxy.hits.load(Ordering::SeqCst), 0);
+
+    // Releasing the retired peer after the reload must not publish its old
+    // outcome or wake an automatic round in the lazy replacement.
+    old_gate.open();
+    wait_at_least(&old_proxy.released, 1, "retired eager peer released").await;
+    sleep(Duration::from_millis(200)).await;
+    let after_retired = engine.health();
+    assert_eq!(after_retired.generation, 2);
+    assert_eq!(after_retired.groups["auto"].completed_rounds, 0);
+    assert_eq!(after_retired.groups["auto"].nodes["n-new"].attempts, 0);
+    assert_eq!(
+        after_retired.groups["auto"].nodes["n-new"].outcome,
+        "NOT_YET_PROBED"
+    );
+    assert!(!after_retired.groups["auto"].nodes.contains_key("n-old"));
+    assert_eq!(new_proxy.hits.load(Ordering::SeqCst), 0);
+
+    let observed = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("generation two explicit lazy probe timed out")
+        .expect("generation two lazy group should commit on demand");
+    assert_eq!(observed.completed_rounds, 1);
+    assert_eq!(observed.nodes["n-new"].attempts, 1);
+    assert_eq!(observed.nodes["n-new"].outcome, "HEALTH_OK");
+    assert!(observed.nodes["n-new"].alive);
+    assert_eq!(new_proxy.hits.load(Ordering::SeqCst), 1);
+
+    let receipt = engine
+        .reload_config(&stop_source)
+        .expect("third lazy generation accepted");
+    assert_eq!(receipt.generation, 3);
+    let initial = engine.health();
+    assert_eq!(initial.generation, 3);
+    assert_eq!(initial.groups["auto"].completed_rounds, 0);
+    assert_eq!(
+        initial.groups["auto"].nodes["n-stop"].outcome,
+        "NOT_YET_PROBED"
+    );
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(stop_proxy.hits.load(Ordering::SeqCst), 0);
+    assert_eq!(new_proxy.hits.load(Ordering::SeqCst), 1);
+
+    let waiter_engine = engine.clone();
+    let waiter = tokio::spawn(async move {
+        waiter_engine
+            .probe_group_now("auto")
+            .await
+            .map_err(|error| error.code)
+    });
+    wait_at_least(
+        &stop_proxy.hits,
+        1,
+        "explicit lazy round reached gated peer",
+    )
+    .await;
+    assert_eq!(stop_proxy.released.load(Ordering::SeqCst), 0);
+    assert_eq!(engine.health().groups["auto"].completed_rounds, 0);
+    stop_engine(&engine).await;
+    let stopped_error = timeout(IO, waiter)
+        .await
+        .expect("stop did not wake explicit lazy waiter")
+        .expect("waiter task panicked")
+        .expect_err("stopped lazy group cannot commit");
+    assert_eq!(stopped_error, "GROUP_HEALTH_UNAVAILABLE");
+    stop_gate.open();
+    wait_at_least(&stop_proxy.released, 1, "stopped lazy peer released").await;
+    sleep(Duration::from_millis(200)).await;
+    let stopped = engine.health();
+    assert_eq!(stopped.generation, 3);
+    assert_eq!(stopped.groups["auto"].completed_rounds, 0);
+    let node = &stopped.groups["auto"].nodes["n-stop"];
+    assert!(!node.alive);
+    assert_eq!(node.latency_ms, None);
+    assert_eq!(node.outcome, "NOT_YET_PROBED");
+    assert_eq!(node.attempts, 0);
+    assert_eq!(node.consecutive_failures, 0);
+    assert_eq!(stop_proxy.hits.load(Ordering::SeqCst), 1);
+    let unavailable = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("stopped lazy probe rejection timed out")
+        .expect_err("stopped lazy group has no active runtime");
+    assert_eq!(unavailable.code, "GROUP_HEALTH_UNAVAILABLE");
+    drop(health);
+    drop(old_proxy);
+    drop(new_proxy);
+    drop(stop_proxy);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lazy_first_explicit_round_coalesces_concurrent_waiters_without_a_followup_round() {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let gate = Arc::new(Gate::new());
+    let alpha = spawn_http_named(false, 0, Some(gate.clone())).await;
+    let health_url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let source = yaml_config(
+        &http_node("alpha", alpha.addr.port(), ""),
+        &automatic_group("auto", "url-test", "alpha", &health_url, 30, 30, true),
+        "  - MATCH,auto\n",
+    );
+    let (engine, _proxy) = started(&source, None).await;
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 0);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 0);
+
+    let entered = Arc::new(AtomicUsize::new(0));
+    let mut waiters = Vec::new();
+    for _ in 0..3 {
+        let engine = engine.clone();
+        let entered = entered.clone();
+        waiters.push(tokio::spawn(async move {
+            entered.fetch_add(1, Ordering::SeqCst);
+            engine
+                .probe_group_now("auto")
+                .await
+                .map_err(|error| error.code)
+        }));
+    }
+    wait_at_least(&entered, 3, "lazy explicit waiter tasks entered").await;
+    wait_at_least(
+        &alpha.hits,
+        1,
+        "first lazy explicit probe reached gated peer",
+    )
+    .await;
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(alpha.released.load(Ordering::SeqCst), 0);
+    assert_eq!(engine.health().groups["auto"].completed_rounds, 0);
+    for waiter in &waiters {
+        assert!(
+            !waiter.is_finished(),
+            "gated lazy waiters must stay pending"
+        );
+    }
+
+    gate.open();
+    let mut snapshots = Vec::new();
+    for waiter in waiters {
+        let snapshot = timeout(IO, waiter)
+            .await
+            .expect("coalesced lazy waiter timed out")
+            .expect("lazy waiter task panicked")
+            .expect("shared lazy round should commit for every waiter");
+        snapshots.push(snapshot);
+    }
+    for snapshot in &snapshots {
+        assert_eq!(snapshot, &snapshots[0]);
+    }
+    let first = &snapshots[0];
+    assert_eq!(first.kind, "url-test");
+    assert_eq!(first.completed_rounds, 1);
+    assert_eq!(first.nodes.len(), 1);
+    let node = &first.nodes["alpha"];
+    assert!(node.alive);
+    assert!(node.latency_ms.is_some());
+    assert_eq!(node.outcome, "HEALTH_OK");
+    assert_eq!(node.attempts, 1);
+    assert_eq!(node.consecutive_failures, 0);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+    assert_eq!(engine.health().groups["auto"], snapshots[0]);
+
+    // Draining the waiters must not leave an extra round queued behind the
+    // shared commit; a later explicit call is still required for round 2.
+    sleep(Duration::from_millis(250)).await;
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+    assert_eq!(engine.health().groups["auto"].completed_rounds, 1);
+    let second = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("fresh lazy refresh timed out")
+        .expect("fresh explicit refresh should commit");
+    assert_eq!(second.completed_rounds, 2);
+    assert_eq!(second.nodes["alpha"].attempts, 2);
+    assert!(second.nodes["alpha"].alive);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 2);
+    assert_eq!(health.requests.load(Ordering::SeqCst), 2);
+    stop_engine(&engine).await;
+    drop(health);
+    drop(alpha);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn millisecond_interval_and_timeout_drive_six_eager_healthy_rounds_before_the_legacy_second_cadence(
+) {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let alpha = spawn_http_named(false, 0, None).await;
+    let url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let groups = format!(
+        "  - {{name: auto, type: url-test, proxies: [alpha], url: \"{url}\", interval-ms: 100, timeout-ms: 100, tolerance: 0, lazy: false}}\n"
+    );
+    let source = yaml_config(
+        &http_node("alpha", alpha.addr.port(), ""),
+        &groups,
+        "  - MATCH,auto\n",
+    );
+    let begin = tokio::time::Instant::now();
+    let (engine, _) = started(&source, None).await;
+    let snapshot = wait_health(&engine, "six millisecond eager healthy rounds", |h| {
+        h.generation == 1 && h.groups["auto"].completed_rounds >= 6
+    })
+    .await;
+    let elapsed = begin.elapsed();
+    let group = &snapshot.groups["auto"];
+    let node = &group.nodes["alpha"];
+    assert_eq!(group.kind, "url-test");
+    assert!(node.alive, "{group:?}");
+    assert_eq!(node.outcome, "HEALTH_OK", "{group:?}");
+    assert!(node.latency_ms.is_some(), "{group:?}");
+    assert!(node.attempts >= group.completed_rounds, "{group:?}");
+    assert_eq!(node.consecutive_failures, 0);
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "six genuinely millisecond rounds took {elapsed:?}; the observed cadence must beat five legacy one-second intervals"
+    );
+    let requests = health.requests.load(Ordering::SeqCst);
+    assert!(requests >= 6, "observed requests: {requests}");
+    assert!(alpha.hits.load(Ordering::SeqCst) >= 1);
+    assert!(health
+        .methods
+        .lock()
+        .expect("method log lock")
+        .iter()
+        .all(|method| method == "GET"));
+    stop_engine(&engine).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn millisecond_timeout_cancels_each_hanging_probe_before_the_legacy_second_cadence() {
+    let health = spawn_http_target(TargetMode::Hang).await;
+    let alpha = spawn_http_named(false, 0, None).await;
+    let url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let groups = format!(
+        "  - {{name: auto, type: url-test, proxies: [alpha], url: \"{url}\", interval-ms: 75, timeout-ms: 25, tolerance: 0, lazy: false}}\n"
+    );
+    let source = yaml_config(
+        &http_node("alpha", alpha.addr.port(), ""),
+        &groups,
+        "  - MATCH,auto\n",
+    );
+    let begin = tokio::time::Instant::now();
+    let (engine, _) = started(&source, None).await;
+    let snapshot = wait_health(&engine, "five millisecond hanging timeouts", |h| {
+        h.generation == 1 && h.groups["auto"].completed_rounds >= 5
+    })
+    .await;
+    let elapsed = begin.elapsed();
+    let group = &snapshot.groups["auto"];
+    let node = &group.nodes["alpha"];
+    assert_eq!(group.kind, "url-test");
+    assert_eq!(node.outcome, "HEALTH_TIMEOUT", "{group:?}");
+    assert!(!node.alive, "{group:?}");
+    assert_eq!(node.latency_ms, None, "{group:?}");
+    assert!(node.attempts >= group.completed_rounds, "{group:?}");
+    assert!(node.consecutive_failures >= 1, "{group:?}");
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "five millisecond-bounded timeouts took {elapsed:?}; each must cancel without a one-second wait"
+    );
+    let completed = usize::try_from(group.completed_rounds).unwrap();
+    let requests = health.requests.load(Ordering::SeqCst);
+    assert!(
+        requests >= completed,
+        "observed {requests} requests for {completed} committed rounds"
+    );
+    assert!(alpha.hits.load(Ordering::SeqCst) >= 1);
+    wait_at_least(
+        &health.hang_closed,
+        completed,
+        "cancelled hanging probe peers",
+    )
+    .await;
+    assert!(health
+        .methods
+        .lock()
+        .expect("method log lock")
+        .iter()
+        .all(|method| method == "GET"));
+    stop_engine(&engine).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lazy_millisecond_timing_schedules_no_rounds_and_keeps_explicit_on_demand_commit() {
+    let health = spawn_http_target(TargetMode::Ok).await;
+    let alpha = spawn_http_named(false, 0, None).await;
+    let url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let groups = format!(
+        "  - {{name: auto, type: url-test, proxies: [alpha], url: \"{url}\", interval-ms: 30, timeout-ms: 25, tolerance: 0, lazy: true}}\n"
+    );
+    let source = yaml_config(
+        &http_node("alpha", alpha.addr.port(), ""),
+        &groups,
+        "  - MATCH,auto\n",
+    );
+    let (engine, _) = started(&source, None).await;
+    sleep(Duration::from_millis(220)).await;
+    let idle = engine.health();
+    let group = &idle.groups["auto"];
+    let node = &group.nodes["alpha"];
+    assert_eq!(group.completed_rounds, 0, "{idle:?}");
+    assert_eq!(node.outcome, "NOT_YET_PROBED", "{idle:?}");
+    assert!(!node.alive && node.latency_ms.is_none(), "{idle:?}");
+    assert_eq!(node.attempts, 0, "{idle:?}");
+    assert_eq!(health.requests.load(Ordering::SeqCst), 0);
+    assert_eq!(alpha.hits.load(Ordering::SeqCst), 0);
+    let refreshed = timeout(IO, engine.probe_group_now("auto"))
+        .await
+        .expect("explicit millisecond refresh timed out")
+        .expect("explicit millisecond refresh should commit");
+    assert_eq!(refreshed.completed_rounds, 1, "{refreshed:?}");
+    let node = &refreshed.nodes["alpha"];
+    assert!(node.alive && node.latency_ms.is_some(), "{refreshed:?}");
+    assert_eq!(node.outcome, "HEALTH_OK", "{refreshed:?}");
+    assert_eq!(node.attempts, 1, "{refreshed:?}");
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+    sleep(Duration::from_millis(220)).await;
+    let committed = engine.health();
+    assert_eq!(
+        committed.groups["auto"].completed_rounds, 1,
+        "{committed:?}"
+    );
+    assert_eq!(
+        committed.groups["auto"].nodes["alpha"].attempts, 1,
+        "{committed:?}"
+    );
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+    assert_eq!(committed.groups["auto"], refreshed);
+    stop_engine(&engine).await;
 }

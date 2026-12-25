@@ -259,6 +259,10 @@ pub struct DnsConfig {
     pub nameservers: Vec<NameServer>,
     pub fallback: Vec<NameServer>,
     pub hosts: BTreeMap<Name, Vec<IpAddr>>,
+    /// Wildcard hosts suffixes. Each entry matches only strict subdomains of
+    /// its key; the suffix itself is not matched. Exact `hosts` take priority,
+    /// then the most specific matching suffix.
+    pub wildcard_hosts: BTreeMap<Name, Vec<IpAddr>>,
     pub policies: BTreeMap<PolicyPattern, Vec<NameServer>>,
     pub fallback_filter: FallbackFilter,
     pub respect_rules: bool,
@@ -279,6 +283,7 @@ impl fmt::Debug for DnsConfig {
             .field("nameservers", &self.nameservers)
             .field("fallback", &self.fallback)
             .field("hosts", &self.hosts)
+            .field("wildcard_hosts", &self.wildcard_hosts)
             .field("policies", &self.policies)
             .field("fallback_filter", &self.fallback_filter)
             .field("respect_rules", &self.respect_rules)
@@ -333,8 +338,17 @@ impl DnsConfig {
         self.nameservers.clone()
     }
 
+    /// Returns explicit hosts first, otherwise the addresses under the most
+    /// specific wildcard suffix that is a proper parent of `name`.
     pub fn hosts_for(&self, name: &Name) -> Option<&[IpAddr]> {
-        self.hosts.get(name).map(Vec::as_slice)
+        if let Some(addresses) = self.hosts.get(name) {
+            return Some(addresses.as_slice());
+        }
+        self.wildcard_hosts
+            .iter()
+            .filter(|(suffix, _)| name.is_strict_subdomain_of(suffix))
+            .max_by_key(|(suffix, _)| suffix.label_count())
+            .map(|(_, addresses)| addresses.as_slice())
     }
 
     pub fn bootstrap_for(&self, host: &str) -> Option<&[SocketAddr]> {
@@ -377,6 +391,7 @@ impl Default for DnsConfigBuilder {
                 nameservers: Vec::new(),
                 fallback: Vec::new(),
                 hosts: BTreeMap::new(),
+                wildcard_hosts: BTreeMap::new(),
                 policies: BTreeMap::new(),
                 fallback_filter: FallbackFilter::default(),
                 respect_rules: false,
@@ -483,6 +498,23 @@ impl DnsConfigBuilder {
             Err(_) => {
                 if self.error.is_none() {
                     self.error = Some("invalid hosts entry host name");
+                }
+            }
+        }
+        self
+    }
+
+    /// Adds one address for strict subdomains of `suffix`. The suffix itself
+    /// is not matched. Exact `hosts_entry` names take priority over wildcard
+    /// entries, and the most specific matching suffix supplies the addresses.
+    pub fn wildcard_hosts_entry(mut self, suffix: &str, ip: IpAddr) -> Self {
+        match Name::parse_host(suffix) {
+            Ok(name) => {
+                self.config.wildcard_hosts.entry(name).or_default().push(ip);
+            }
+            Err(_) => {
+                if self.error.is_none() {
+                    self.error = Some("invalid wildcard hosts suffix");
                 }
             }
         }

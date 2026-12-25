@@ -34,6 +34,51 @@ impl Network {
     }
 }
 
+/// The eight HTTP request methods accepted by the explicit full-v2 inbound.
+/// SOCKS5 and embedded contexts without a known HTTP method leave this fact
+/// absent, so conditions over it evaluate as unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HttpMethod {
+    Connect,
+    Get,
+    Head,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Options,
+}
+
+impl HttpMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Connect => "CONNECT",
+            Self::Get => "GET",
+            Self::Head => "HEAD",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+            Self::Options => "OPTIONS",
+        }
+    }
+
+    /// Parse an exact uppercase wire/config method name without extensions.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "CONNECT" => Some(Self::Connect),
+            "GET" => Some(Self::Get),
+            "HEAD" => Some(Self::Head),
+            "POST" => Some(Self::Post),
+            "PUT" => Some(Self::Put),
+            "PATCH" => Some(Self::Patch),
+            "DELETE" => Some(Self::Delete),
+            "OPTIONS" => Some(Self::Options),
+            _ => None,
+        }
+    }
+}
+
 /// Complete caller-supplied routing context. Optional fields model facts the
 /// runtime may or may not know; conditions over unknown facts evaluate to an
 /// unknown truth value and never match a top-level rule.
@@ -43,9 +88,14 @@ pub struct RouteContext {
     pub port: u16,
     pub source_ip: Option<IpAddr>,
     pub source_port: Option<u16>,
+    /// Local port of the accepted inbound listener, when known to the caller.
+    pub in_port: Option<u16>,
+    /// Local IP address of the accepted inbound listener, when known to the caller.
+    pub in_ip: Option<IpAddr>,
     pub network: Option<Network>,
     pub inbound: Option<String>,
     pub username: Option<String>,
+    pub http_method: Option<HttpMethod>,
     pub uid: Option<u32>,
     pub process_name: Option<String>,
     pub process_path: Option<String>,
@@ -59,9 +109,12 @@ impl RouteContext {
             port,
             source_ip: None,
             source_port: None,
+            in_port: None,
+            in_ip: None,
             network: None,
             inbound: None,
             username: None,
+            http_method: None,
             uid: None,
             process_name: None,
             process_path: None,
@@ -76,6 +129,16 @@ impl RouteContext {
         self.source_port = Some(port);
         self
     }
+    /// Supply the local port on which the inbound connection was accepted.
+    pub fn with_in_port(mut self, port: u16) -> Self {
+        self.in_port = Some(port);
+        self
+    }
+    /// Supply the local IP address on which the inbound connection was accepted.
+    pub fn with_in_ip(mut self, ip: IpAddr) -> Self {
+        self.in_ip = Some(ip);
+        self
+    }
     pub fn with_network(mut self, network: Network) -> Self {
         self.network = Some(network);
         self
@@ -86,6 +149,10 @@ impl RouteContext {
     }
     pub fn with_username(mut self, username: impl Into<String>) -> Self {
         self.username = Some(username.into());
+        self
+    }
+    pub fn with_http_method(mut self, method: HttpMethod) -> Self {
+        self.http_method = Some(method);
         self
     }
     pub fn with_uid(mut self, uid: u32) -> Self {
@@ -204,9 +271,13 @@ pub enum RuleCondition {
     SrcIpSuffix(IpNetwork),
     DstPort(PortSet),
     SrcPort(PortSet),
+    InPort(PortSet),
+    InIpCidr(IpNetwork),
+    InIpCidr6(IpNetwork),
     Network(Network),
     InType(Vec<String>),
     InUser(String),
+    HttpMethod(HttpMethod),
     Uid(u32),
     ProcessName(String),
     ProcessPath(String),
@@ -232,9 +303,13 @@ impl RuleCondition {
             Self::SrcIpSuffix(_) => "SRC-IP-SUFFIX",
             Self::DstPort(_) => "DST-PORT",
             Self::SrcPort(_) => "SRC-PORT",
+            Self::InPort(_) => "IN-PORT",
+            Self::InIpCidr(_) => "IN-IP-CIDR",
+            Self::InIpCidr6(_) => "IN-IP-CIDR6",
             Self::Network(_) => "NETWORK",
             Self::InType(_) => "IN-TYPE",
             Self::InUser(_) => "IN-USER",
+            Self::HttpMethod(_) => "HTTP-METHOD",
             Self::Uid(_) => "UID",
             Self::ProcessName(_) => "PROCESS-NAME",
             Self::ProcessPath(_) => "PROCESS-PATH",
@@ -380,6 +455,12 @@ fn validate_context(ctx: &RouteContext) -> Result<NormalizedContext<'_>, RouteEr
             "source_port must be between 1 and 65535",
         ));
     }
+    if ctx.in_port == Some(0) {
+        return Err(runtime_err(
+            "INVALID_CONTEXT",
+            "in_port must be between 1 and 65535",
+        ));
+    }
     if ctx.resolved_ips.len() > MAX_RESOLVED_IPS {
         return Err(runtime_err(
             "INVALID_CONTEXT",
@@ -487,6 +568,14 @@ impl RuleCondition {
                 Some(port) => Truth::from(set.matches(port)),
                 None => Truth::Unknown,
             },
+            Self::InPort(set) => match nctx.ctx.in_port {
+                Some(port) => Truth::from(set.matches(port)),
+                None => Truth::Unknown,
+            },
+            Self::InIpCidr(network) | Self::InIpCidr6(network) => match nctx.ctx.in_ip {
+                Some(ip) => Truth::from(cidr_matches(network, ip)),
+                None => Truth::Unknown,
+            },
             Self::Network(expected) => match nctx.ctx.network {
                 Some(actual) => Truth::from(actual == *expected),
                 None => Truth::Unknown,
@@ -504,6 +593,10 @@ impl RuleCondition {
             },
             Self::InUser(expected) => match &nctx.ctx.username {
                 Some(actual) => Truth::from(actual == expected),
+                None => Truth::Unknown,
+            },
+            Self::HttpMethod(expected) => match nctx.ctx.http_method {
+                Some(actual) => Truth::from(actual == *expected),
                 None => Truth::Unknown,
             },
             Self::Uid(expected) => match nctx.ctx.uid {
@@ -751,8 +844,12 @@ fn is_src_ip_kind(kind: &str) -> bool {
     matches!(kind, "SRC-IP-CIDR" | "SRC-IP-CIDR6" | "SRC-IP-SUFFIX")
 }
 
+fn is_in_ip_kind(kind: &str) -> bool {
+    matches!(kind, "IN-IP-CIDR" | "IN-IP-CIDR6")
+}
+
 fn is_ip_kind(kind: &str) -> bool {
-    is_dest_ip_kind(kind) || is_src_ip_kind(kind)
+    is_dest_ip_kind(kind) || is_src_ip_kind(kind) || is_in_ip_kind(kind)
 }
 
 fn parse_leaf_condition(
@@ -842,6 +939,14 @@ fn parse_leaf_condition(
                     "SRC-PORT value must be port numbers or ascending ranges separated by /",
                 )
             }),
+        "IN-PORT" => PortSet::parse(payload)
+            .map(RuleCondition::InPort)
+            .ok_or_else(|| {
+                invalid(
+                    number,
+                    "IN-PORT value must be port numbers or ascending ranges separated by /",
+                )
+            }),
         "NETWORK" => match payload.to_ascii_lowercase().as_str() {
             "tcp" => Ok(RuleCondition::Network(Network::Tcp)),
             "udp" => Ok(RuleCondition::Network(Network::Udp)),
@@ -865,6 +970,14 @@ fn parse_leaf_condition(
                 ))
             }
         }
+        "HTTP-METHOD" => HttpMethod::parse(payload)
+            .map(RuleCondition::HttpMethod)
+            .ok_or_else(|| {
+                invalid(
+                    number,
+                    "HTTP-METHOD value must be exactly CONNECT, GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS",
+                )
+            }),
         "UID" => parse_uid(payload).map(RuleCondition::Uid).ok_or_else(|| {
             invalid(
                 number,
@@ -977,6 +1090,32 @@ fn parse_ip_leaf(
                 )
             })?;
             Ok(RuleCondition::SrcIpSuffix(network))
+        }
+        "IN-IP-CIDR" => {
+            if no_resolve {
+                return Err(ConfigError::rule(
+                    number,
+                    "UNSUPPORTED_RULE_OPTION",
+                    "no-resolve is only valid on destination IP rules",
+                ));
+            }
+            let network = parse_network(payload)
+                .filter(|n| n.network().is_ipv4())
+                .ok_or_else(|| invalid(number, "IN-IP-CIDR value must be an IPv4 CIDR"))?;
+            Ok(RuleCondition::InIpCidr(network))
+        }
+        "IN-IP-CIDR6" => {
+            if no_resolve {
+                return Err(ConfigError::rule(
+                    number,
+                    "UNSUPPORTED_RULE_OPTION",
+                    "no-resolve is only valid on destination IP rules",
+                ));
+            }
+            let network = parse_network(payload)
+                .filter(|n| n.network().is_ipv6())
+                .ok_or_else(|| invalid(number, "IN-IP-CIDR6 value must be an IPv6 CIDR"))?;
+            Ok(RuleCondition::InIpCidr6(network))
         }
         _ => Err(invalid(number, "unsupported IP rule kind")),
     }

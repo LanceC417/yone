@@ -183,10 +183,198 @@ async fn roundtrip(stream: &mut TcpStream, payload: &[u8]) {
     assert_eq!(echoed, payload);
 }
 
+async fn open_tunnel_with_optional_authorization(
+    mixed: SocketAddr,
+    authority: &str,
+    authorization: Option<&str>,
+) -> (TcpStream, Vec<u8>) {
+    let mut stream = timeout(IO, TcpStream::connect(mixed))
+        .await
+        .unwrap()
+        .unwrap();
+    let header = authorization
+        .map(|value| format!("Proxy-Authorization: {value}\r\n"))
+        .unwrap_or_default();
+    let request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n{header}\r\n");
+    timeout(IO, stream.write_all(request.as_bytes()))
+        .await
+        .unwrap()
+        .unwrap();
+    let head = read_head(&mut stream).await;
+    (stream, head)
+}
+
+async fn assert_proxy_auth_required_without_upstream_contact(
+    mixed: SocketAddr,
+    authority: &str,
+    authorization: Option<&str>,
+    peer: &AuthEchoProxy,
+    secrets: &[&str],
+) {
+    let before = peer.count();
+    let (mut denied, head) =
+        open_tunnel_with_optional_authorization(mixed, authority, authorization).await;
+    assert!(
+        head.starts_with(b"HTTP/1.1 407 Proxy Authentication Required\r\n"),
+        "unexpected rejected response: {}",
+        String::from_utf8_lossy(&head)
+    );
+    let text = String::from_utf8_lossy(&head);
+    assert!(text.contains("Proxy-Authenticate: Basic realm=\"Yone\""));
+    assert_secret_free(&text, secrets);
+    let mut body = Vec::new();
+    timeout(IO, denied.read_to_end(&mut body))
+        .await
+        .unwrap()
+        .unwrap();
+    let body_text = String::from_utf8_lossy(&body);
+    assert_eq!(body_text, "Yone: proxy authentication required\n");
+    assert_secret_free(&body_text, secrets);
+    assert_eq!(peer.count(), before, "rejected request reached upstream");
+}
+
 fn assert_secret_free(text: &str, secrets: &[&str]) {
     for secret in secrets {
         assert!(!text.contains(secret), "secret material leaked into output");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn baseline_authentication_drift_is_rejected_and_applied_import_keeps_inbound_credentials() {
+    let old = AuthEchoProxy::spawn(OLD_TOKEN).await;
+    let new = AuthEchoProxy::spawn(NEW_TOKEN).await;
+    let baseline = baseline_yaml(old.addr.port()).replace(
+        "proxies:\n",
+        "authentication:\n  - alice:s3cr3t-synthetic\nproxies:\n",
+    );
+    let (engine, mixed) = started(&baseline).await;
+    engine.set_group_selection("manual", "old-http").unwrap();
+    let drifted_baseline = baseline.replace("alice:s3cr3t-synthetic", "alice:changed-synthetic");
+    assert_ne!(drifted_baseline, baseline);
+    let input = format!(
+        "http://bob:p%40per-route-secret@127.0.0.1:{}#old-http\n",
+        new.addr.port()
+    );
+    let secrets = [
+        "alice",
+        OLD_PASSWORD,
+        OLD_TOKEN,
+        "changed-synthetic",
+        "bob",
+        NEW_PASSWORD,
+        NEW_TOKEN,
+        "carol-secret",
+    ];
+
+    // Both an absent header and a wrong password are rejected before routing.
+    assert_proxy_auth_required_without_upstream_contact(
+        mixed,
+        "missing-credentials.invalid:443",
+        None,
+        &old,
+        &secrets,
+    )
+    .await;
+    let wrong_password = format!("Basic {}", "YWxpY2U6d3Jvbmctc3ludGhldGljLXBhc3N3b3Jk");
+    assert_proxy_auth_required_without_upstream_contact(
+        mixed,
+        "wrong-password.invalid:443",
+        Some(&wrong_password),
+        &old,
+        &secrets,
+    )
+    .await;
+
+    let authorization = format!("Basic {OLD_TOKEN}");
+    let (mut pinned, head) = open_tunnel_with_optional_authorization(
+        mixed,
+        "before-drift.invalid:443",
+        Some(&authorization),
+    )
+    .await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    roundtrip(&mut pinned, b"before-drift").await;
+    assert_eq!(old.count(), 1);
+    assert_eq!(new.count(), 0);
+
+    // Changing only the published baseline's authentication is still drift.
+    let drift = engine
+        .apply_import(
+            &drifted_baseline,
+            input.as_bytes(),
+            ImportOptions::strict(),
+            ImportCollisionPolicy::Replace,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(drift.code, "IMPORT_BASELINE_DRIFT");
+    assert_secret_free(&format!("{drift} {drift:?}"), &secrets);
+    assert_eq!(engine.config_generation(), 1);
+    assert_eq!(engine.status().state, "running");
+    assert_eq!(old.count(), 1);
+    assert_eq!(new.count(), 0);
+    assert_eq!(
+        engine.group_selection("manual").as_deref(),
+        Some("old-http")
+    );
+
+    // Applying against the real baseline publishes new outbound credentials
+    // without dropping the separate inbound authentication policy.
+    let receipt = engine
+        .apply_import(
+            &baseline,
+            input.as_bytes(),
+            ImportOptions::strict(),
+            ImportCollisionPolicy::Replace,
+        )
+        .await
+        .expect("baseline and inbound authentication are unchanged");
+    assert_eq!(receipt.previous_generation, 1);
+    assert_eq!(receipt.generation, 2);
+    assert_eq!(receipt.replaced_nodes, 1);
+    assert_eq!(receipt.rejected_items, 0);
+    assert_secret_free(&format!("{receipt:?}"), &secrets);
+    assert_eq!(engine.config_generation(), 2);
+    assert_eq!(old.count(), 1);
+    assert_eq!(new.count(), 0);
+
+    assert_proxy_auth_required_without_upstream_contact(
+        mixed,
+        "still-backed-by-new.invalid:443",
+        None,
+        &new,
+        &secrets,
+    )
+    .await;
+    let (mut fresh, head) = open_tunnel_with_optional_authorization(
+        mixed,
+        "after-drift.invalid:443",
+        Some(&authorization),
+    )
+    .await;
+    assert!(head.starts_with(b"HTTP/1.1 200 "));
+    roundtrip(&mut fresh, b"after-drift").await;
+    assert_eq!(old.count(), 1);
+    assert_eq!(new.count(), 1);
+    let new_heads = new.heads_text();
+    assert!(new_heads.contains(NEW_TOKEN));
+    assert!(!new_heads.contains(OLD_TOKEN));
+    assert!(!new_heads.contains("alice"));
+    // Whether the runtime reuses the established upstream connection or
+    // dials another one, the stale session never reaches the new proxy.
+    roundtrip(&mut pinned, b"pinned-still-old").await;
+    assert_eq!(new.count(), 1);
+    assert!(old.count() >= 1);
+    let old_heads = old.heads_text();
+    assert!(old_heads.contains(OLD_TOKEN));
+    assert!(!old_heads.contains(NEW_TOKEN));
+
+    drop(fresh);
+    drop(pinned);
+    let stopped = timeout(SAFETY, engine.stop()).await.unwrap();
+    assert_eq!(stopped.state, "stopped");
+    old.close();
+    new.close();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

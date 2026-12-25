@@ -27,6 +27,10 @@ const RESERVED: [&str; 6] = [
 pub struct SecretString(String);
 
 impl SecretString {
+    pub(super) fn from_parser(value: String) -> Self {
+        Self(value)
+    }
+
     pub fn expose_secret(&self) -> &str {
         &self.0
     }

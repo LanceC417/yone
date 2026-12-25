@@ -783,6 +783,14 @@ pub fn parse_config(source: &str) -> Result<Config, ConfigError> {
     if get(map, "yone-profile").is_some() {
         return full::parse_config_full(map);
     }
+    if get(map, "authentication").is_some() {
+        // Never downgrade a configuration that attempted to set inbound
+        // credentials to the legacy unauthenticated listener.
+        return Err(ConfigError::new(
+            "UNSUPPORTED_AUTHENTICATION_PROFILE",
+            "authentication is supported only with yone-profile: full-v2; refusing to ignore it in any legacy profile",
+        ));
+    }
     let strict_named = parse_s5_outbound_profile(map)?;
     if strict_named {
         reject_unknown_top_level(map)?;
@@ -1594,8 +1602,8 @@ fn parse_rule_with_targets(
             parts[2]
         }
         "RULE-SET" | "GEOIP" | "GEOSITE" | "PROCESS-NAME" | "PROCESS-PATH" | "DST-PORT"
-        | "SRC-PORT" | "SRC-IP-CIDR" | "IN-TYPE" | "NETWORK" | "DOMAIN-REGEX"
-        | "DOMAIN-WILDCARD" | "AND" | "OR" | "NOT" | "SUB-RULE" => {
+        | "SRC-PORT" | "IN-PORT" | "IN-IP-CIDR" | "IN-IP-CIDR6" | "SRC-IP-CIDR" | "IN-TYPE"
+        | "NETWORK" | "DOMAIN-REGEX" | "DOMAIN-WILDCARD" | "AND" | "OR" | "NOT" | "SUB-RULE" => {
             return Err(ConfigError::rule(n, "UNSUPPORTED_RULE", format!("rule type {kind} is not implemented in Yone v0.1; it is refused rather than skipped")));
         }
         _ => {

@@ -138,6 +138,7 @@ fn same_non_proxy_fields(before: &Config, after: &Config) -> bool {
         && a.proxy_providers() == b.proxy_providers()
         && a.tun() == b.tun()
         && a.listeners() == b.listeners()
+        && a.authentication() == b.authentication()
 }
 
 fn yaml_proxy_index(proxies: &[serde_yaml::Value], name: &str) -> Option<usize> {

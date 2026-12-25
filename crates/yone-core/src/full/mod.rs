@@ -7,21 +7,40 @@
 
 mod dns;
 mod group;
+mod inbound;
 mod migrate;
 mod proxy;
 mod regex;
 mod rule;
 
 pub use dns::{
-    DnsConfig, EnhancedMode, FallbackFilter, ListenerConfig, ProviderBehavior, ProviderFormat,
-    ProviderKind, ProxyProviderConfig, RuleProviderConfig, TunConfig, MAX_DNS_ENTRIES,
+    DnsCachePolicy, DnsConfig, DnsFallbackPolicy, EnhancedMode, FallbackFilter, ListenerConfig,
+    ProviderBehavior, ProviderFormat, ProviderKind, ProxyProviderConfig, RuleProviderConfig,
+    TunConfig, DEFAULT_DNS_CNAME_DEPTH, DEFAULT_DNS_REQUEST_TIMEOUT_MS,
+    MAX_DNS_BOOTSTRAP_ADDRESSES_PER_HOST, MAX_DNS_BOOTSTRAP_HOSTS, MAX_DNS_CACHE_ENTRIES,
+    MAX_DNS_CACHE_TTL_SECONDS, MAX_DNS_CNAME_DEPTH, MAX_DNS_ENTRIES, MAX_DNS_REQUEST_TIMEOUT_MS,
     MAX_DNS_URL_LEN, MAX_LISTENERS, MAX_PROVIDERS, MAX_PROVIDER_PAYLOAD_ENTRIES,
-    MAX_PROVIDER_URL_LEN,
+    MAX_PROVIDER_URL_LEN, MIN_DNS_CNAME_DEPTH, MIN_DNS_REQUEST_TIMEOUT_MS,
 };
 pub use group::{
-    GroupCandidates, GroupInput, GroupKind, GroupPlan, HealthCheck, NodeHealth, ProxyGroup,
-    MAX_GROUP_MEMBERS, MAX_IDLE_HEALTH_INTERVAL, MAX_PROXY_GROUPS,
+    ExpectedStatus, GroupCandidates, GroupInput, GroupKind, GroupPlan, HealthCheck,
+    HealthExpectedBody, HealthExpectedBodyBase64, HealthExpectedBodyBase64Prefix,
+    HealthExpectedBodyPrefix, HealthExpectedHeader, HealthHeader, HealthHostHeader,
+    HealthProbeMethod, HealthRequestBody, HealthRequestBodyBase64, HealthTlsServerName,
+    HealthUserAgent, NodeHealth, ProxyGroup, DEFAULT_HEALTH_MAX_RESPONSE_HEAD_BYTES,
+    MAX_EXPECTED_STATUS_LEN, MAX_GROUP_MEMBERS, MAX_HEALTH_CHUNKED_BODY_WIRE_BYTES,
+    MAX_HEALTH_CONSECUTIVE_FAILURES, MAX_HEALTH_EXPECTED_BODY_BASE64_ENCODED_BYTES,
+    MAX_HEALTH_EXPECTED_BODY_BYTES, MAX_HEALTH_HEADERS, MAX_HEALTH_HEADER_BYTES,
+    MAX_HEALTH_HEADER_NAME_BYTES, MAX_HEALTH_HEADER_VALUE_BYTES, MAX_HEALTH_HOST_HEADER_BYTES,
+    MAX_HEALTH_INTERVAL_MS, MAX_HEALTH_MAX_RESPONSE_HEADER_FIELDS,
+    MAX_HEALTH_MAX_RESPONSE_HEAD_BYTES, MAX_HEALTH_REQUEST_BODY_BASE64_ENCODED_BYTES,
+    MAX_HEALTH_REQUEST_BODY_BYTES, MAX_HEALTH_TIMEOUT_MS, MAX_HEALTH_TLS_SERVER_NAME_BYTES,
+    MAX_HEALTH_USER_AGENT_BYTES, MAX_IDLE_HEALTH_INTERVAL, MAX_PROXY_GROUPS,
+    MIN_HEALTH_EXPECTED_BODY_BASE64_ENCODED_BYTES, MIN_HEALTH_EXPECTED_BODY_PREFIX_BYTES,
+    MIN_HEALTH_MAX_RESPONSE_HEADER_FIELDS, MIN_HEALTH_MAX_RESPONSE_HEAD_BYTES,
+    MIN_HEALTH_REQUEST_BODY_BASE64_ENCODED_BYTES, MIN_HEALTH_REQUEST_BODY_BYTES,
 };
+pub use inbound::{InboundCredential, MAX_INBOUND_CREDENTIALS, MAX_INBOUND_CREDENTIAL_BYTES};
 pub use migrate::{migrate_named_tcp_v1, LegacyV2Migration};
 pub use proxy::{
     AnytlsOptions, GrpcOptions, H2Options, HttpOptions, Hysteria2Options, ProtocolProfile,
@@ -31,9 +50,9 @@ pub use proxy::{
 };
 pub use regex::{MAX_REGEX_LEN, MAX_WILDCARD_LEN};
 pub use rule::{
-    Network, PortSet, ProfileAction, ProfileDecision, ProfileRule, RouteContext, RuleCondition,
-    MAX_LOGICAL_CHILDREN, MAX_LOGICAL_DEPTH, MAX_LOGICAL_NODES, MAX_PORT_RANGES, MAX_PROFILE_RULES,
-    MAX_RESOLVED_IPS, MAX_RULE_LEN,
+    HttpMethod, Network, PortSet, ProfileAction, ProfileDecision, ProfileRule, RouteContext,
+    RuleCondition, MAX_LOGICAL_CHILDREN, MAX_LOGICAL_DEPTH, MAX_LOGICAL_NODES, MAX_PORT_RANGES,
+    MAX_PROFILE_RULES, MAX_RESOLVED_IPS, MAX_RULE_LEN,
 };
 
 use crate::{
@@ -64,6 +83,7 @@ pub struct FullProfile {
     proxy_providers: Vec<ProxyProviderConfig>,
     tun: TunConfig,
     listeners: Vec<ListenerConfig>,
+    authentication: Vec<InboundCredential>,
 }
 
 impl FullProfile {
@@ -117,6 +137,11 @@ impl FullProfile {
     }
     pub fn listeners(&self) -> &[ListenerConfig] {
         &self.listeners
+    }
+    /// Explicit mixed-inbound username/password pairs. Empty preserves the
+    /// existing unauthenticated loopback listener behavior.
+    pub fn authentication(&self) -> &[InboundCredential] {
+        &self.authentication
     }
 
     /// Compatibility projection for the legacy Config::summary API. The
@@ -268,6 +293,7 @@ const FULL_TOP_LEVEL_FIELDS: &[&str] = &[
     "proxy-providers",
     "tun",
     "listeners",
+    "authentication",
     "s5-outbound",
     "s5-select",
 ];
@@ -396,6 +422,7 @@ pub(super) fn parse_config_full(map: &Mapping) -> Result<Config, ConfigError> {
         ));
     }
 
+    let authentication = inbound::parse_authentication(map)?;
     let proxies = proxy::parse_proxies(map)?;
     let groups = group::parse_groups(map, &proxies)?;
     let mut known_targets = std::collections::BTreeSet::new();
@@ -426,6 +453,7 @@ pub(super) fn parse_config_full(map: &Mapping) -> Result<Config, ConfigError> {
         proxy_providers,
         tun,
         listeners,
+        authentication,
     };
     Ok(Config {
         mode: Mode::Rule,

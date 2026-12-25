@@ -445,6 +445,49 @@ async fn doh_fails_closed_for_untrusted_ca_hostname_mismatch_and_missing_bootstr
     assert_eq!(resolver.cache_stats().entries, 0);
 }
 
+async fn exercise_doh_hostname_bootstrap(alpn: &[u8]) {
+    let counter = Arc::new(AtomicUsize::new(0));
+    let (addr, server) = doh_server(alpn, Reply::Dns(secure_handler(counter.clone()))).await;
+    let host = "localhost";
+    let cfg = DnsConfig::builder()
+        .nameserver(&format!("https://{host}:{}/dns-query", addr.port()))
+        .bootstrap_host(host, addr)
+        .tls_root_ca_pem(CA_PEM)
+        .request_timeout(Duration::from_secs(2))
+        .build()
+        .unwrap();
+    let resolver = DnsResolver::new(cfg).unwrap();
+    let peers = [addr];
+    assert_eq!(
+        resolver.config().bootstrap_for(host),
+        Some(peers.as_slice())
+    );
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(4), resolver.resolve("secure.test", 443))
+            .await
+            .expect("bootstrapped DoH timeout")
+            .unwrap(),
+        secure_addresses(443)
+    );
+    assert_eq!(counter.load(Ordering::SeqCst), 2);
+    assert_eq!(resolver.cache_stats().hits, 0);
+    let cached = resolver.lookup("secure.test", RecordType::A).await.unwrap();
+    assert!(cached.from_cache);
+    assert_eq!(counter.load(Ordering::SeqCst), 2);
+    assert_eq!(resolver.cache_stats().hits, 1);
+    server.abort();
+}
+
+#[tokio::test]
+async fn doh_explicit_hostname_bootstrap_uses_mapped_peer_and_verifies_name_over_http2() {
+    exercise_doh_hostname_bootstrap(b"h2").await;
+}
+
+#[tokio::test]
+async fn doh_explicit_hostname_bootstrap_uses_mapped_peer_and_verifies_name_over_http1() {
+    exercise_doh_hostname_bootstrap(b"http/1.1").await;
+}
+
 async fn doh_error(alpn: &[u8], reply: Reply) -> DnsError {
     let (addr, server) = doh_server(alpn, reply).await;
     let resolver = DnsResolver::new(trusted_doh_config(addr)).unwrap();
