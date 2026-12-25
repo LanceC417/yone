@@ -130,7 +130,7 @@ IM1–IM3 是交付依赖批次，没有发布日期承诺。把方案解析成�
 
 尚未发布的加性、仅嵌入使用的 `FullEngine::apply_import(...)` 把已取得的受支持有限输入字节离线在内存中应用到运行中且显式启用的 full-v2 引擎。它整批校验候选的 baseline、选项、同名冲突、信任与运行时可执行性，仅成功时在 `generation + 1` 发布一次；失败不改变快照。已接受的会话继续固定于旧快照，新会话使用新快照。它绝不下载或抓取、保存到磁盘、安装、自动建组、迁移旧 baseline、激活已停止引擎或使已解析方案可执行；不是 YAML、CLI、FFI 或控制面接口。
 
-默认 `ImportOptions::strict()` 遇任一被拒输入条目即拒绝整批；显式 `ImportOptions::collect()` 保留有效条目并记录被拒计数。条目筛选后，每个待导入候选仍必须使用受支持的运行时选项且自身可执行，否则无论哪种条目策略都整批原子拒绝。回执只报告脱敏计数和格式元数据，绝不报告名称、凭据、端点或配置。默认 `ImportCollisionPolicy::Reject` 拒绝同名 proxy/group 冲突；显式 `Replace` 只替换同名 proxy，绝不替换 group。成功时保留已有手动选择与非 proxy 策略；会使已有手动选择失效的候选被原子拒绝。`crates/yone-runtime/tests/import_apply.rs` 的五个测试验证回执与原子发布行为，包括真实回环 HTTP CONNECT 回显流量：已固定的旧会话保留旧合成上游凭据，新会话以新合成凭据到达新上游。只有 HTTP CONNECT 在成功导入流量的测试中获实测；其他支持协议复用运行时路径，但未逐一成功导入流量实测。这是有界实现证据，不是订阅验收、发布就绪或生产证据。
+默认 `ImportOptions::strict()` 遇任一被拒输入条目即拒绝整批；显式 `ImportOptions::collect()` 保留有效条目并记录被拒计数。条目筛选后，每个待导入候选仍必须使用受支持的运行时选项且自身可执行，否则无论哪种条目策略都整批原子拒绝。回执只报告脱敏计数和格式元数据，绝不报告名称、凭据、端点或配置。默认 `ImportCollisionPolicy::Reject` 拒绝同名 proxy/group 冲突；显式 `Replace` 只替换同名 proxy，绝不替换 group。成功时保留已有手动选择与非 proxy 策略；会使已有手动选择失效的候选被原子拒绝。`crates/yone-runtime/tests/import_apply.rs` 的六个测试验证回执与原子发布行为，包括真实回环 HTTP CONNECT 回显流量：已固定的旧会话保留旧合成上游凭据，新会话以新合成凭据到达新上游；另验证不同 baseline `authentication` 列表以 `IMPORT_BASELINE_DRIFT` 拒绝，以及成功应用导入保留入站认证且既有会话固定。只有 HTTP CONNECT 在成功导入流量的测试中获实测；其他支持协议复用运行时路径，但未逐一成功导入流量实测。这是有界实现证据，不是订阅验收、发布就绪或生产证据。
 
 ## 9. 分批范围、状态和验收
 
