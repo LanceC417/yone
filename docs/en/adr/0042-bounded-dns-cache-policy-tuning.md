@@ -1,0 +1,46 @@
+English | [简体中文](../../zh-CN/adr/0042-bounded-dns-cache-policy-tuning.md)
+
+# ADR-0042: Bounded tuning of the full-v2 DNS resolver cache policy
+
+- Status: Accepted (limited)
+- Date: 2026-12-24
+- Affected contracts: unreleased explicit `full-v2` `dns.cache` configuration values and runtime wiring; additive `yone-core` `DnsCachePolicy`, `MAX_DNS_CACHE_ENTRIES`, `MAX_DNS_CACHE_TTL_SECONDS` and `DnsConfig::cache_policy` while retaining the existing `DnsConfig::cache: bool`; additive FFI `core.capabilities` metadata `full_v2.dns.cache_policy`; core, runtime and FFI tests and documentation. No C ABI symbol, `core.info` reply, version, default behavior, DNS transport, new third-party dependency or cache implementation is introduced.
+
+Limited update (2026-12-24): [ADR-0046](0046-embedder-dns-cache-control.md) initially added embedder-only aggregate observation and explicit clearing of the existing per-generation cache; [ADR-0048](0048-wired-dns-cache-observation-and-control.md) later wired those same operations into additive FFI methods and authenticated local control without adding configuration tuning. The configuration grammar, defaults and absence of tuning operations from this decision remain; the original alternative rejecting new cache statistics describes only this ADR's initial increment.
+
+Limited update (2026-12-25): [ADR-0061](0061-explicit-expired-dns-cache-purge.md) adds additive explicit reclamation of already expired entries over the same cache. It changes no TTL, capacity or configuration rule and does not invalidate live entries or advance the invalidation epoch.
+
+## Context and constraints
+
+The recorded v0.2.0 runtime did not execute runtime DNS. The unreleased bounded `full-v2` DNS integration (ADR-0032 and its limited follow-ups) executes a resolver from `yone-dns` and already owns a bounded generation-scoped cache. That library exposes positive and negative TTL bounds, an entry capacity and an enabled switch, but the runtime configuration previously accepted only the Boolean `dns.cache` value and always passed the library defaults for the numeric bounds.
+
+Embedders and operators need a small, explicit way to tune bounded cache lifetime and capacity without adding a second cache, bypassing the parser or weakening failure behavior. Existing omitted, `null`, `true` and `false` configurations must remain compatible. Inputs must be strictly validated at publication, have finite bounds and predictable defaults, and stay confined to the existing opt-in runtime DNS path. This is cache-policy tuning, not a claim of leak prevention, resolver high availability or production readiness.
+
+## Decision
+
+`dns.cache` remains optional in the explicit `full-v2` enhanced normal DNS configuration. An omitted key, `null` or `true` enables the resolver cache with the default policy; `false` disables cache reads and writes while retaining that default policy. A mapping is also accepted, with only the optional keys `enabled`, `max-entries`, `min-ttl`, `max-ttl` and `negative-ttl`. Inside a mapping, omitted or `null` fields use their defaults, `enabled` defaults to `true`, and the value must be a Boolean when present. A non-Boolean, non-mapping, non-null value for the whole key is rejected.
+
+The numeric fields are unsigned integers with fixed ranges. `max-entries` is 1 through `MAX_DNS_CACHE_ENTRIES` (4096), default 1024. `min-ttl` is 0 through `MAX_DNS_CACHE_TTL_SECONDS` (86400) seconds, default 0; `max-ttl` is 1 through 86400, default 86400; `negative-ttl` is 1 through 86400, default 60. `min-ttl` must not exceed `max-ttl`. Negative numbers, fractions, Boolean values, strings, lists and out-of-range integers are rejected rather than coerced. Unknown mapping keys fail with `UNSUPPORTED_DNS_FIELD`; invalid value types, ranges or the TTL relationship fail with `INVALID_DNS_CONFIG`. Diagnostics name the static field or constraint without echoing untrusted input values. All fields, including enabled bounds when `enabled: false`, are parsed and validated atomically before publication.
+
+The additive public core model is `DnsCachePolicy { max_entries: usize, min_ttl: u32, max_ttl: u32, negative_ttl: u32 }` with defaults 1024, 0, 86400 and 60, matching the existing `yone-dns` cache defaults. `DnsConfig` keeps its Boolean `cache` field and additively carries `cache_policy`. Existing valid Boolean and `null` configurations produce the same enabled state and numeric defaults as before.
+
+The runtime passes the parsed policy to the existing `yone-dns` builder: `cache_enabled`, `cache_capacity`, `cache_ttl(min_ttl, max_ttl)` and `negative_ttl`. Positive cache TTLs are clamped to the configured minimum and maximum, an effective zero TTL is not stored, capacity uses opportunistic expiry and the existing bounded LRU eviction, and `negative-ttl` is the bounded fallback when a negative answer supplies no usable SOA-derived TTL. Turning the cache off skips cache reads and writes while existing in-flight request coalescing remains unchanged. The resolver and its cache remain owned by each published runtime generation: successful reload, restart or applied import rebuild them from the new snapshot, failed reload keeps the prior published snapshot, and retirement prevents late fills from becoming visible. No cache is persisted, warmed across generations or exposed as mutable live state.
+
+FFI `core.capabilities` adds the descriptive object `full_v2.dns.cache_policy` under `dns` with `optional: true`, `default_enabled: true`, `boolean_or_mapping: true`, `null_uses_defaults: true`, `disabled_retains_bounds: true`, the field types, integer bounds, units and defaults above, and the constraint `min-ttl <= max-ttl`. The existing FFI methods, C symbols, CLI commands and local control endpoints gain no cache-inspection, flush, warm-up or live-tuning surface. Operators select the policy only through the same bounded configuration publication path as the other DNS fields.
+
+## Alternatives and trade-offs
+
+- Add several new top-level DNS keys or a separate cache object: rejected in favor of one additive mapping at the existing `dns.cache` key. Boolean and null shorthands stay compatible, while all tuning stays grouped and unknown keys remain detectable.
+- Accept zero as unlimited capacity or unbounded TTLs: rejected. Capacity, TTLs and stored entries remain finite and exceed-default requests fail explicitly; a zero minimum TTL is allowed only because it is a valid lower clamp bound, and disabling the cache has the existing Boolean meaning.
+- Introduce stale-serving, background refresh, retry, warm-up or adaptive sizing: out of scope. Expiry causes the existing lookup path to query again within its established bounds; failures still fail closed without system-DNS or DIRECT fallback.
+- Replace `yone-dns` caching or expose cache statistics through a new control API: rejected for this increment. Reuse the existing bounded implementation and generation lifecycle; no new observability, persistence or operational control is claimed.
+
+## Consequences, migration and rollback
+
+Configurations using omitted `dns.cache`, `null`, a Boolean or the defaults keep their previous enabled state and effective limits. A mapping with explicit values changes only the resolver cache behavior for configurations that opt in, and each restart or new generation starts with a fresh cache under that published policy. Invalid tuning rejects the whole start or reload atomically rather than silently falling back to an unbounded or partially applied policy.
+
+To roll back tuning, replace the mapping with the previous Boolean (or omit the key) and publish a new configuration through the existing path. Older runtimes that accept only Boolean or null `dns.cache` can reject a mapping instead of running it; they must not be assumed to honor or safely ignore configured numeric bounds. No automatic down-conversion occurs. This increment adds no cache encryption, persistence, memory-limit guarantee beyond bounded entry count and TTL policy, or production hardening claim.
+
+## Verification and review
+
+Core tests in `crates/yone-core/tests/full_v2_dns.rs` cover compatibility shorthands, defaults for omitted and null fields, explicit maximum and representative bounds, disabled policy retention and a malformed/unknown/out-of-range matrix with fixed non-reflecting errors. Runtime unit tests assert that the parsed policy reaches the actual `yone-dns` resolver configuration. The loopback synthetic suite in `crates/yone-runtime/tests/runtime_dns.rs` now contains sixteen tests; three added end-to-end cases cover `min-ttl` promoting a zero-TTL answer into a cache hit, capacity-limited eviction across measured accesses and `max-ttl` expiry of a longer-lived answer. The expiry case waits beyond the bound rather than asserting a tight clock boundary; `negative-ttl` forwarding is checked by binding tests together with existing `yone-dns` paused-clock lower-level cache tests. FFI unit and host tests mirror the additive metadata. All positive traffic evidence remains local synthetic loopback only; this increment does not rerun coverage, mutation or dependency-audit reports, and final workspace validation is recorded in the delivery report.

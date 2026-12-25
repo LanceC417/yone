@@ -10,6 +10,8 @@
 
 - **2026-12-24 更新：** 本有限上游传输接受仍有效；后续有限决定为显式 `full-v2` 增加运行时 DNS（ADR-0032）与扁平自动健康组（ADR-0034），不把本 ADR 扩展为 DNS/健康或生产安全声明。加性 Rust `FullEngine::apply_import`（ADR-0033）沿用同一严格上游路径并校验文档记载的可执行协议；不增加协议、真实远端证据或新的 CLI/FFI 权限。
 
+- **2026-12-25 有限更新：** ADR-0068 仅新增显式 full-v2 的命名承载组合：强制严格 TLS 内的 WebSocket 承载 Trojan（`tls: true`、`network: ws`、核心已校验的可选 `ws-opts.path`；非空 `ws-opts.headers` 与 gRPC 仍在拨号前拒绝）。不新增协议名称、配置键、依赖、信任绕过、CLI/FFI 权限，除合成测试 CA 回环对端外也不声称新证据。不据此接受更广的“TLS 可见传输”或自定义 WebSocket 范围；下方历史范围与证据条保留当时增量含义。
+
 - **决定：** 接受本 ADR 作为显式 `yone-profile: full-v2` `RuntimeEngine` 命名代理路径的有限受保护上游档案。接受范围是实际接入该运行时的 `yone-transport` 集成，不是生产安全、完整协议族、服务器实现或普遍兼容声明。旧版 `named-tcp-v1` 仍受 ADR-0023/0025 约束，不被隐式升级。
 - **已实现范围：** HTTP CONNECT 可按节点 TLS 选项使用可选 Basic 凭据及可选 TLS；SOCKS5 支持无认证或 RFC 1929 用户名/密码，并可选 TLS；Shadowsocks 支持 SIP004 AEAD `aes-128-gcm`、`aes-256-gcm` 或 `chacha20-ietf-poly1305`，自身不额外加 TLS 包装；Trojan 必须启用 TLS 且使用 TCP；VLESS 为无 flow 的 v0 TCP，可裸连或经 TLS，并可选 WebSocket path。VMess 只是配置模型，执行时拒绝；WireGuard、Hysteria2、TUIC、AnyTLS 不可执行。出站 TLS 使用 `yone-transport`/rustls、原生根证书及严格证书链与主机名校验，无跳过证书验证选项。运行时不实现逐节点自定义 CA 与系统 CA 的区分配置。
 - **证据与限制：** 接受依据为本地合成证据：已编译集成及使用本地自制对端的明文 HTTP/SOCKS5 上游有界运行时回环检查，加上 `yone-transport` 客户端库的独立合成 TLS/协议测试（严格 TLS、WebSocket/WSS、Shadowsocks SIP004、Trojan、VLESS）。这些库测试不得表述为加密上游已获运行时回环验证。不声称真实远端互通、移动/OHOS 真机运行、生产加固审计或安全认证。不做目标 TLS 终止、证书偷看或降级回退。

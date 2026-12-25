@@ -5,6 +5,13 @@
 - 状态：接受（有限）——仅显式 `full-v2` 运行时在记载的子集内执行 DNS；重定 ADR-0028 与 ADR-0031 原先记录的独立交付边界。
 - 日期：2026-12-24
 - 影响的契约：`yone-profile: full-v2` 中可选 `dns` 配置、每 generation 的解析器所有权与路由事实、仅嵌入使用者的传输注入。旧 `Engine`、冻结的 `core.info` 及所有非显式 `full-v2` 配置保持不变。
+- 有限更新（2026-12-24）：[ADR-0037](0037-explicit-plus-dot-dns-suffix-policies.md) 允许 `nameserver-policy` 中纯 ASCII 的 `+.` 后缀键作为标签边界后缀策略（包含 apex）；精确键不再涵盖全部获接受的策略语法。本决定的 nameserver、`hosts`、信任与发布约束均不变。
+- 进一步有限更新（2026-12-24）：[ADR-0038](0038-trailing-star-dns-literal-prefix-policies.md) 追加接受以恰好一个 `*` 结尾的纯 ASCII 键作为规范字面前缀。星号前的点保留该边界；没有点时字面前缀可匹配相邻字符。精确优先、最长后缀再到最长前缀的层级，以及本决定全部 nameserver、`hosts`、信任与发布约束均不变。
+- 进一步有限更新（2026-12-24）：[ADR-0042](0042-bounded-dns-cache-policy-tuning.md) 允许 `dns.cache` 的有界映射形式，明确启用状态、条目容量与 TTL 上下界，并传给既有的按 generation 解析器缓存。布尔、null 与省略形式保持原义；缓存持久化、检视及本决定的所有其他界限不变。
+- 进一步有限更新（2026-12-24）：[ADR-0043](0043-bounded-strict-wildcard-dns-hosts.md) 接受显式前导 `*.` 的 `dns.hosts` 键作为独立于精确条目的严格子域通配表。采用精确优先、最具体后缀规则及既有地址族过滤；本决定的名称服务器列表、传输、信任与发布约束不变。
+- 进一步有限更新（2026-12-24）：[ADR-0049](0049-bounded-dns-request-timeout-and-cname-depth.md) 新增可选的有限 `dns.request-timeout-ms` 与 `dns.max-cname-depth` 键，映射到既有每交换超时和应答内 CNAME 深度控制。它们不改变传输、名称服务器选择、回退触发条件、缓存语义或失败关闭解析。
+- 进一步有限更新（2026-12-25）：[ADR-0070](0070-bounded-dot-server-name-identity.md) 允许数字 DoT 端点的主、备选与策略映射携带可选、有界 ASCII DNS 主机名 `server_name` 证书身份；省略查询保留 IP 身份。数字对端、严格 TLS 验证、未变的信任策略与其余 DNS 界限保持不变。
+- 进一步有限更新（2026-12-25）：[ADR-0071](0071-bounded-static-doh-bootstrap-hosts.md) 允许可选的静态 `dns.bootstrap-hosts` 字面量映射用于已使用的 DoH 端点主机名；传输身份与严格 TLS 不变，映射仅提供每主机一个有效端口的 socket 对端，DoT 对端仍为数字地址。
 
 ## 背景与约束
 
@@ -31,3 +38,5 @@
 ## 验证与重审
 
 `crates/yone-runtime/tests/runtime_dns.rs` 用有界本地合成 UDP/TCP 解析器、回环路由、hosts/策略/缓存、失败与注入验证；其他 TLS/DNS 合成向量属于 `yone-dns`。它们不是公共互联网或独立解析器互操作证据。新增传输/协议、公共名称 bootstrap、fallback 规则、系统集成、缓存持久化或信任变更时重审；对所声明的确切源码修订须以最终集成门禁为准。
+
+有限更新（2026-12-24）：[ADR-0044](0044-bounded-explicit-dns-fallback.md) 允许显式 `dns.fallback` 列表使用已接纳形式的额外数字 IP 名称服务器端点，仅由所供解析器的既有默认策略用于主传输/协议失败及如 SERVFAIL 等允许的服务器错误 RCODE，绝不用于 NXDOMAIN 或空 NODATA。任何显式非 null `dns.fallback-filter`，包括仅默认值或空映射，仍原子拒绝；不接纳自定义过滤器、rule-set 数据、bootstrap 或新传输。

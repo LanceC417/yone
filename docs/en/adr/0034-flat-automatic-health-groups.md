@@ -6,6 +6,16 @@ English | [简体中文](../../zh-CN/adr/0034-flat-automatic-health-groups.md)
 - Date: 2026-12-24
 - Affected contracts: core full-v2 automatic group validation; runtime health probing, selection and per-generation observation ownership; additive `FullEngine::health` snapshot and conditional capability description. Legacy manual selection and `core.info` remain unchanged.
 
+Limited update (2026-12-24): [ADR-0036](0036-url-test-latency-hysteresis.md) now accepts nonzero parsed tolerance for flat `url-test` only, retaining a live measured incumbent within the margin. `fallback` and `load-balance` still reject nonzero tolerance. The original decision text below remains the historical initial subset.
+
+Further limited update (2026-12-24): [ADR-0039](0039-expected-status-health-policy.md) amends the original default-only probe admission rule. The runtime still fully parses the bounded HTTP response head, then admits the member only when the configured bounded `expected-status` policy matches the final status. Omitted or null keeps 200..=299; malformed policies fail closed. Probe ownership, trust, redirect non-following and all other limits remain.
+
+Further limited update (2026-12-24): [ADR-0050](0050-bounded-health-failure-threshold.md) adds optional bounded `max-failed-times` for these automatic groups. A raw failed round below the configured threshold retains only a previously effectively alive member and its last successful latency; raw outcomes remain in the snapshot and selection uses the post-threshold effective state. The default remains one failed round, and all other limits remain.
+
+Further limited update (2026-12-25): [ADR-0051](0051-bounded-health-probe-method.md) adds only the optional exact `GET`/`HEAD` choice for the existing probe request line. Omitted or null keeps `GET`; status admission, trust, timeouts, thresholds and the rest of the health contract remain unchanged.
+
+Further limited update (2026-12-25): [ADR-0066](0066-bounded-lazy-health-probing-on-demand-only.md) makes the existing `lazy` Boolean effective in the runtime. `lazy: false` keeps these eager startup-plus-interval probes; omitted, `null`, or `true` selects explicit on-demand-only rounds through the existing actions and schedules no automatic probes or timers. All other automatic-group limits and the historical decision text below remain.
+
 ## Context and constraints
 
 Pure full-v2 group models could describe automatic groups, while the runtime previously executed only manual `select`. Concurrent operator expectations for failover, latency choice or rotation must not be met with undocumented DIRECT fallback or by ignoring unsupported options. Groups can reference each other, so general nested scheduling would introduce cycles, per-hop policy and health amplification.

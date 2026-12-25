@@ -1,0 +1,34 @@
+English | [简体中文](../../zh-CN/adr/0068-trojan-over-strict-tls-websocket.md)
+
+# ADR-0068: Trojan over strict TLS with an optional WebSocket carrier
+
+**Status:** Accepted (limited)
+**Date:** 2026-12-25
+**Affected contracts:** `yone-transport` connector transport-layer composition in `crates/yone-transport/src/connector.rs`; explicit full-v2 named Trojan upstream construction in `crates/yone-runtime/src/full/upstream.rs`. No core YAML grammar, dependency, C ABI, FFI action or CLI subcommand is added.
+
+**Limited update (2026-12-25):** ADR-0069 replaces only the rejection of nonempty `ws-opts.headers` recorded below. Trojan still requires strict TLS and WSS; bounded custom handshake headers are now appended on the existing VLESS/Trojan WebSocket paths. The original decision, refusal statements and test counts remain the historical record of that increment.
+
+## Context and constraints
+
+Core parsing already accepted an explicit full-v2 `trojan` node with `tls: true`, `network: ws` and optional `ws-opts.path` or `ws-opts.headers`. The transport connector and runtime preflight did not accept it: they advertised only classical Trojan over TLS on TCP and rejected WebSocket wrapping with `TRANSPORT_UNSUPPORTED_CONFIG` or `TROJAN_TRANSPORT_UNSUPPORTED`. This increment closes that bounded execution gap for the same named Trojan outbound. It introduces no new protocol, configuration key, TLS bypass, server role, UDP forwarding or general transport negotiation.
+
+## Decision
+
+- Explicit full-v2 named Trojan may use the existing classical carrier TCP inside mandatory TLS, or WebSocket inside that same TLS connection (WSS). `tls` remains required: core configuration still rejects `tls: false` for Trojan, and runtime preflight retains the defensive `TROJAN_REQUIRES_TLS` rejection. There is no plaintext Trojan and no plain WebSocket Trojan.
+- `yone-transport` permits `with_websocket` on a Trojan `TransportConfig` while retaining TCP-without-WebSocket support. Its validation still requires TLS for Trojan and still rejects WebSocket around Shadowsocks. The existing dial path composes strict TLS first, then an RFC 6455 client upgrade with masked frames over the encrypted stream, then the Trojan password digest and destination request inside that WebSocket byte stream. No alternate insecure composition was added.
+- Runtime preflight maps only explicit TCP or WebSocket Trojan shapes to the connector. A WebSocket shape retains its core-validated path (default `/` or explicit `ws-opts.path`) and is handed to the existing transport builder after TLS configuration. Nonempty `ws-opts.headers` remains unsupported with `WEBSOCKET_HEADERS_UNSUPPORTED`; gRPC and other carriers remain unsupported with `TROJAN_TRANSPORT_UNSUPPORTED`. No custom WebSocket fields, extensions or subprotocol negotiation are introduced.
+- TLS uses the existing strict certificate-chain and hostname checks. `FullEngine::new` keeps bundled WebPKI roots; only the existing embedded `FullEngine::with_trust_anchors` can supply explicit anchors, and YAML, CLI or FFI cannot select trust anchors or disable verification. A verified TLS session is still required before a WebSocket upgrade or Trojan credential material is sent.
+- Routing, DIRECT/REJECT actions, DNS, automatic groups, retry behavior, target destination handling, mixed inbound authentication, byte accounting and shutdown remain on their existing paths. The inserted layers account as the same named Trojan outbound and protocol statistics. No new fallback is introduced for TLS, upgrade, authentication or dial failures.
+- FFI and authenticated local control gain no method, route or configurable field: existing `full-v2` execution already accepts the same core-validated YAML through the FFI and CLI serve paths. Existing `core.capabilities.full_v2.outbound_protocols` continues to name the five protocols and is not reshaped; documentation records the bounded carrier composition. The legacy backend and offline import validation are not widened beyond the shared executable named-upstream path.
+
+## Alternatives and trade-offs
+
+Leaving Trojan limited to classical TLS would keep the smaller matrix, but the existing parsed `network: ws` shape would remain an unexplained execution gap. Adding a new YAML switch was unnecessary because the explicit bounded shape already exists. Allowing WebSocket without TLS or ignoring nonempty custom headers was rejected to preserve the strict transport boundary and avoid silently dropping requested fields. gRPC/H2, WebSocket extensions, a configurable WebSocket client implementation, multiplexing, UDP and server listeners remain separate larger features, not implied by this carrier.
+
+## Consequences, migration and rollback
+
+Existing Trojan over TLS/TCP and VLESS behavior is unchanged, and configurations without the Trojan WebSocket shape behave as before. Previously rejected Trojan `network: ws` shapes without custom WebSocket headers now pass preflight and are executed using the existing bounded connector; malformed shapes and custom-header or gRPC shapes still fail closed before dialing. No persistent state or schema migration exists. Rolling back the transport allowance and runtime branch restores the old rejection without changing stored configuration. Operators remain responsible for endpoint trust and for remembering that TLS terminates at the named upstream, not at the destination.
+
+## Verification and review
+
+Targeted local synthetic checks passed: `crates/yone-transport/tests/protocols.rs` has 13 passing tests, adding `unified_trojan_over_websocket_and_custom_root_tls_roundtrips`, which uses a local test-CA TLS peer to check the WebSocket upgrade path, masked Trojan request bytes, a fragmented binary reply and a subsequent masked payload round trip; its prior rejection assertion now records allowed Trojan WSS composition while no-TLS and Shadowsocks WebSocket rejection remain. In `crates/yone-runtime/tests/full_secure_transports.rs` the suite has 7 passing tests, adding `trojan_over_wss_trusted_custom_ca_frames_and_echoes_masked_payload` and `trojan_over_wss_refuses_default_and_wrong_custom_anchor_without_direct_fallback`. Those self-contained loopback peers exercise the runtime named upstream path with explicit repository test-CA trust, bidirectional 40,021-byte accounting, masked WebSocket frames, sanitized status/debug/stopped output, and default-WebPKI or wrong-anchor refusal before upgrade or credential observation, with no DIRECT fallback. The updated no-dial unsupported-transport regression in `full_engine.rs` verifies custom-header and gRPC refusals. These are synthetic peers and a custom test CA only: no positive public-WebPKI TLS, real remote proxy, independent production implementation interoperability, deployment load, production security promise or coverage/mutation/dependency-audit rerun is claimed.
