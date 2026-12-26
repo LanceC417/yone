@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -30,7 +31,14 @@ RUSTC_RE = re.compile(r"^rustc\s+([0-9]+\.[0-9]+\.[0-9]+)")
 CARGO_RE = re.compile(r"^cargo\s+([0-9]+\.[0-9]+\.[0-9]+)")
 HOST_RE = re.compile(r"^host:\s*([A-Za-z0-9_.-]+)\s*$", re.MULTILINE)
 # Do not reuse the historical 1.85.0 execution record for a newer floor.
-MSRV_EVIDENCE_PATH = Path("reports/msrv-1.88-execution.json")
+# The evidence path may only be redirected for self-tests, and only when the
+# explicit override switch is present: an operator cannot silently point the
+# declaration gate at a different record.
+MSRV_EVIDENCE_PATH = Path(
+    os.environ.get("YONE_MSRV_EVIDENCE_PATH", "reports/msrv-1.88-execution.json")
+    if os.environ.get("YONE_ALLOW_EVIDENCE_OVERRIDE") == "1"
+    else "reports/msrv-1.88-execution.json"
+)
 SOURCE_BINDING_ALGORITHM = "yone.workspace-source.v1"
 RUST_VERSION_RE = re.compile(r'^\s*rust-version\s*=\s*"([^"]+)"\s*(?:#.*)?$')
 SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$")
@@ -231,8 +239,46 @@ def check_msrv_document(path: Path, relative: str, declared: str, spec: dict, re
         raise ToolchainError(f"{relative}: missing unverified-minimum disclosure {marker!r}")
 
 
-def workspace_source_sha256(root: Path) -> str:
-    """Bind recorded execution to manifests and every crate source/test file."""
+# Machine noise and build artifacts that must never take part in the recorded
+# workspace source binding. The list mirrors the repository .gitignore entries
+# that can appear under crates/ plus the usual desktop metadata, so the same
+# rule holds in a clean archive that has no .git directory and matches the
+# tracked-plus-untracked file set a copy would carry.
+EXCLUDED_FILE_NAMES = frozenset({
+    ".DS_Store", "Thumbs.db", "local.properties", ".hvigor", ".idea",
+})
+EXCLUDED_FILE_SUFFIXES = (
+    ".rs.bk", ".p12", ".p7b", ".cer", ".csr", ".hap", ".swp", ".swo", "~",
+)
+EXCLUDED_DIRECTORY_NAMES = frozenset({
+    ".idea", ".hvigor", "oh_modules", "__pycache__", ".git",
+})
+EXCLUDED_FILE_PREFIXES = ("._",)
+
+
+def is_excluded_source_input(relative: str) -> bool:
+    """True for machine noise or build artifacts that are not workspace source."""
+    parts = relative.split("/")
+    if any(part in EXCLUDED_DIRECTORY_NAMES for part in parts[:-1]):
+        return True
+    name = parts[-1]
+    if name in EXCLUDED_FILE_NAMES:
+        return True
+    if name.startswith(EXCLUDED_FILE_PREFIXES):
+        return True
+    return name.endswith(EXCLUDED_FILE_SUFFIXES)
+
+
+def workspace_source_manifest(root: Path) -> list[dict]:
+    """Per-file identity and content digest for manifests, lock and every crate file.
+
+    The manifest is what drift detection compares: a path that appears, disappears
+    or changes content is classified individually instead of collapsing into one
+    opaque digest mismatch. The file set is the reproducible workspace source
+    input: tracked and untracked source files under crates/ take part, while
+    machine noise and build artifacts are excluded by name, so the same list is
+    recomputable inside an archive that carries no .git directory.
+    """
     paths = [root / "Cargo.toml", root / "Cargo.lock"]
     crates = root / "crates"
     if not all(path.is_file() for path in paths) or not crates.is_dir():
@@ -240,21 +286,77 @@ def workspace_source_sha256(root: Path) -> str:
     for path in sorted(crates.rglob("*")):
         if path.is_symlink():
             raise ToolchainError(f"cannot bind MSRV evidence across symlink: {path.relative_to(root)}")
-        if path.is_file():
-            paths.append(path)
-    digest = hashlib.sha256()
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        if is_excluded_source_input(relative):
+            continue
+        paths.append(path)
+    manifest: list[dict] = []
     for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
         relative = path.relative_to(root).as_posix()
         try:
-            content_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            data = path.read_bytes()
         except OSError as exc:
             raise ToolchainError(f"could not read source for MSRV evidence: {relative}: {exc}") from exc
-        digest.update((relative + "\0" + content_digest + "\n").encode("utf-8"))
+        manifest.append({
+            "path": relative,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "bytes": len(data),
+        })
+    return manifest
+
+
+def manifest_sha256(manifest: list[dict]) -> str:
+    """Aggregate digest over an identity manifest (path, NUL, content digest, LF)."""
+    digest = hashlib.sha256()
+    for entry in manifest:
+        digest.update((str(entry["path"]) + "\0" + str(entry["sha256"]) + "\n").encode("utf-8"))
     return digest.hexdigest()
 
 
-def minimum_execution_evidence(root: Path, declared: str) -> dict | None:
-    """Read optional recorded exact-minimum execution evidence; never rerun it here."""
+def workspace_source_sha256(root: Path) -> str:
+    """Bind recorded execution to manifests and every crate source/test file."""
+    return manifest_sha256(workspace_source_manifest(root))
+
+
+def source_binding_drift(recorded: list[dict], current: list[dict]) -> dict:
+    """Classify how a recorded identity manifest differs from the current tree."""
+    recorded_by_path = {str(entry["path"]): str(entry["sha256"]) for entry in recorded}
+    current_by_path = {str(entry["path"]): str(entry["sha256"]) for entry in current}
+    added = sorted(set(current_by_path) - set(recorded_by_path))
+    removed = sorted(set(recorded_by_path) - set(current_by_path))
+    changed = sorted(
+        path for path in set(recorded_by_path) & set(current_by_path)
+        if recorded_by_path[path] != current_by_path[path]
+    )
+    return {"added": added, "removed": removed, "changed": changed}
+
+
+def describe_drift(drift: dict, limit: int = 5) -> str:
+    """Human-readable drift summary; counts are measured, never hardcoded."""
+    parts = [
+        f"{len(drift['added'])} added",
+        f"{len(drift['removed'])} removed",
+        f"{len(drift['changed'])} changed",
+    ]
+    examples: list[str] = []
+    for label, key in (("added", "added"), ("removed", "removed"), ("changed", "changed")):
+        for path in drift[key][:limit]:
+            examples.append(f"{label}: {path}")
+    summary = ", ".join(parts)
+    if examples:
+        summary += "; examples: " + ", ".join(examples)
+    return summary
+
+
+def _load_recorded_evidence(root: Path, declared: str) -> dict | None:
+    """Read and validate the recorded exact-minimum execution evidence.
+
+    Every structural rule is checked here except the comparison against the
+    current workspace, so the freshness classification reuses exactly the same
+    rules and can never disagree with the strict gate.
+    """
     path = root / MSRV_EVIDENCE_PATH
     if not path.is_file():
         return None
@@ -265,7 +367,9 @@ def minimum_execution_evidence(root: Path, declared: str) -> dict | None:
     if not isinstance(record, dict) or record.get("schema") != "yone.q0.msrv-execution.v1":
         raise ToolchainError("recorded MSRV execution evidence has an unexpected schema")
     if record.get("declared_msrv") != declared:
-        raise ToolchainError(f"recorded MSRV execution evidence is for {record.get('declared_msrv')!r}, expected {declared!r}")
+        raise ToolchainError(
+            f"recorded MSRV execution evidence is for {record.get('declared_msrv')!r}, expected {declared!r}"
+        )
     rustc_match = RUSTC_RE.match(str(record.get("rustc", "")))
     cargo_match = CARGO_RE.match(str(record.get("cargo", "")))
     declared_tuple = parse_version(declared, "Cargo.toml workspace rust-version")
@@ -275,15 +379,116 @@ def minimum_execution_evidence(root: Path, declared: str) -> dict | None:
         raise ToolchainError("recorded MSRV evidence must be the locked offline workspace test command")
     if record.get("status") != "passed" or record.get("exit_code") != 0 or type(record.get("exit_code")) is not int:
         raise ToolchainError("recorded MSRV execution did not pass")
-    binding = record.get("source_binding")
-    if not isinstance(binding, dict) or binding.get("algorithm") != SOURCE_BINDING_ALGORITHM:
-        raise ToolchainError("recorded MSRV execution evidence lacks a supported source binding")
-    if binding.get("sha256") != workspace_source_sha256(root):
-        raise ToolchainError("recorded MSRV execution evidence source binding does not match the current workspace")
     totals = record.get("totals")
     if not isinstance(totals, dict) or type(totals.get("passed")) is not int or totals.get("passed", 0) <= 0 or totals.get("failed") != 0 or totals.get("ignored") != 0:
         raise ToolchainError("recorded MSRV execution totals are not a clean nonzero pass")
-    return {"path": MSRV_EVIDENCE_PATH.as_posix(), "rustc": record["rustc"], "cargo": record["cargo"], "passed": totals["passed"]}
+    packages = record.get("packages")
+    if isinstance(packages, dict) and packages:
+        per_package = [value for value in packages.values() if type(value) is int]
+        if len(per_package) != len(packages) or sum(per_package) != totals["passed"]:
+            raise ToolchainError(
+                "recorded MSRV execution totals disagree with its own per-package totals; "
+                "the record was edited after it was written"
+            )
+    binding = record.get("source_binding")
+    if not isinstance(binding, dict) or binding.get("algorithm") != SOURCE_BINDING_ALGORITHM:
+        raise ToolchainError("recorded MSRV execution evidence lacks a supported source binding")
+    return record
+
+
+def _binding_state(root: Path, record: dict) -> dict:
+    """Compare a validated record against the current workspace source."""
+    binding = record["source_binding"]
+    current = workspace_source_manifest(root)
+    recorded_files = binding.get("files")
+    if recorded_files is None:
+        # Aggregate-only record: identity per file was never stored, so drift
+        # cannot be classified. It is still rejected when it does not match.
+        if binding.get("sha256") != manifest_sha256(current):
+            raise ToolchainError(
+                "recorded MSRV execution evidence source binding does not match the current workspace "
+                "(aggregate-only binding without per-file identity; regenerate it with "
+                "scripts/record_msrv_execution.py to classify the drift)"
+            )
+        return {"state": "current", "drift": {"added": [], "removed": [], "changed": []}}
+    if not isinstance(recorded_files, list) or any(
+        not isinstance(entry, dict) or "path" not in entry or "sha256" not in entry
+        for entry in recorded_files
+    ):
+        raise ToolchainError("recorded MSRV execution evidence has a malformed source binding file list")
+    normalized = [{"path": str(entry["path"]), "sha256": str(entry["sha256"])} for entry in recorded_files]
+    if binding.get("sha256") != manifest_sha256(normalized):
+        raise ToolchainError(
+            "recorded MSRV execution evidence source binding is internally inconsistent: its digest does not "
+            "match its own file list, so the record was edited after it was written"
+        )
+    drift = source_binding_drift(normalized, current)
+    if drift["added"] or drift["removed"] or drift["changed"]:
+        raise ToolchainError(
+            "recorded MSRV execution evidence source binding does not match the current workspace: "
+            + describe_drift(drift)
+        )
+    return {"state": "current", "drift": drift}
+
+
+def minimum_execution_evidence(root: Path, declared: str) -> dict | None:
+    """Read optional recorded exact-minimum execution evidence; never rerun it here."""
+    record = _load_recorded_evidence(root, declared)
+    if record is None:
+        return None
+    _binding_state(root, record)
+    totals = record["totals"]
+    return {
+        "path": MSRV_EVIDENCE_PATH.as_posix(),
+        "rustc": record["rustc"],
+        "cargo": record["cargo"],
+        "passed": totals["passed"],
+    }
+
+
+def classify_evidence_freshness(root: Path, declared: str) -> dict:
+    """Classify the recorded evidence without raising.
+
+    "current" means the record binds exactly the workspace source that exists
+    now, so it is evidence for this tree. "historical" means the record is
+    internally valid but binds an older source: traceable history, never
+    evidence for the current tree. Ordinary development can tell the two
+    apart; strict acceptance must never accept a historical record as current.
+    """
+    try:
+        record = _load_recorded_evidence(root, declared)
+    except ToolchainError as exc:
+        return {"state": "invalid", "reason": str(exc)}
+    if record is None:
+        return {"state": "missing", "reason": "no recorded MSRV execution evidence"}
+    binding = record["source_binding"]
+    current = workspace_source_manifest(root)
+    recorded_files = binding.get("files")
+    if recorded_files is None:
+        matched = binding.get("sha256") == manifest_sha256(current)
+        drift = {"added": [], "removed": [], "changed": []}
+        reason = "recorded evidence binds the current workspace source"
+        if not matched:
+            reason = (
+                "aggregate-only binding without per-file identity does not match the current workspace "
+                "and is history for an older source, not current evidence"
+            )
+    else:
+        try:
+            normalized = [{"path": str(entry["path"]), "sha256": str(entry["sha256"])} for entry in recorded_files]
+        except (KeyError, TypeError):
+            return {"state": "invalid", "reason": "malformed source binding file list"}
+        drift = source_binding_drift(normalized, current)
+        matched = not (drift["added"] or drift["removed"] or drift["changed"])
+        reason = "recorded evidence binds the current workspace source"
+        if not matched:
+            reason = (
+                "recorded evidence is valid history for an older source and is not current evidence: "
+                + describe_drift(drift)
+            )
+    if matched:
+        return {"state": "current", "reason": reason, "drift": drift}
+    return {"state": "historical", "reason": reason, "drift": drift}
 
 
 def validate(root: Path = ROOT, cargo: str = "cargo", rustc: str = "rustc") -> dict:

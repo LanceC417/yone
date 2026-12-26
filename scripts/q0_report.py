@@ -65,7 +65,7 @@ CORPUS_BATCH_DOMAIN = "yone.q0-corpus-fuzz.batch.v1"
 CORPUS_RESPONSE_KINDS = {"err", "invalid_utf8", "ok"}
 CORPUS_MUTATION_KINDS = {"byte", "line", "structured", "truncate", "unicode_boundary"}
 COVERAGE_REPORT_PATH = "reports/q0-coverage.json"
-COVERAGE_RECORDED_SHA256 = "a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4"
+COVERAGE_RECORDED_SHA256 = "9736c626d0b4a69680318a9c18b19c2410bf134878842c675405d406f63c09c5"
 # Only time stamps and ephemeral scratch paths may be ignored when comparing a
 # fresh report with its checked-in deterministic counterpart. Counts, verdicts,
 # provenance, caveats and non-claims (disclaimer, limitations, not_proven,
@@ -121,7 +121,7 @@ UNVERIFIED = [
     ("qf06-persistent-fuzz-and-minimizer", "A local bounded parser fuzz runner/ddmin and an independent seeded configuration/decision semantic oracle exist (64 configs, 7729 recorded requests). The persistent-corpus runner replays 11 checked-in recipe-only entries and runs eight derived batches of 512 parser probes (4096 generated, 4107 checks overall in the recorded smoke), with recipe regeneration, state/artifact validation and 18 self-tests. No continuous or long-horizon campaign, broader semantic corpus or measured trace coverage exists."),
     ("qf08-wrapper-logs-panic-crash-output", "Randomized core sentinels, a runtime observation Debug/JSON rejection scenario, two Engine wrapper Debug tests using fresh OS-random 48-character secrets (development and default production environments, before/after start, only control/resource metadata admitted) and a 24-round randomized real C ABI error/success response audit exclude tested secrets; three real C ABI nested-Tokio-host calls exercise generic panic containment and destroy restore. The latest real C ABI request-shape handling (ADR-0013) no longer reflects unknown methods, malformed envelopes or invalid typed parameters through serde or error text; a 24-round real-export OS-random sentinel regression and a control test preserving ordinary business names passed 30 consecutive full runs. Separately, two ADR-0014 runtime regressions verify strict pre-dial HTTP request validation and rejection diagnostics, not logging/tracing, raw panic/stderr payloads, OS crash dumps or the host native bridge; those remain unverified. The two later ADR-0016 absolute-form Host-forwarding regressions and two ADR-0017 Connection-option forwarding/rejection regressions do not change the FFI messages, logging, tracing or redaction boundaries."),
     ("qf09-remote-interop-and-persistent-fuzz", "Bounded offline parser, persistent-corpus recipe replay, and independent semantic configuration/decision campaigns plus testkit-only faults run locally. Six earlier actual-runtime tests exercise malformed HTTP/SOCKS input and bind failures; two later real-TokioEnv regressions reject eleven malformed or ambiguous plain-HTTP forms with exact 400 before origin dial, refuse three unsupported body forms without dialing and forward one ordinary GET once, with failed/direct byte accounting. Two later real-TokioEnv regressions (ADR-0016) verify absolute-form forwarding derives and replaces or inserts Host from the dialed target authority without transmitting a conflicting client Host. Two later real-TokioEnv regressions (ADR-0017) remove Connection-nominated custom fields across multiple headers, including case-insensitive ordinary names, before forwarding; five invalid or routing-sensitive Connection option cases return exact 400 before dialing. The live loopback smoke drives the production runtime via the standalone example with independently implemented Python origin/raw-echo/HTTP-proxy/SOCKS5 clients (four cases); no independent remote HTTP/SOCKS/SS/VMess/VLESS/Trojan/WireGuard/TLS peer, broad interoperability matrix or continuous fuzzing exists."),
-    ("coverage-line-branch", "The checked-in reports/q0-coverage.json is a fresh local raw-src coverage baseline for the current eight-crate workspace, measured with Rust/Cargo 1.88.0 and matching LLVM 20.1.5 tools: 65 workspace src files across core, runtime, ffi, cli, dns, import, transport and dev-only testkit; production aggregate 19558/25706 lines (76.08%), 77.66% functions and 76.85% regions; dev-only testkit 1463/1726 lines (84.76%). Each file's counters come from one test executable's view (the largest instrumented view) and are never mixed across executables, so the percentages are a lower bound on union coverage and are not comparable with an all-objects union; raw profiles from child processes are dropped and source files with no instrumented code are recorded with zero counters. reports/q0-coverage.json SHA-256 a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4. q0_report.py audits the stored digest, self-consistency, exact current source inventory and recomputed metrics only; it does not rerun coverage. Branch coverage remains unmeasured, the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, and no line/critical-path/trajectory threshold, mutation detection or clean-host CI is claimed, so this stays an explicit non-claim rather than a passed coverage claim."),
+    ("coverage-line-branch", "The checked-in reports/q0-coverage.json is a fresh local raw-src coverage baseline for the current eight-crate workspace, measured with Rust/Cargo 1.88.0 and matching LLVM 20.1.5 tools: 68 workspace src files across core, runtime, ffi, cli, dns, import, transport and dev-only testkit; production aggregate 28408/35976 lines (78.96%), 78.11% functions and 79.74% regions; dev-only testkit 1466/1729 lines (84.79%). Each file's counters come from one test executable's view (the largest instrumented view) and are never mixed across executables, so the percentages are a lower bound on union coverage and are not comparable with an all-objects union; raw profiles from child processes are dropped and source files with no instrumented code are recorded with zero counters. reports/q0-coverage.json SHA-256 9736c626d0b4a69680318a9c18b19c2410bf134878842c675405d406f63c09c5. q0_report.py audits the stored digest, self-consistency, exact current source inventory and recomputed metrics only; it does not rerun coverage. Branch coverage remains unmeasured, the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, and no line/critical-path/trajectory threshold, mutation detection or clean-host CI is claimed, so this stays an explicit non-claim rather than a passed coverage claim."),
     ("mutation-fault-detection", "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (122 core, 138 runtime and 45 FFI baseline tests; 305 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."),
     ("release-ci-and-clean-host", "This report records commands on one local host; no project release CI, clean-host build matrix or external real-device rerun is claimed."),
     ("real-device-external-host", "The earlier HarmonyOS device checks belong to a temporary external host integration and are historical evidence, not rerun or generalized by this local Rust workspace."),
@@ -320,7 +320,11 @@ def summarize_selftest_output(returncode: int, output: str, gate_id: str) -> dic
 
 
 def run_selftest_gate(gate_id: str, argv: list[str], env: dict[str, str]) -> dict:
-    rc, output = run_combined(argv, env)
+    # A self-test must exercise the real nested behavior of the gate it
+    # covers, so the campaign-report reuse switch never leaks into it.
+    child_env = dict(env)
+    child_env.pop("YONE_MUTATION_REPORT_PATH", None)
+    rc, output = run_combined(argv, child_env)
     gate = summarize_selftest_output(rc, output, gate_id)
     if gate["status"] != "pass":
         gate["exit_code"] = rc
@@ -446,18 +450,31 @@ def summarize_mutation_run(returncode: int, report: object) -> dict:
 def mutation_smoke_gate(env: dict[str, str]) -> dict:
     script = ROOT / "scripts" / "q0_mutation.py"
     checked_in = ROOT / "reports" / "mutation-smoke.json"
-    with tempfile.TemporaryDirectory(prefix="yone-q0-mutation-") as temporary:
-        path = Path(temporary) / "smoke.json"
-        # The nested campaign stages its own workspace and target. Never inherit
-        # an outer test target: that would falsify its owned-target provenance.
-        nested_env = dict(env)
-        nested_env.pop("CARGO_TARGET_DIR", None)
-        rc, output = run_combined([sys.executable, "-B", str(script), "--output", str(path)], nested_env)
+    # A campaign that was already executed for this snapshot is reused instead
+    # of being run twice: the strict entry runs it once and this gate audits
+    # that exact report instead of repeating hours of work.
+    reuse = os.environ.get("YONE_MUTATION_REPORT_PATH")
+    if reuse:
+        path = Path(reuse)
+        rc, output = 0, ""
         try:
             report = json.loads(path.read_text(encoding="utf-8"))
             checked_in_report = json.loads(checked_in.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             return {"id": MUTATION_GATE_ID, "status": "fail", "exit_code": rc, "reason": f"missing or invalid mutation report: {exc}", "output_tail": output[-4000:]}
+    else:
+        with tempfile.TemporaryDirectory(prefix="yone-q0-mutation-") as temporary:
+            path = Path(temporary) / "smoke.json"
+            # The nested campaign stages its own workspace and target. Never inherit
+            # an outer test target: that would falsify its owned-target provenance.
+            nested_env = dict(env)
+            nested_env.pop("CARGO_TARGET_DIR", None)
+            rc, output = run_combined([sys.executable, "-B", str(script), "--output", str(path)], nested_env)
+            try:
+                report = json.loads(path.read_text(encoding="utf-8"))
+                checked_in_report = json.loads(checked_in.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                return {"id": MUTATION_GATE_ID, "status": "fail", "exit_code": rc, "reason": f"missing or invalid mutation report: {exc}", "output_tail": output[-4000:]}
     gate = summarize_mutation_run(rc, report)
     if gate["status"] == "pass":
         equal, differences = compare_reports(report, checked_in_report)
@@ -896,7 +913,14 @@ def _audit_coverage_scope(scope: str, entry: object, kind: str, prefix: str, roo
     paths = []
     complete = True
     for item in files:
-        if not isinstance(item, dict) or set(item) != {"path", "summary"} or not isinstance(item.get("path"), str):
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"path", "sha256", "bytes", "summary"}
+            or not isinstance(item.get("path"), str)
+            or not isinstance(item.get("sha256"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) is None
+            or type(item.get("bytes")) is not int
+        ):
             issues.append(f"{label} contains a malformed file row")
             complete = False
             continue
@@ -1123,7 +1147,21 @@ def coverage_audit_gate(root: Path = ROOT, recorded_sha256: str = COVERAGE_RECOR
                     issues.append(f"coverage source inventory validation failed: {message}")
         else:
             issues.append("coverage source inventory could not be validated because scope rows are malformed")
+        try:
+            content_drift = q0_coverage.validate_inventory_content(scopes, root)
+        except q0_coverage.CoverageError as exc:
+            issues.append(f"coverage source content binding validation failed: {exc}")
+        else:
+            if content_drift:
+                gate["source_content_drift"] = content_drift
+                unverified_reasons.append(
+                    "recorded coverage input content differs from the current workspace ("
+                    + "; ".join(f"{scope}: {paths}" for scope, paths in sorted(content_drift.items()))
+                    + "); the recorded counters are dated history for an older input and are not current evidence"
+                )
     gate["recomputed"] = recomputed
+    gate["historical_completeness"] = "complete" if not issues else "incomplete"
+    gate["current_applicability"] = "current" if not issues and not unverified_reasons else "stale"
     if issues:
         gate["status"] = "fail"
         gate["issues"] = issues

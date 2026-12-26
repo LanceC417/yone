@@ -72,7 +72,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned minimum Rust toolchain and rustfmt
-        uses: dtolnay/rust-toolchain@79536f47a033aa558f358128a1e991ee36b3583 # pinned action; toolchain below
+        uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # pinned action; toolchain below
         with:
           toolchain: "1.88.0"
           components: rustfmt
@@ -108,7 +108,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned Rust toolchain for cargo-audit
-        uses: dtolnay/rust-toolchain@79536f47a033aa558f358128a1e991ee36b3583 # 1.95.0
+        uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
         with:
           toolchain: "1.95.0"
 
@@ -122,3 +122,95 @@ jobs:
           --ignore RUSTSEC-2024-0449
           --ignore RUSTSEC-2024-0320
           --json
+
+  python-gate-self-tests:
+    name: Python gate self-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUST_BACKTRACE: "1"
+    steps:
+      - name: Check out repository without stored credentials
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain for self-tests that shell out to cargo
+        uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
+        with:
+          toolchain: "1.95.0"
+
+      - name: Run the complete Python discovery
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
+
+  c-host-macos:
+    name: C host entries and real loopback (macOS link)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      RUST_BACKTRACE: "1"
+    steps:
+      - name: Check out repository without stored credentials
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
+        with:
+          toolchain: "1.95.0"
+
+      - name: Build the real static archive
+        run: cargo build --locked -p yone-ffi --lib
+
+      # run.sh already includes real synthetic traffic; it is never counted twice.
+      - name: Run the five C host entries
+        run: |
+          set -eu
+          for entry in run.sh run_real_flow.sh run_s5_named.sh run_s5_named_properties.sh run_full_v2_contract.sh; do
+            echo "== $entry"
+            sh "crates/yone-ffi/tests/c_host/$entry" "$PWD/target"
+          done
+
+      - name: Run the real loopback closed loop for both profiles
+        run: |
+          set -eu
+          python3 scripts/yone_local_closed_loop.py --profile named-tcp-v1 --ffi-target "$PWD/target"
+          python3 scripts/yone_local_closed_loop.py --profile full-v2 --ffi-target "$PWD/target"
+
+  ohos-sdk:
+    name: OHOS SDK build and link probe (conditional)
+    runs-on: macos-latest
+    # Dispatch only: GitHub-hosted runners do not ship an OpenHarmony native SDK,
+    # and a missing SDK must never look like a pass.
+    if: github.event_name == 'workflow_dispatch'
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository without stored credentials
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
+        with:
+          toolchain: "1.95.0"
+
+      - name: Install the OpenHarmony Rust target
+        run: rustup target add aarch64-unknown-linux-ohos
+
+      # This job needs a runner that is authorized to use an OpenHarmony native
+      # SDK. On a runner without that SDK it fails with the missing piece named
+      # instead of reporting a pass. The job has never been executed remotely;
+      # it is a declared integration path, not evidence of a remote run.
+      - name: Require an authorized OHOS native SDK
+        run: |
+          SDK="${OHOS_SDK_NATIVE_ROOT:-/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native}"
+          if [ ! -d "$SDK/llvm/bin" ]; then
+            echo "unverified: no authorized OHOS native SDK at $SDK" >&2
+            echo "Provide OHOS_SDK_NATIVE_ROOT on a runner licensed for the OpenHarmony SDK." >&2
+            exit 1
+          fi
+
+      - name: Build the AArch64 archive and run the SDK link probe
+        run: bash scripts/build-ohos.sh

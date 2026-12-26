@@ -26,6 +26,7 @@ pub use network::{Accept, Connect, MemoryListener, MemoryNetwork};
 pub use peer::{run_scripted_peer, PeerStep, PeerTranscript, MAX_SCRIPTED_PEER_BYTES};
 pub use probe::{ProbeEnv, ProbeSnapshot};
 pub use stream::MemoryStream;
+pub use yone_runtime::test_support::TrackedBarrier;
 
 use std::future::{poll_fn, Future};
 use std::io;

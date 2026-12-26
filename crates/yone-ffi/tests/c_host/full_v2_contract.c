@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "yone.h"
+#include "contract_json.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -14,44 +15,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
 #define CANDIDATE_VERSION "0.2.0"
+#define YONE_CONTRACT_PACKAGE_VERSION CANDIDATE_VERSION
+#include "capability_contract.h"
 
 #define FROZEN_CORE_INFO "{\"data\":{\"abi_version\":1,\"built_in_outbounds\":[\"DIRECT\",\"REJECT\"],\"capabilities\":{\"config_formats\":[\"yaml\"],\"dns_resolution_by_core\":false,\"inbounds\":[\"mixed\"],\"named_outbound_execution\":false,\"rule_matchers\":[\"DOMAIN\",\"DOMAIN-SUFFIX\",\"DOMAIN-KEYWORD\",\"IP-CIDR\",\"IP-CIDR6\",\"MATCH\"],\"transports\":[\"http_connect\",\"http_forward_get_head\",\"socks5_connect\"],\"udp\":false},\"name\":\"yone\",\"version\":\"0.1.0\"},\"ok\":true}"
 #define INVALID_PARAMS_SCHEMA "params do not match the method schema"
 
-static const char CAPABILITIES_RAW[] =
-    "{\"data\":{"
-    "\"abi_version\":1,"
-    "\"accepted\":false,"
-    "\"activation\":{\"config_key\":\"s5-outbound\",\"default_enabled\":false,\"requires_explicit_opt_in\":true,\"value\":\"named-tcp-v1\"},"
-    "\"candidate\":true,"
-    "\"full_v2\":{"
-    "\"atomic_reload\":true,"
-    "\"automatic_group_selection\":true,"
-    "\"automatic_groups\":{\"conditional\":true,\"kinds\":[\"url-test\",\"fallback\",\"load-balance\"],\"requires\":{\"flat_direct_executable_members\":true,\"health_url\":true,\"lazy\":false,\"tolerance\":0}},"
-    "\"dns\":{\"activation\":{\"config_key\":\"dns.enable\",\"default_enabled\":false,\"requires_explicit_nameserver\":true},\"conditional\":true,\"executable_transports\":[\"udp\",\"tcp\",\"tls\",\"https\"],\"restrictions\":[\"normal enhanced-mode only\",\"numeric nameserver endpoints only\",\"exact ASCII nameserver-policy hosts only\",\"no fallback, bootstrap or respect-rules routing\"]},"
-    "\"dns_enabled\":true,"
-    "\"group_selection_methods\":[\"runtime.groups\",\"runtime.select_group\"],"
-    "\"inbounds\":[\"mixed\"],"
-    "\"manual_group_selection\":true,"
-    "\"named_outbound_execution\":true,"
-    "\"opt_in\":true,"
-    "\"outbound_protocols\":[\"http\",\"socks5\",\"shadowsocks\",\"trojan\",\"vless\"],"
-    "\"profile\":\"full-v2\","
-    "\"profile_key\":\"yone-profile\","
-    "\"tun\":false,"
-    "\"udp\":false},"
-    "\"name\":\"yone\","
-    "\"named_outbound_execution\":true,"
-    "\"outbound_protocols\":[\"http\",\"socks5\"],"
-    "\"profile\":\"named-tcp-v1\","
-    "\"stats\":{\"extended_fields\":[\"proxied\",\"named_failed\",\"handshake_bytes_up\",\"handshake_bytes_down\"],\"zero_values_omitted\":true},"
-    "\"version\":\"" CANDIDATE_VERSION "\""
-    "},\"ok\":true}";
+/* core.capabilities is validated field-by-field as structured JSON:
+ * required fields, types, meanings, defaults and conditional dependencies
+ * are frozen; additional additive members are tolerated. */
 
 #define LEGACY_CONFIG "mixed-port: 0\nrules:\n  - DOMAIN-SUFFIX,blocked.invalid,REJECT\n  - MATCH,DIRECT\n"
 #define LEGACY_STATS "{\"accepted\":0,\"active\":0,\"bytes_down\":0,\"bytes_up\":0,\"cancelled\":0,\"direct\":0,\"failed\":0,\"rejected\":0,\"unsupported\":0}"
@@ -88,6 +67,18 @@ static const char CAPABILITIES_RAW[] =
     "  - {name: Auto, type: url-test, url: http://probe.invalid/, interval: 300, timeout: 5, tolerance: 0, lazy: false, proxies: [node-http, node-socks]}\n"
 #define FULL_CONFIG_WITHOUT_SOCKS FULL_CONFIG_HEAD FULL_CONFIG_PROXIES FULL_GROUPS_WITHOUT_SOCKS FULL_CONFIG_RULES
 #define ZERO_FULL_STATS "\"stats\":{\"accepted\":0,\"active\":0,\"by_group\":{},\"by_node\":{},\"by_protocol\":{},\"bytes_down\":0,\"bytes_up\":0,\"cancelled\":0,\"direct\":0,\"failed\":0,\"reject_drop\":0,\"rejected\":0,\"unsupported\":0}"
+#define AUTH_PREFIX_USER "alice"
+#define AUTH_PREFIX_PASS "synthetic-pass"
+#define AUTH_CONFIG_LINE "authentication:\n  - '" AUTH_PREFIX_USER ":" AUTH_PREFIX_PASS "'\n"
+#define AUTH_CONFIG FULL_CONFIG_HEAD AUTH_CONFIG_LINE FULL_CONFIG_PROXIES FULL_GROUPS_ALL FULL_CONFIG_RULES
+#define FULL_CONFIG_EXTERNAL_CONTROLLER FULL_CONFIG_HEAD "external-controller: 127.0.0.1:9090\n" FULL_CONFIG_RULES
+#define FULL_CONFIG_REDIR_PORT FULL_CONFIG_HEAD "redir-port: 7892\n" FULL_CONFIG_RULES
+#define NAMED_CONFIG_EXTERNAL_CONTROLLER "s5-outbound: named-tcp-v1\nmixed-port: 0\nexternal-controller: 127.0.0.1:9090\nrules:\n  - MATCH,DIRECT\n"
+#define NAMED_CONFIG_REDIR_PORT "s5-outbound: named-tcp-v1\nmixed-port: 0\nredir-port: 7892\nrules:\n  - MATCH,DIRECT\n"
+#define LEGACY_IGNORED_SECTIONS "mixed-port: 0\nexternal-controller: 127.0.0.1:9090\nredir-port: 7892\nrules:\n  - MATCH,DIRECT\n"
+#define REQUEST_LIMIT_BYTES 2097152UL
+#define CONFIG_LIMIT_BYTES 1048576UL
+#define IMPORT_LIMIT_BYTES 4194304UL
 
 static int checks;
 static int failures;
@@ -281,7 +272,9 @@ static int listener_released(unsigned short port)
     for (attempt = 0; attempt < 200; attempt++) {
         int fd = socket(AF_INET, SOCK_STREAM, 0);
         struct sockaddr_in address;
+        int reuse = 1;
         if (fd < 0) return 0;
+        (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
         memset(&address, 0, sizeof(address));
         address.sin_family = AF_INET;
         address.sin_port = htons(port);
@@ -299,6 +292,486 @@ static int listener_released(unsigned short port)
         }
     }
     return 0;
+}
+
+static void sleep_millis(long milliseconds)
+{
+    struct timespec pause;
+    pause.tv_sec = milliseconds / 1000;
+    pause.tv_nsec = (milliseconds % 1000) * 1000000L;
+    (void)nanosleep(&pause, NULL);
+}
+
+static int wait_readable(int fd, int timeout_ms)
+{
+    fd_set read_set;
+    struct timeval timeout;
+    int selected;
+    if (fd < 0) return 0;
+    timeout.tv_sec = timeout_ms / 1000;
+    timeout.tv_usec = (timeout_ms % 1000) * 1000;
+    FD_ZERO(&read_set);
+    FD_SET(fd, &read_set);
+    selected = select(fd + 1, &read_set, NULL, NULL, &timeout);
+    return selected > 0 && FD_ISSET(fd, &read_set);
+}
+
+static int read_exact_timeout(int fd, unsigned char *buffer, size_t length)
+{
+    size_t received = 0;
+    while (received < length) {
+        ssize_t count;
+        if (!wait_readable(fd, 2000)) return 0;
+        count = read(fd, buffer + received, length - received);
+        if (count <= 0) return 0;
+        received += (size_t)count;
+    }
+    return 1;
+}
+
+static int write_all(int fd, const unsigned char *buffer, size_t length)
+{
+    size_t sent = 0;
+    while (sent < length) {
+        ssize_t count = write(fd, buffer + sent, length - sent);
+        if (count <= 0) return 0;
+        sent += (size_t)count;
+    }
+    return 1;
+}
+
+static int connect_loopback(unsigned short port)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in address;
+    struct timeval timeout;
+    if (fd < 0) return -1;
+    timeout.tv_sec = 2;
+    timeout.tv_usec = 0;
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(0x7f000001UL);
+    if (connect(fd, (const struct sockaddr *)&address, (socklen_t)sizeof(address)) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static unsigned short sockaddr_port(const struct sockaddr_in *address)
+{
+    const unsigned char *bytes = (const unsigned char *)&address->sin_port;
+    return (unsigned short)(((unsigned)bytes[0] << 8) | (unsigned)bytes[1]);
+}
+
+static int socks_exchange_close(unsigned short port, const unsigned char *request, size_t request_len,
+                                unsigned char *reply, size_t reply_len)
+{
+    int fd = connect_loopback(port);
+    int ok;
+    if (fd < 0) return 0;
+    ok = write_all(fd, request, request_len) && read_exact_timeout(fd, reply, reply_len);
+    close(fd);
+    return ok;
+}
+
+struct StatExpect {
+    const char *path;
+    long long value;
+};
+
+static int wait_full_stats(unsigned long long runtime, const struct StatExpect *expectations, size_t count)
+{
+    char request[256];
+    int written;
+    int attempt;
+    written = snprintf(request, sizeof(request),
+        "{\"method\":\"runtime.status\",\"params\":{\"runtime\":%llu}}", runtime);
+    if (written <= 0 || (size_t)written >= sizeof(request)) return 0;
+    for (attempt = 0; attempt < 400; attempt++) {
+        char *reply = yone_invoke_json(request);
+        Json *root;
+        int ok = 1;
+        size_t i;
+        if (reply == NULL) return 0;
+        replies_returned++;
+        root = json_parse(reply);
+        if (root == NULL || root->type != JSON_OBJECT) ok = 0;
+        for (i = 0; ok && i < count; i++) {
+            const Json *value = json_get(root, expectations[i].path);
+            if (value == NULL || value->type != JSON_INTEGER || value->integer != expectations[i].value) ok = 0;
+        }
+        json_free(root);
+        yone_string_free(reply);
+        replies_freed++;
+        if (ok) return 1;
+        sleep_millis(10);
+    }
+    return 0;
+}
+
+static int reply_matches_int(const char *reply, const char *path, long long expected)
+{
+    Json *root = json_parse(reply);
+    const Json *value = root != NULL ? json_get(root, path) : NULL;
+    int ok = value != NULL && value->type == JSON_INTEGER && value->integer == expected;
+    json_free(root);
+    return ok;
+}
+
+static int reply_matches_string(const char *reply, const char *path, const char *expected)
+{
+    Json *root = json_parse(reply);
+    const Json *value = root != NULL ? json_get(root, path) : NULL;
+    int ok = value != NULL && value->type == JSON_STRING && strcmp(value->string, expected) == 0;
+    json_free(root);
+    return ok;
+}
+
+static char *build_import_request_input(size_t input_len)
+{
+    static const char prefix[] = "{\"method\":\"core.import_preview\",\"params\":{\"input\":\"";
+    static const char suffix[] = "\"}}";
+    size_t prefix_len = strlen(prefix);
+    size_t suffix_len = strlen(suffix);
+    size_t total_len;
+    char *request;
+    if (input_len > 64UL * 1024UL * 1024UL) return NULL;
+    total_len = prefix_len + input_len + suffix_len;
+    request = malloc(total_len + 1);
+    if (request == NULL) return NULL;
+    memcpy(request, prefix, prefix_len);
+    memset(request + prefix_len, 'a', input_len);
+    memcpy(request + prefix_len + input_len, suffix, suffix_len + 1);
+    return request;
+}
+
+static char *build_import_request_total(size_t total_len)
+{
+    static const char prefix[] = "{\"method\":\"core.import_preview\",\"params\":{\"input\":\"";
+    static const char suffix[] = "\"}}";
+    size_t overhead = strlen(prefix) + strlen(suffix);
+    if (total_len <= overhead) return NULL;
+    return build_import_request_input(total_len - overhead);
+}
+
+static char *build_config_request(const char *method, size_t config_len)
+{
+    static const char valid_prefix[] = "mixed-port: 0\nrules:\n  - MATCH,DIRECT\n#";
+    static const char suffix[] = "}}";
+    size_t prefix_len = strlen(valid_prefix);
+    char request_prefix[128];
+    char *config;
+    char *encoded;
+    char *request;
+    size_t encoded_len = 0;
+    size_t request_prefix_len;
+    size_t i;
+    int written;
+    if (config_len < prefix_len || config_len > 64UL * 1024UL * 1024UL) return NULL;
+    config = malloc(config_len + 1);
+    if (config == NULL) return NULL;
+    memcpy(config, valid_prefix, prefix_len);
+    memset(config + prefix_len, 'a', config_len - prefix_len);
+    config[config_len] = '\0';
+    encoded = malloc(config_len * 2 + 3);
+    if (encoded == NULL) { free(config); return NULL; }
+    encoded[encoded_len++] = '"';
+    for (i = 0; i < config_len; i++) {
+        unsigned char c = (unsigned char)config[i];
+        if (c == '\n') { encoded[encoded_len++] = '\\'; encoded[encoded_len++] = 'n'; }
+        else if (c == '\r') { encoded[encoded_len++] = '\\'; encoded[encoded_len++] = 'r'; }
+        else if (c == '\t') { encoded[encoded_len++] = '\\'; encoded[encoded_len++] = 't'; }
+        else if (c == '"' || c == '\\') { encoded[encoded_len++] = '\\'; encoded[encoded_len++] = (char)c; }
+        else encoded[encoded_len++] = (char)c;
+    }
+    encoded[encoded_len++] = '"';
+    encoded[encoded_len] = '\0';
+    free(config);
+    written = snprintf(request_prefix, sizeof(request_prefix),
+        "{\"method\":\"%s\",\"params\":{\"config\":", method);
+    if (written <= 0 || (size_t)written >= sizeof(request_prefix)) { free(encoded); return NULL; }
+    request_prefix_len = (size_t)written;
+    request = malloc(request_prefix_len + encoded_len + strlen(suffix) + 1);
+    if (request == NULL) { free(encoded); return NULL; }
+    memcpy(request, request_prefix, request_prefix_len);
+    memcpy(request + request_prefix_len, encoded, encoded_len);
+    memcpy(request + request_prefix_len + encoded_len, suffix, strlen(suffix) + 1);
+    free(encoded);
+    return request;
+}
+
+static void extra_contract_checks(void)
+{
+    char request[8192];
+    char *reply = NULL;
+    char *big = NULL;
+    unsigned long long runtime = 0;
+    unsigned short port = 0;
+    int index;
+
+    /* Rejected top-level sections keep stable full-v2 and named-tcp-v1 errors. */
+    format_required(format_create(request, sizeof(request), FULL_CONFIG_EXTERNAL_CONTROLLER));
+    expect_error("runtime.create full-v2 rejects external-controller", request,
+        "UNKNOWN_TOP_LEVEL_SECTION", "unsupported top-level section in the full-v2 profile");
+    format_required(format_create(request, sizeof(request), FULL_CONFIG_REDIR_PORT));
+    expect_error("runtime.create full-v2 rejects redir-port", request,
+        "UNKNOWN_TOP_LEVEL_SECTION", "unsupported top-level section in the full-v2 profile");
+    format_required(format_create(request, sizeof(request), NAMED_CONFIG_EXTERNAL_CONTROLLER));
+    expect_error("runtime.create named-tcp-v1 rejects external-controller", request,
+        "UNKNOWN_TOP_LEVEL_SECTION", "top-level section is not supported with s5-outbound: named-tcp-v1");
+    format_required(format_create(request, sizeof(request), NAMED_CONFIG_REDIR_PORT));
+    expect_error("runtime.create named-tcp-v1 rejects redir-port", request,
+        "UNKNOWN_TOP_LEVEL_SECTION", "top-level section is not supported with s5-outbound: named-tcp-v1");
+    format_required(format_create(request, sizeof(request), LEGACY_IGNORED_SECTIONS));
+    reply = request_reply("runtime.create legacy keeps declaration-only unknown sections", request);
+    check(ok_envelope(reply) && parse_created_id(reply, &runtime),
+        "runtime.create legacy unknown sections returns a runtime id");
+    check(contains(reply, "\"ignored_sections\":[\"external-controller\",\"redir-port\"]"),
+        "legacy declarations still report external-controller and redir-port as ignored sections");
+    release_reply(&reply);
+    format_required(format_runtime_method(request, sizeof(request), "runtime.destroy", runtime));
+    reply = request_reply("runtime.destroy legacy ignored-sections runtime succeeds", request);
+    check(ok_envelope(reply), "legacy ignored-sections runtime destroy succeeds");
+    release_reply(&reply);
+
+    /* Encoded boundary checks: outer JSON 2 MiB, inner import 4 MiB, config 1 MiB. */
+    {
+        static const size_t outer_sizes[3] = {
+            REQUEST_LIMIT_BYTES - 1, REQUEST_LIMIT_BYTES, REQUEST_LIMIT_BYTES + 1
+        };
+        static const char *const outer_labels[3] = {
+            "core.import_preview encoded request one byte under 2 MiB is accepted by envelope guard",
+            "core.import_preview encoded request at exactly 2 MiB is accepted by envelope guard",
+            "core.import_preview encoded request one byte over 2 MiB rejects REQUEST_TOO_LARGE"
+        };
+        static const size_t inner_sizes[3] = {
+            IMPORT_LIMIT_BYTES - 1, IMPORT_LIMIT_BYTES, IMPORT_LIMIT_BYTES + 1
+        };
+        static const char *const inner_labels[3] = {
+            "core.import_preview inner 4 MiB minus one is shadowed by 2 MiB request guard",
+            "core.import_preview inner 4 MiB boundary is shadowed by 2 MiB request guard",
+            "core.import_preview inner 4 MiB plus one is shadowed by 2 MiB request guard"
+        };
+        static const size_t config_sizes[3] = {
+            CONFIG_LIMIT_BYTES - 1, CONFIG_LIMIT_BYTES, CONFIG_LIMIT_BYTES + 1
+        };
+        static const char *const config_labels[3] = {
+            "core.preview_config accepts configuration one byte under 1 MiB",
+            "core.preview_config accepts configuration at exactly 1 MiB",
+            "core.preview_config rejects configuration one byte over 1 MiB"
+        };
+        for (index = 0; index < 3; index++) {
+            big = build_import_request_total(outer_sizes[index]);
+            format_required(big != NULL);
+            reply = request_reply(outer_labels[index], big);
+            check(error_is(reply,
+                    index < 2 ? "BASE64_INVALID" : "REQUEST_TOO_LARGE",
+                    index < 2 ? "base64 payload is malformed or non-canonical"
+                              : "request exceeds 2097152 bytes"),
+                outer_labels[index]);
+            release_reply(&reply);
+            free(big);
+            big = NULL;
+        }
+        for (index = 0; index < 3; index++) {
+            big = build_import_request_input(inner_sizes[index]);
+            format_required(big != NULL);
+            reply = request_reply(inner_labels[index], big);
+            check(error_is(reply, "REQUEST_TOO_LARGE", "request exceeds 2097152 bytes"),
+                inner_labels[index]);
+            release_reply(&reply);
+            free(big);
+            big = NULL;
+        }
+        for (index = 0; index < 3; index++) {
+            big = build_config_request("core.preview_config", config_sizes[index]);
+            format_required(big != NULL);
+            reply = request_reply(config_labels[index], big);
+            if (index < 2) {
+                check(ok_envelope(reply)
+                        && reply_matches_string(reply, "data.candidate.status", "valid")
+                        && reply_matches_int(reply, "data.candidate.raw_bytes", (long long)config_sizes[index]),
+                    config_labels[index]);
+            } else {
+                check(error_is(reply, "CONFIG_TOO_LARGE", "configuration exceeds 1048576 bytes"),
+                    config_labels[index]);
+            }
+            release_reply(&reply);
+            free(big);
+            big = NULL;
+        }
+        big = build_config_request("runtime.create", CONFIG_LIMIT_BYTES + 1);
+        format_required(big != NULL);
+        reply = request_reply("runtime.create rejects configuration one byte over 1 MiB", big);
+        check(error_is(reply, "CONFIG_TOO_LARGE", "configuration exceeds 1048576 bytes"),
+            "runtime.create rejects configuration one byte over 1 MiB");
+        release_reply(&reply);
+        free(big);
+        big = NULL;
+    }
+
+    /* Default full-v2 truth: 05 01 00 -> 05 00; negotiate-close counts failed. */
+    {
+        static const struct StatExpect default_expect[] = {
+            {"data.stats.accepted", 1}, {"data.stats.active", 0}, {"data.stats.failed", 1},
+            {"data.stats.direct", 0}, {"data.stats.unsupported", 0}, {"data.stats.rejected", 0},
+            {"data.stats.cancelled", 0}, {"data.stats.handshake_bytes_up", 3},
+            {"data.stats.handshake_bytes_down", 2}
+        };
+        unsigned char reply_bytes[2] = {0, 0};
+        unsigned char greeting[3] = {5, 1, 0};
+        format_required(format_create(request, sizeof(request), FULL_CONFIG));
+        reply = request_reply("runtime.create default full-v2 probe runtime", request);
+        check(ok_envelope(reply) && parse_created_id(reply, &runtime),
+            "default probe runtime create returns an id");
+        release_reply(&reply);
+        format_required(format_runtime_method(request, sizeof(request), "runtime.start", runtime));
+        reply = request_reply("runtime.start default full-v2 probe runtime", request);
+        check(ok_envelope(reply) && parse_mixed_port(reply, &port),
+            "default probe runtime exposes a loopback mixed port");
+        release_reply(&reply);
+        format_required(format_runtime_method(request, sizeof(request), "runtime.groups", runtime));
+        reply = request_reply("runtime.groups running default full-v2", request);
+        check(reply != NULL
+                && strcmp(reply, "{\"data\":{\"generation\":1,\"selections\":{}},\"ok\":true}") == 0
+                && !contains(reply, "node-http"),
+            "runtime.groups is explicit selection map; default first member is not listed");
+        release_reply(&reply);
+        check(port != 0 && socks_exchange_close(port, greeting, 3, reply_bytes, 2)
+                && reply_bytes[0] == 0x05 && reply_bytes[1] == 0x00,
+            "default full-v2 SOCKS5 05 01 00 replies 05 00");
+        check(wait_full_stats(runtime, default_expect,
+                sizeof(default_expect) / sizeof(default_expect[0])),
+            "default full-v2 negotiate-then-close records accepted 1 failed 1 handshake 3/2");
+        format_required(format_runtime_method(request, sizeof(request), "runtime.destroy", runtime));
+        reply = request_reply("runtime.destroy default probe runtime succeeds", request);
+        check(ok_envelope(reply), "default probe runtime destroy succeeds");
+        release_reply(&reply);
+        check(port != 0 && listener_released(port), "default probe runtime destroy releases listener port");
+    }
+
+    /* Authentication-enabled truth: 05 01 00 -> 05 FF, negotiate-close, legal path. */
+    {
+        static const struct StatExpect no_auth_expect[] = {
+            {"data.stats.accepted", 1}, {"data.stats.active", 0}, {"data.stats.failed", 0},
+            {"data.stats.unsupported", 1}, {"data.stats.direct", 0}, {"data.stats.rejected", 0},
+            {"data.stats.cancelled", 0}, {"data.stats.handshake_bytes_up", 3},
+            {"data.stats.handshake_bytes_down", 2}
+        };
+        static const struct StatExpect negotiate_expect[] = {
+            {"data.stats.accepted", 2}, {"data.stats.active", 0}, {"data.stats.failed", 1},
+            {"data.stats.unsupported", 1}, {"data.stats.direct", 0}, {"data.stats.rejected", 0},
+            {"data.stats.cancelled", 0}, {"data.stats.handshake_bytes_up", 7},
+            {"data.stats.handshake_bytes_down", 4}
+        };
+        static const struct StatExpect legal_expect[] = {
+            {"data.stats.accepted", 3}, {"data.stats.active", 0}, {"data.stats.direct", 1},
+            {"data.stats.failed", 1}, {"data.stats.unsupported", 1}, {"data.stats.rejected", 0},
+            {"data.stats.cancelled", 0}, {"data.stats.bytes_up", 11}, {"data.stats.bytes_down", 11},
+            {"data.stats.handshake_bytes_up", 43}, {"data.stats.handshake_bytes_down", 18}
+        };
+        unsigned char reply_bytes[2] = {0, 0};
+        unsigned char tentative[10] = {0};
+        unsigned char no_auth_greeting[3] = {5, 1, 0};
+        unsigned char offer_greeting[4] = {5, 2, 0, 2};
+        unsigned char auth_message[64];
+        unsigned char connect_request[10] = {5, 1, 0, 1, 127, 0, 0, 1, 0, 0};
+        unsigned char echoed[16];
+        static const char payload_text[] = "ffi-auth-ok";
+        size_t payload_len = strlen(payload_text);
+        size_t auth_len = 0;
+        int echo_fd = socket(AF_INET, SOCK_STREAM, 0);
+        int proxy_fd = -1;
+        int peer_fd = -1;
+        struct sockaddr_in echo_address;
+        socklen_t echo_length = sizeof(echo_address);
+        unsigned short echo_port = 0;
+
+        format_required(format_create(request, sizeof(request), AUTH_CONFIG));
+        reply = request_reply("runtime.create auth-enabled full-v2 probe runtime", request);
+        check(ok_envelope(reply) && parse_created_id(reply, &runtime),
+            "auth probe runtime create returns an id");
+        release_reply(&reply);
+        format_required(format_runtime_method(request, sizeof(request), "runtime.start", runtime));
+        reply = request_reply("runtime.start auth-enabled full-v2 probe runtime", request);
+        check(ok_envelope(reply) && parse_mixed_port(reply, &port),
+            "auth probe runtime exposes a loopback mixed port");
+        release_reply(&reply);
+        check(port != 0 && socks_exchange_close(port, no_auth_greeting, 3, reply_bytes, 2)
+                && reply_bytes[0] == 0x05 && reply_bytes[1] == 0xff,
+            "auth-enabled full-v2 SOCKS5 05 01 00 replies 05 FF");
+        check(wait_full_stats(runtime, no_auth_expect,
+                sizeof(no_auth_expect) / sizeof(no_auth_expect[0])),
+            "auth-enabled no-auth-only greeting records accepted 1 unsupported 1 failed 0 handshake 3/2");
+        check(socks_exchange_close(port, offer_greeting, 4, reply_bytes, 2)
+                && reply_bytes[0] == 0x05 && reply_bytes[1] == 0x02,
+            "auth-enabled SOCKS5 greeting offering no-auth and RFC1929 selects 05 02");
+        check(wait_full_stats(runtime, negotiate_expect,
+                sizeof(negotiate_expect) / sizeof(negotiate_expect[0])),
+            "auth-enabled negotiate-then-close records accepted 2 failed 1 unsupported 1 handshake 7/4");
+
+        memset(&echo_address, 0, sizeof(echo_address));
+        echo_address.sin_family = AF_INET;
+        echo_address.sin_port = 0;
+        echo_address.sin_addr.s_addr = htonl(0x7f000001UL);
+        check(echo_fd >= 0 && bind(echo_fd, (const struct sockaddr *)&echo_address,
+                (socklen_t)sizeof(echo_address)) == 0
+                && listen(echo_fd, 1) == 0
+                && getsockname(echo_fd, (struct sockaddr *)&echo_address, &echo_length) == 0,
+            "auth legal path creates a loopback echo listener");
+        if (echo_fd >= 0) echo_port = sockaddr_port(&echo_address);
+        proxy_fd = port != 0 ? connect_loopback(port) : -1;
+        check(proxy_fd >= 0, "auth legal path connects to the mixed listener");
+        if (proxy_fd >= 0) {
+            check(write_all(proxy_fd, offer_greeting, 4)
+                    && read_exact_timeout(proxy_fd, reply_bytes, 2)
+                    && reply_bytes[0] == 0x05 && reply_bytes[1] == 0x02,
+                "auth legal path greeting selects 05 02");
+            auth_message[auth_len++] = 1;
+            auth_message[auth_len++] = (unsigned char)strlen(AUTH_PREFIX_USER);
+            memcpy(auth_message + auth_len, AUTH_PREFIX_USER, strlen(AUTH_PREFIX_USER));
+            auth_len += strlen(AUTH_PREFIX_USER);
+            auth_message[auth_len++] = (unsigned char)strlen(AUTH_PREFIX_PASS);
+            memcpy(auth_message + auth_len, AUTH_PREFIX_PASS, strlen(AUTH_PREFIX_PASS));
+            auth_len += strlen(AUTH_PREFIX_PASS);
+            check(write_all(proxy_fd, auth_message, auth_len)
+                    && read_exact_timeout(proxy_fd, reply_bytes, 2)
+                    && reply_bytes[0] == 0x01 && reply_bytes[1] == 0x00,
+                "auth legal RFC1929 credentials succeed with 01 00");
+            connect_request[8] = (unsigned char)((echo_port >> 8) & 0xff);
+            connect_request[9] = (unsigned char)(echo_port & 0xff);
+            check(write_all(proxy_fd, connect_request, sizeof(connect_request))
+                    && read_exact_timeout(proxy_fd, tentative, sizeof(tentative))
+                    && tentative[0] == 0x05 && tentative[1] == 0x00,
+                "auth legal SOCKS5 CONNECT to loopback echo succeeds");
+            if (wait_readable(echo_fd, 2000)) peer_fd = accept(echo_fd, NULL, NULL);
+            check(peer_fd >= 0, "auth legal path reaches the loopback echo listener");
+            if (peer_fd >= 0) {
+                check(write_all(proxy_fd, (const unsigned char *)payload_text, payload_len)
+                        && read_exact_timeout(peer_fd, echoed, payload_len)
+                        && memcmp(echoed, payload_text, payload_len) == 0
+                        && write_all(peer_fd, echoed, payload_len)
+                        && read_exact_timeout(proxy_fd, echoed, payload_len)
+                        && memcmp(echoed, payload_text, payload_len) == 0,
+                    "auth legal path relays payload through DIRECT");
+            }
+        }
+        if (proxy_fd >= 0) close(proxy_fd);
+        if (peer_fd >= 0) close(peer_fd);
+        if (echo_fd >= 0) close(echo_fd);
+        check(wait_full_stats(runtime, legal_expect,
+                sizeof(legal_expect) / sizeof(legal_expect[0])),
+            "auth legal path records accepted 3 direct 1 failed 1 unsupported 1 bytes 11/11 handshake 43/18");
+        format_required(format_runtime_method(request, sizeof(request), "runtime.destroy", runtime));
+        reply = request_reply("runtime.destroy auth probe runtime succeeds", request);
+        check(ok_envelope(reply), "auth probe runtime destroy succeeds");
+        release_reply(&reply);
+        check(port != 0 && listener_released(port), "auth probe runtime destroy releases listener port");
+    }
 }
 
 int main(void)
@@ -328,7 +801,23 @@ int main(void)
     release_reply(&reply);
     expect_error("core.info rejects explicit params", "{\"method\":\"core.info\",\"params\":{}}", "INVALID_PARAMS", "core.info takes no params");
     caps_omitted = request_reply("core.capabilities omitted params succeeds", "{\"method\":\"core.capabilities\"}");
-    check(caps_omitted != NULL && strcmp(caps_omitted, CAPABILITIES_RAW) == 0, "core.capabilities advertises additive full_v2 and preserves base fields");
+    {
+        Json *caps_envelope = caps_omitted != NULL ? json_parse(caps_omitted) : NULL;
+        const Json *caps_data = caps_envelope != NULL ? json_get(caps_envelope, "data") : NULL;
+        const Json *caps_ok = caps_envelope != NULL ? json_get(caps_envelope, "ok") : NULL;
+        CapStats caps_stats;
+        check(caps_envelope != NULL && caps_envelope->type == JSON_OBJECT
+                && caps_ok != NULL && caps_ok->type == JSON_BOOL && caps_ok->boolean == 1
+                && caps_data != NULL && caps_data->type == JSON_OBJECT,
+            "core.capabilities response is a valid ok envelope with data object");
+        if (caps_data != NULL && caps_data->type == JSON_OBJECT) {
+            capability_reset(&caps_stats, 1);
+            capability_validate(caps_data, &caps_stats);
+            checks += caps_stats.checks;
+            failures += caps_stats.failures;
+        }
+        json_free(caps_envelope);
+    }
     caps_null = request_reply("core.capabilities null params succeeds", "{\"method\":\"core.capabilities\",\"params\":null}");
     check(caps_null != NULL && caps_omitted != NULL && strcmp(caps_null, caps_omitted) == 0, "core.capabilities null equals omitted raw response");
     expect_error("core.capabilities rejects explicit object params", "{\"method\":\"core.capabilities\",\"params\":{}}", "INVALID_PARAMS", "core.capabilities takes no params");
@@ -619,12 +1108,14 @@ int main(void)
     expect_error("legacy retired select rejects not found", request, "RUNTIME_NOT_FOUND", message);
     release_reply(&legacy_running_reply);
 
+    extra_contract_checks();
+
     check(replies_returned > 0 && replies_returned == replies_freed, "every returned FFI reply was freed exactly once");
     if (failures != 0) {
         fprintf(stderr, "full_v2_contract: %d failures in %d checks\n", failures, checks);
         return 1;
     }
-    printf("C host full-v2 contract: %d checks passed through the public header and real static library\n", checks);
+    printf("C host full-v2 contract: %d checks passed, %d failures through the public header and real static library\n", checks, failures);
     printf("full_v2_contract: replies_returned=%lu replies_freed=%lu\n", replies_returned, replies_freed);
     return 0;
 }

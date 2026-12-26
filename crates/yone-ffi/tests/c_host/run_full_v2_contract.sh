@@ -43,8 +43,15 @@ fi
 echo "full_v2_contract: linking real static archive $archive"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror -pedantic \
     -I "$crate_dir/include" \
-    "$script_dir/full_v2_contract.c" "$archive" \
+    "$script_dir/full_v2_contract.c" "$script_dir/contract_json.c" "$script_dir/capability_contract.c" "$archive" \
     -o "$build_dir/full_v2_contract" \
     -framework Security -framework CoreFoundation -framework SystemConfiguration \
     -liconv -lm -lpthread
 "$build_dir/full_v2_contract"
+${CC:-cc} -std=c11 -Wall -Wextra -Werror -pedantic \
+    -I "$crate_dir/include" \
+    "$script_dir/capability_mutation_driver.c" "$script_dir/contract_json.c" "$script_dir/capability_contract.c" "$archive" \
+    -o "$build_dir/capability_mutation_driver" \
+    -framework Security -framework CoreFoundation -framework SystemConfiguration \
+    -liconv -lm -lpthread
+"$build_dir/capability_mutation_driver"

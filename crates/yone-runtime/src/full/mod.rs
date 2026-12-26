@@ -27,7 +27,9 @@ pub use import_apply::{ImportApplyReceipt, ImportCollisionPolicy};
 pub use migrate::{migrate_legacy_config, migrate_legacy_config_with_trust_anchors};
 pub use stats::{FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot};
 
-use crate::budget::{SessionBudget, DEFAULT_SESSION_LIMIT};
+use crate::budget::{SessionBudget, TrackedLease, DEFAULT_SESSION_LIMIT};
+#[cfg(feature = "test-support")]
+use crate::test_support::TrackedBarrier;
 use crate::{ReloadReceipt, ResourceSnapshot, RuntimeError};
 use health::{HealthRuntime, HealthScheduler};
 use serde::Serialize;
@@ -141,6 +143,11 @@ struct Inner {
     /// Reservations are acquired before accepting a socket; attached leases
     /// are owned by the spawned session future and released when it exits.
     sessions: SessionBudget,
+    /// Test-only instrumentation installed per engine instance. It is absent
+    /// from every production build and from every engine that did not ask for
+    /// it, so the accept loop behaves exactly as it did before.
+    #[cfg(feature = "test-support")]
+    dev: Option<Arc<TrackedBarrier>>,
 }
 
 impl Inner {
@@ -369,6 +376,28 @@ impl FullEngine {
         self
     }
 
+    /// Test-only instrumentation: install a per-instance barrier that parks a
+    /// session task after its handler ended and its session lease was
+    /// released, but before the task returns to the accept loop. The engine's
+    /// tracked collection then holds a task that is no longer an active
+    /// session, which is the state a bounded admission claim must survive.
+    ///
+    /// This method exists only in builds that enable the "test-support" cargo
+    /// feature; no production build contains it. The barrier belongs to this
+    /// engine instance alone: it never affects another engine, and an engine
+    /// without a barrier is unchanged. Call it before cloning or starting the
+    /// engine.
+    ///
+    /// # Panics
+    /// Panics when called on an already shared clone.
+    #[cfg(feature = "test-support")]
+    pub fn with_tracked_barrier(mut self, barrier: TrackedBarrier) -> Self {
+        let inner = Arc::get_mut(&mut self.inner)
+            .expect("with_tracked_barrier must be called before cloning the engine");
+        inner.dev = Some(Arc::new(barrier));
+        self
+    }
+
     fn with_trust_anchors_and_selections(
         config: Config,
         trust: TrustAnchors,
@@ -403,6 +432,8 @@ impl FullEngine {
                 trust,
                 dns_transport,
                 sessions: SessionBudget::new(DEFAULT_SESSION_LIMIT),
+                #[cfg(feature = "test-support")]
+                dev: None,
             }),
         }
     }
@@ -421,6 +452,13 @@ impl FullEngine {
     /// sessions, peak, waiters and returned/acquired lease totals.
     pub fn resources(&self) -> ResourceSnapshot {
         self.inner.sessions.snapshot()
+    }
+
+    /// Development instrumentation for the engine-owned tracked collection:
+    /// configured limit, currently inserted-and-not-yet-reaped sessions, peak,
+    /// waiters and inserted/reaped totals.
+    pub fn tracked(&self) -> crate::TrackedSnapshot {
+        self.inner.sessions.tracked()
     }
 
     /// Read-only, desensitized health observations for automatic groups of
@@ -1207,6 +1245,10 @@ async fn accept_loop(
     // The accept task owns its session set. Each permit is reserved before
     // accepting a stream, and each lease is owned by its session future.
     let mut sessions: JoinSet<()> = JoinSet::new();
+    // One gate lease per session inserted into `sessions` and not yet reaped.
+    // A session future can drop its session lease long before the accept task
+    // reaps it, so this second lifetime is bounded separately.
+    let mut tracked: Vec<TrackedLease> = Vec::new();
     loop {
         // Do not accept without capacity (which would strand an accepted
         // socket outside accounting). Reap finished handlers while waiting for
@@ -1220,12 +1262,36 @@ async fn accept_loop(
                     }
                 }
                 completed = sessions.join_next(), if !sessions.is_empty() => {
-                    drop(completed);
+                    reap_tracked(completed, &mut tracked);
+                    #[cfg(feature = "test-support")]
+                    observe_tracked_set_len(&inner, sessions.len());
                 }
                 slot = budget.reserve() => break Some(slot),
             }
         };
         let Some(slot) = slot else { break };
+        // Wait for tracked capacity too, still reaping: a session that has
+        // already released its lease keeps occupying the tracked collection
+        // until it is reaped here.
+        let tracked_slot = loop {
+            tokio::select! {
+                biased;
+                changed = shutdown.changed() => {
+                    if changed.is_err() || *shutdown.borrow() {
+                        break None;
+                    }
+                }
+                completed = sessions.join_next(), if !sessions.is_empty() => {
+                    reap_tracked(completed, &mut tracked);
+                    #[cfg(feature = "test-support")]
+                    observe_tracked_set_len(&inner, sessions.len());
+                }
+                tracked_slot = budget.reserve_tracked() => break Some(tracked_slot),
+            }
+        };
+        let Some(tracked_slot) = tracked_slot else {
+            break;
+        };
         // Pin the permit alongside the accept: if shutdown arrives while a
         // client is connected but has not sent a first byte yet, drop both.
         let accepted = {
@@ -1240,7 +1306,9 @@ async fn accept_loop(
                         }
                     }
                     completed = sessions.join_next(), if !sessions.is_empty() => {
-                        drop(completed);
+                        reap_tracked(completed, &mut tracked);
+                        #[cfg(feature = "test-support")]
+                        observe_tracked_set_len(&inner, sessions.len());
                     }
                     accepted = &mut accept => break Some(accepted),
                 }
@@ -1265,25 +1333,42 @@ async fn accept_loop(
                 let trust = inner.trust.clone();
                 let stats = inner.stats.clone();
                 let lease = slot.attach();
+                let tracked_lease = tracked_slot.insert();
+                // Test-only instrumentation: the barrier parks this task
+                // after the handler ended and the session lease was released,
+                // but before the task returns to the accept loop. Without the
+                // feature the task returns as soon as the handler ends.
+                #[cfg(feature = "test-support")]
+                let barrier = inner.dev.clone();
                 sessions.spawn(async move {
-                    let _lease = lease;
-                    session::handle_session(
-                        stream,
-                        peer,
-                        config,
-                        selections,
-                        health,
-                        load_balance,
-                        stats,
-                        trust,
-                        resolver,
-                    )
-                    .await;
+                    {
+                        let _lease = lease;
+                        session::handle_session(
+                            stream,
+                            peer,
+                            config,
+                            selections,
+                            health,
+                            load_balance,
+                            stats,
+                            trust,
+                            resolver,
+                        )
+                        .await;
+                    }
+                    #[cfg(feature = "test-support")]
+                    if let Some(barrier) = &barrier {
+                        barrier.hold().await;
+                    }
                 });
+                tracked.push(tracked_lease);
+                #[cfg(feature = "test-support")]
+                observe_tracked_set_len(&inner, sessions.len());
             }
             Err(_) => {
-                // Drop the unused reservation before retrying.
+                // Drop the unused reservations before retrying.
                 drop(slot);
+                drop(tracked_slot);
                 // Transient accept failure (e.g. descriptor pressure)
                 // must not tear down the listener. Yield to avoid a
                 // tight loop if the condition persists.
@@ -1295,7 +1380,41 @@ async fn accept_loop(
     // attached handler and await all of them before the lifecycle task
     // publishes stopped or releases health state.
     sessions.abort_all();
-    while sessions.join_next().await.is_some() {}
+    while let Some(completed) = sessions.join_next().await {
+        reap_tracked(Some(completed), &mut tracked);
+        #[cfg(feature = "test-support")]
+        observe_tracked_set_len(&inner, sessions.len());
+    }
+    #[cfg(feature = "test-support")]
+    observe_tracked_set_len(&inner, sessions.len());
+    debug_assert!(tracked.is_empty(), "unreaped tracked leases at shutdown");
+    tracked.clear();
     drop(listener);
     drop(shutdown);
+}
+
+/// Record the real length of the engine-owned tracked collection. The
+/// admission gate counts the same collection from its own side, so a test can
+/// compare the two without trusting either one.
+#[cfg(feature = "test-support")]
+fn observe_tracked_set_len(inner: &Inner, len: usize) {
+    if let Some(barrier) = &inner.dev {
+        barrier.observe_set_len(len);
+    }
+}
+
+/// Return exactly one tracked gate lease for a session that just left the
+/// engine-owned collection. Reaping, not handler completion, is what ends a
+/// tracked task's second lifetime.
+fn reap_tracked(
+    completed: Option<Result<(), tokio::task::JoinError>>,
+    tracked: &mut Vec<TrackedLease>,
+) {
+    let reaped = completed.is_some();
+    if let Some(Err(error)) = completed {
+        debug_assert!(error.is_panic() || error.is_cancelled());
+    }
+    if reaped {
+        tracked.pop();
+    }
 }

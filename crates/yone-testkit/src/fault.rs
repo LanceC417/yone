@@ -788,6 +788,13 @@ where
         self.inner.spawn_tracked(tasks, future)
     }
 
+    fn observe_tracked_len(&self, len: usize) {
+        // Reap notifications must reach the inner adapter: a decorator that
+        // forwards tracked tasks but swallows this observation reports a
+        // tracked collection that never drains.
+        self.inner.observe_tracked_len(len)
+    }
+
     fn session_limit(&self) -> usize {
         self.inner.session_limit()
     }

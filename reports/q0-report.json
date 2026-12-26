@@ -19,12 +19,12 @@
       "id": "workspace-rust-tests",
       "status": "pass",
       "totals": {
-        "passed": 567,
+        "passed": 843,
         "failed": 0,
         "ignored": 0,
         "measured": 0,
         "filtered_out": 0,
-        "executed": 567
+        "executed": 843
       },
       "parse_errors": [],
       "packages": [
@@ -36,7 +36,7 @@
             {
               "id": "yone-core::unit:src/lib.rs",
               "status": "pass",
-              "passed": 0,
+              "passed": 3,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -54,7 +54,7 @@
             {
               "id": "yone-core::integration:tests/full_v2_dns.rs",
               "status": "pass",
-              "passed": 7,
+              "passed": 17,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -63,7 +63,7 @@
             {
               "id": "yone-core::integration:tests/full_v2_groups.rs",
               "status": "pass",
-              "passed": 7,
+              "passed": 50,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -81,7 +81,7 @@
             {
               "id": "yone-core::integration:tests/full_v2_rules.rs",
               "status": "pass",
-              "passed": 15,
+              "passed": 25,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -188,7 +188,7 @@
             }
           ],
           "totals": {
-            "passed": 122,
+            "passed": 188,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -204,7 +204,7 @@
             {
               "id": "yone-runtime::unit:src/lib.rs",
               "status": "pass",
-              "passed": 21,
+              "passed": 68,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -213,7 +213,7 @@
             {
               "id": "yone-runtime::integration:tests/full_auto_groups.rs",
               "status": "pass",
-              "passed": 11,
+              "passed": 26,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -231,7 +231,52 @@
             {
               "id": "yone-runtime::integration:tests/full_engine.rs",
               "status": "pass",
-              "passed": 9,
+              "passed": 11,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_explain_facade.rs",
+              "status": "pass",
+              "passed": 7,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_health_headers.rs",
+              "status": "pass",
+              "passed": 37,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_inbound_authentication.rs",
+              "status": "pass",
+              "passed": 8,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_plain_post.rs",
+              "status": "pass",
+              "passed": 13,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_secure_transports.rs",
+              "status": "pass",
+              "passed": 10,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -247,9 +292,27 @@
               "filtered_out": 0
             },
             {
+              "id": "yone-runtime::integration:tests/full_tracked_admission.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-runtime::integration:tests/full_tracked_flood.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
               "id": "yone-runtime::integration:tests/full_transports.rs",
               "status": "pass",
-              "passed": 5,
+              "passed": 8,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -258,7 +321,7 @@
             {
               "id": "yone-runtime::integration:tests/import_apply.rs",
               "status": "pass",
-              "passed": 5,
+              "passed": 6,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -303,7 +366,7 @@
             {
               "id": "yone-runtime::integration:tests/runtime_dns.rs",
               "status": "pass",
-              "passed": 11,
+              "passed": 30,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -428,7 +491,7 @@
             }
           ],
           "totals": {
-            "passed": 138,
+            "passed": 302,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -453,7 +516,7 @@
             {
               "id": "yone-dns::integration:tests/encrypted.rs",
               "status": "pass",
-              "passed": 6,
+              "passed": 8,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -480,7 +543,7 @@
             {
               "id": "yone-dns::integration:tests/resolver_mock.rs",
               "status": "pass",
-              "passed": 6,
+              "passed": 8,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -497,7 +560,7 @@
             }
           ],
           "totals": {
-            "passed": 35,
+            "passed": 39,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -573,7 +636,7 @@
             {
               "id": "yone-transport::unit:src/lib.rs",
               "status": "pass",
-              "passed": 35,
+              "passed": 37,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -582,7 +645,7 @@
             {
               "id": "yone-transport::integration:tests/protocols.rs",
               "status": "pass",
-              "passed": 12,
+              "passed": 13,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -626,7 +689,7 @@
             }
           ],
           "totals": {
-            "passed": 74,
+            "passed": 77,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -642,7 +705,7 @@
             {
               "id": "yone-ffi::unit:src/lib.rs",
               "status": "pass",
-              "passed": 9,
+              "passed": 10,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -652,6 +715,24 @@
               "id": "yone-ffi::integration:tests/ffi_contract.rs",
               "status": "pass",
               "passed": 20,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/full_dns_cache.rs",
+              "status": "pass",
+              "passed": 9,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-ffi::integration:tests/full_on_demand_probe.rs",
+              "status": "pass",
+              "passed": 4,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -740,7 +821,7 @@
             }
           ],
           "totals": {
-            "passed": 45,
+            "passed": 59,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -784,6 +865,15 @@
               "id": "yone-testkit::integration:tests/fault_plan.rs",
               "status": "pass",
               "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/full_tracked_barrier.rs",
+              "status": "pass",
+              "passed": 4,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -934,6 +1024,24 @@
               "filtered_out": 0
             },
             {
+              "id": "yone-testkit::integration:tests/qf08_tracked_admission.rs",
+              "status": "pass",
+              "passed": 5,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/qf08_tracked_flood.rs",
+              "status": "pass",
+              "passed": 1,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
               "id": "yone-testkit::integration:tests/qf08_tracked_lifecycle.rs",
               "status": "pass",
               "passed": 7,
@@ -946,6 +1054,15 @@
               "id": "yone-testkit::integration:tests/qf09_plain_http_isolation.rs",
               "status": "pass",
               "passed": 7,
+              "failed": 0,
+              "ignored": 0,
+              "measured": 0,
+              "filtered_out": 0
+            },
+            {
+              "id": "yone-testkit::integration:tests/review_tracked.rs",
+              "status": "pass",
+              "passed": 2,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -998,7 +1115,7 @@
             }
           ],
           "totals": {
-            "passed": 107,
+            "passed": 119,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -1014,7 +1131,7 @@
             {
               "id": "yone-cli::unit:src/lib.rs",
               "status": "pass",
-              "passed": 11,
+              "passed": 24,
               "failed": 0,
               "ignored": 0,
               "measured": 0,
@@ -1040,7 +1157,7 @@
             }
           ],
           "totals": {
-            "passed": 13,
+            "passed": 26,
             "failed": 0,
             "ignored": 0,
             "measured": 0,
@@ -1055,20 +1172,20 @@
       "id": "documentation-structure",
       "status": "pass",
       "counts": {
-        "paired documents": 48,
-        "explicit language switches": 96,
-        "stable IDs per pair": 253,
-        "local links": 374,
-        "repository paths checked": 456,
+        "paired documents": 107,
+        "explicit language switches": 214,
+        "stable IDs per pair": 994,
+        "local links": 2027,
+        "repository paths checked": 1434,
         "root file references checked": 48,
-        "headings": 846,
-        "table rows": 1064,
+        "headings": 1558,
+        "table rows": 1206,
         "Mermaid diagrams": 20,
         "documented path placeholders": 8,
         "public C header references checked": 6,
         "external links (not fetched)": 2,
         "anchored links checked": 4,
-        "public text files hygiene checked": 30
+        "public text files hygiene checked": 36
       },
       "scope": "structural and public-context checks only; semantic and translation quality are not machine-proven",
       "evidence_origin": "current_run"
@@ -1094,7 +1211,7 @@
     {
       "id": "mutation-runner-self-tests",
       "status": "pass",
-      "tests_run": 14,
+      "tests_run": 24,
       "evidence_origin": "current_run"
     },
     {
@@ -1172,25 +1289,25 @@
       "id": "bounded-selected-workspace-mutation-smoke",
       "status": "pass",
       "exit_code": 0,
-      "baseline_tests_passed": 305,
+      "baseline_tests_passed": 549,
       "baseline_tests_failed": 0,
       "baselines": [
         {
           "crate": "yone-core",
           "path": "crates/yone-core/src/lib.rs",
-          "tests_passed": 122,
+          "tests_passed": 188,
           "tests_failed": 0
         },
         {
           "crate": "yone-runtime",
           "path": "crates/yone-runtime/src/outbound.rs",
-          "tests_passed": 138,
+          "tests_passed": 302,
           "tests_failed": 0
         },
         {
           "crate": "yone-ffi",
           "path": "crates/yone-ffi/src/lib.rs",
-          "tests_passed": 45,
+          "tests_passed": 59,
           "tests_failed": 0
         }
       ],
@@ -1203,21 +1320,21 @@
       "all_selected_killed": true,
       "by_crate": {
         "yone-core": {
-          "baseline_tests": 122,
+          "baseline_tests": 188,
           "selected_mutants": 34,
           "killed": 34,
           "survived": 0,
           "invalid_compile": 0
         },
         "yone-runtime": {
-          "baseline_tests": 138,
+          "baseline_tests": 302,
           "selected_mutants": 9,
           "killed": 9,
           "survived": 0,
           "invalid_compile": 0
         },
         "yone-ffi": {
-          "baseline_tests": 45,
+          "baseline_tests": 59,
           "selected_mutants": 8,
           "killed": 8,
           "survived": 0,
@@ -1235,29 +1352,29 @@
       "evidence_origin": "checked_in_local_measurement",
       "fresh_measurement": false,
       "path": "reports/q0-coverage.json",
-      "recorded_sha256": "a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4",
-      "sha256": "a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4",
+      "recorded_sha256": "9736c626d0b4a69680318a9c18b19c2410bf134878842c675405d406f63c09c5",
+      "sha256": "9736c626d0b4a69680318a9c18b19c2410bf134878842c675405d406f63c09c5",
       "sha256_matches_recorded": true,
       "recomputed": {
         "scopes": {
           "core": {
             "lines": {
-              "count": 6707,
-              "covered": 5528,
+              "count": 8264,
+              "covered": 7072,
               "available": true,
-              "percent": 82.42
+              "percent": 85.58
             },
             "functions": {
-              "count": 641,
-              "covered": 526,
+              "count": 793,
+              "covered": 675,
               "available": true,
-              "percent": 82.06
+              "percent": 85.12
             },
             "regions": {
-              "count": 9683,
-              "covered": 8333,
+              "count": 11852,
+              "covered": 10482,
               "available": true,
-              "percent": 86.06
+              "percent": 88.44
             },
             "branches": {
               "count": 0,
@@ -1268,22 +1385,22 @@
           },
           "runtime": {
             "lines": {
-              "count": 6931,
-              "covered": 4974,
+              "count": 12290,
+              "covered": 9011,
               "available": true,
-              "percent": 71.76
+              "percent": 73.32
             },
             "functions": {
-              "count": 567,
-              "covered": 443,
+              "count": 866,
+              "covered": 644,
               "available": true,
-              "percent": 78.13
+              "percent": 74.36
             },
             "regions": {
-              "count": 10658,
-              "covered": 7525,
+              "count": 18512,
+              "covered": 13446,
               "available": true,
-              "percent": 70.6
+              "percent": 72.63
             },
             "branches": {
               "count": 0,
@@ -1294,22 +1411,22 @@
           },
           "ffi": {
             "lines": {
-              "count": 947,
-              "covered": 833,
+              "count": 1546,
+              "covered": 1320,
               "available": true,
-              "percent": 87.96
+              "percent": 85.38
             },
             "functions": {
-              "count": 83,
-              "covered": 64,
+              "count": 99,
+              "covered": 65,
               "available": true,
-              "percent": 77.11
+              "percent": 65.66
             },
             "regions": {
-              "count": 1520,
-              "covered": 1333,
+              "count": 2451,
+              "covered": 2046,
               "available": true,
-              "percent": 87.7
+              "percent": 83.48
             },
             "branches": {
               "count": 0,
@@ -1320,22 +1437,22 @@
           },
           "cli": {
             "lines": {
-              "count": 1617,
-              "covered": 1109,
+              "count": 4061,
+              "covered": 3513,
               "available": true,
-              "percent": 68.58
+              "percent": 86.51
             },
             "functions": {
-              "count": 133,
-              "covered": 93,
+              "count": 203,
+              "covered": 163,
               "available": true,
-              "percent": 69.92
+              "percent": 80.3
             },
             "regions": {
-              "count": 2879,
-              "covered": 2133,
+              "count": 7676,
+              "covered": 6834,
               "available": true,
-              "percent": 74.09
+              "percent": 89.03
             },
             "branches": {
               "count": 0,
@@ -1346,22 +1463,22 @@
           },
           "dns": {
             "lines": {
-              "count": 3324,
-              "covered": 2613,
+              "count": 3396,
+              "covered": 2703,
               "available": true,
-              "percent": 78.61
+              "percent": 79.59
             },
             "functions": {
-              "count": 281,
-              "covered": 209,
+              "count": 289,
+              "covered": 215,
               "available": true,
-              "percent": 74.38
+              "percent": 74.39
             },
             "regions": {
-              "count": 5089,
-              "covered": 3969,
+              "count": 5214,
+              "covered": 4137,
               "available": true,
-              "percent": 77.99
+              "percent": 79.34
             },
             "branches": {
               "count": 0,
@@ -1398,22 +1515,22 @@
           },
           "transport": {
             "lines": {
-              "count": 3002,
-              "covered": 1972,
+              "count": 3241,
+              "covered": 2260,
               "available": true,
-              "percent": 65.69
+              "percent": 69.73
             },
             "functions": {
-              "count": 273,
-              "covered": 177,
+              "count": 290,
+              "covered": 199,
               "available": true,
-              "percent": 64.84
+              "percent": 68.62
             },
             "regions": {
-              "count": 4900,
-              "covered": 3289,
+              "count": 5328,
+              "covered": 3808,
               "available": true,
-              "percent": 67.12
+              "percent": 71.47
             },
             "branches": {
               "count": 0,
@@ -1424,22 +1541,22 @@
           },
           "testkit_dev": {
             "lines": {
-              "count": 1726,
-              "covered": 1463,
+              "count": 1729,
+              "covered": 1466,
               "available": true,
-              "percent": 84.76
+              "percent": 84.79
             },
             "functions": {
-              "count": 234,
-              "covered": 181,
+              "count": 235,
+              "covered": 182,
               "available": true,
-              "percent": 77.35
+              "percent": 77.45
             },
             "regions": {
-              "count": 2320,
-              "covered": 1971,
+              "count": 2325,
+              "covered": 1976,
               "available": true,
-              "percent": 84.96
+              "percent": 84.99
             },
             "branches": {
               "count": 0,
@@ -1450,22 +1567,22 @@
           },
           "production": {
             "lines": {
-              "count": 25706,
-              "covered": 19558,
+              "count": 35976,
+              "covered": 28408,
               "available": true,
-              "percent": 76.08
+              "percent": 78.96
             },
             "functions": {
-              "count": 2184,
-              "covered": 1696,
+              "count": 2746,
+              "covered": 2145,
               "available": true,
-              "percent": 77.66
+              "percent": 78.11
             },
             "regions": {
-              "count": 40555,
-              "covered": 31166,
+              "count": 56859,
+              "covered": 45337,
               "available": true,
-              "percent": 76.85
+              "percent": 79.74
             },
             "branches": {
               "count": 0,
@@ -1475,9 +1592,11 @@
             }
           }
         },
-        "file_count": 65,
-        "production_file_count": 57
+        "file_count": 68,
+        "production_file_count": 60
       },
+      "historical_completeness": "complete",
+      "current_applicability": "current",
       "status": "pass",
       "reason": "checked-in locally measured raw-src coverage record matches its digest, self-consistent toolchain, recomputes consistently and its source inventory matches the current workspace; q0_report.py does not rerun coverage and this is not a production-only claim"
     }
@@ -1540,7 +1659,7 @@
     {
       "id": "coverage-line-branch",
       "status": "unverified",
-      "reason": "The checked-in reports/q0-coverage.json is a fresh local raw-src coverage baseline for the current eight-crate workspace, measured with Rust/Cargo 1.88.0 and matching LLVM 20.1.5 tools: 65 workspace src files across core, runtime, ffi, cli, dns, import, transport and dev-only testkit; production aggregate 19558/25706 lines (76.08%), 77.66% functions and 76.85% regions; dev-only testkit 1463/1726 lines (84.76%). Each file's counters come from one test executable's view (the largest instrumented view) and are never mixed across executables, so the percentages are a lower bound on union coverage and are not comparable with an all-objects union; raw profiles from child processes are dropped and source files with no instrumented code are recorded with zero counters. reports/q0-coverage.json SHA-256 a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4. q0_report.py audits the stored digest, self-consistency, exact current source inventory and recomputed metrics only; it does not rerun coverage. Branch coverage remains unmeasured, the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, and no line/critical-path/trajectory threshold, mutation detection or clean-host CI is claimed, so this stays an explicit non-claim rather than a passed coverage claim."
+      "reason": "The checked-in reports/q0-coverage.json is a fresh local raw-src coverage baseline for the current eight-crate workspace, measured with Rust/Cargo 1.88.0 and matching LLVM 20.1.5 tools: 68 workspace src files across core, runtime, ffi, cli, dns, import, transport and dev-only testkit; production aggregate 28408/35976 lines (78.96%), 78.11% functions and 79.74% regions; dev-only testkit 1466/1729 lines (84.79%). Each file's counters come from one test executable's view (the largest instrumented view) and are never mixed across executables, so the percentages are a lower bound on union coverage and are not comparable with an all-objects union; raw profiles from child processes are dropped and source files with no instrumented code are recorded with zero counters. reports/q0-coverage.json SHA-256 9736c626d0b4a69680318a9c18b19c2410bf134878842c675405d406f63c09c5. q0_report.py audits the stored digest, self-consistency, exact current source inventory and recomputed metrics only; it does not rerun coverage. Branch coverage remains unmeasured, the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, and no line/critical-path/trajectory threshold, mutation detection or clean-host CI is claimed, so this stays an explicit non-claim rather than a passed coverage claim."
     },
     {
       "id": "mutation-fault-detection",

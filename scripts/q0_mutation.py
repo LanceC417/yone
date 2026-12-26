@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,7 +29,14 @@ SCHEMA = "yone.q0.mutation-campaign.v2"
 GENERATED_BY = "scripts/q0_mutation.py"
 SOURCE_PATH = Path("crates/yone-core/src/lib.rs")
 TEST_TIMEOUT_SECONDS = 120
-EXPECTED_BASELINE_TESTS = 122
+BASELINE_REPORT_PATH = (
+    os.environ.get("YONE_MUTATION_BASELINE_PATH", "reports/mutation-baseline.json")
+    if os.environ.get("YONE_ALLOW_BASELINE_OVERRIDE") == "1"
+    else "reports/mutation-baseline.json"
+)
+MUTATED_CRATES = ("yone-core", "yone-runtime", "yone-ffi")
+BUILD_TIMEOUT_SECONDS = 1800
+TEST_TIMEOUT_SECONDS = 600
 ALLOWED_OUTCOMES = ("killed", "survived", "invalid_compile", "error")
 
 
@@ -43,7 +52,6 @@ class Mutant:
     replacement: str
     crate: str = "yone-core"
     path: Path = SOURCE_PATH
-    baseline_tests: int = EXPECTED_BASELINE_TESTS
 
 
 MUTANTS: tuple[Mutant, ...] = (
@@ -267,7 +275,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "        100..=199 => Ok(()),",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-redirect-accepted",
@@ -276,7 +283,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "        300..=399 => Ok(()),",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-prefetch-dropped",
@@ -285,7 +291,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "            let prefetched = Vec::new();",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-response-head-not-counted",
@@ -294,7 +299,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "                // Count every received handshake byte immediately, so a later\n                // timeout/cancellation dropping this future loses nothing.\n                meter.add_down(0);",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-upload-bytes-not-counted",
@@ -303,7 +307,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "                meter.add_up(0);",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     Mutant(
         "runtime-http-head-cap-boundary-shifted",
@@ -312,7 +315,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "        if buffer.len() > MAX_HTTP_RESPONSE_HEAD {",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     Mutant(
         "runtime-socks-auth-downgrade-accepted",
@@ -321,7 +323,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "        0x00 => {},",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     Mutant(
         "runtime-socks-reserved-byte-ignored",
@@ -330,7 +331,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "    if reply_head[2] == 0xff {",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     Mutant(
         "runtime-socks-unknown-reply-generalized",
@@ -339,7 +339,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "        _ => OutboundErrorKind::Socks5ReplyGeneralFailure,",
         crate="yone-runtime",
         path=Path("crates/yone-runtime/src/outbound.rs"),
-        baseline_tests=138,
     ),
     # Selected FFI request-shape, redaction and C boundary mutants.
     Mutant(
@@ -349,7 +348,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "                            if false {\n                                return Err(de::Error::duplicate_field(\"method\"));\n                            }",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=45,
     ),
     Mutant(
         "ffi-duplicate-params-last-wins",
@@ -358,7 +356,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "                            if false {\n                                return Err(de::Error::duplicate_field(\"params\"));\n                            }",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=45,
     ),
     Mutant(
         "ffi-unknown-request-field-ignored",
@@ -367,7 +364,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "                        _ => {\n                            let _: Value = map.next_value()?;\n                        }",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=45,
     ),
     Mutant(
         "ffi-duplicate-param-key-last-wins",
@@ -376,7 +372,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "                    if false {\n                        duplicate = true;\n                    }",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=45,
     ),
     Mutant(
         "ffi-create-unknown-fields-ignored",
@@ -385,7 +380,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "struct CreateParams {",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=45,
     ),
     Mutant(
         "ffi-request-size-cap-disabled",
@@ -394,7 +388,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "    if false {",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=45,
     ),
     Mutant(
         "ffi-plain-error-invents-rule-index",
@@ -403,7 +396,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "        if let (Some(index), Some(object)) = (self.rule_index.or(Some(0)), error.as_object_mut()) {",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=45,
     ),
     Mutant(
         "ffi-invalid-param-message-leaks-serde-detail",
@@ -412,7 +404,6 @@ MUTANTS: tuple[Mutant, ...] = (
         "    serde_json::from_value(Value::Object(fields))\n        .map_err(|error| ApiError::new(\"INVALID_PARAMS\", error.to_string()))",
         crate="yone-ffi",
         path=Path("crates/yone-ffi/src/lib.rs"),
-        baseline_tests=45,
     ),
 )
 
@@ -427,8 +418,13 @@ def apply_mutation(source: str, mutant: Mutant) -> str:
     return source.replace(mutant.original, mutant.replacement, 1)
 
 
-def mutant_groups(mutants: tuple[Mutant, ...] = MUTANTS) -> list[tuple[str, Path, int, list[Mutant]]]:
-    """Group an ordered manifest by crate source and checked-in test baseline."""
+def mutant_groups(mutants: tuple[Mutant, ...] = MUTANTS) -> list[tuple[str, Path, list[Mutant]]]:
+    """Group an ordered manifest by crate source file.
+
+    The expected test count is not part of the manifest: it comes from the
+    measured unmutated baseline artifact, so the manifest can never drift into
+    accepting a mutant that ran fewer tests.
+    """
     if not mutants:
         raise ValueError("mutation manifest must be nonempty with unique ids")
     ids = [mutant.id for mutant in mutants]
@@ -449,17 +445,11 @@ def mutant_groups(mutants: tuple[Mutant, ...] = MUTANTS) -> list[tuple[str, Path
             or path.suffix != ".rs"
         ):
             raise ValueError(f"mutation {mutant.id!r} has invalid identity, description or crate source path")
-        if (
-            not isinstance(mutant.baseline_tests, int)
-            or isinstance(mutant.baseline_tests, bool)
-            or mutant.baseline_tests <= 0
-        ):
-            raise ValueError(f"mutation {mutant.id!r} needs a positive integer test baseline")
-        if mutant.crate in crates and (mutant.crate, path, mutant.baseline_tests) not in groups:
-            raise ValueError(f"mutation {mutant.id!r} conflicts with an earlier target baseline for {mutant.crate}")
+        if mutant.crate in crates and (mutant.crate, path) not in groups:
+            raise ValueError(f"mutation {mutant.id!r} conflicts with an earlier target for {mutant.crate}")
         crates.add(mutant.crate)
-        groups.setdefault((mutant.crate, path, mutant.baseline_tests), []).append(mutant)
-    return [(crate, path, baseline, items) for (crate, path, baseline), items in groups.items()]
+        groups.setdefault((mutant.crate, path), []).append(mutant)
+    return [(crate, path, items) for (crate, path), items in groups.items()]
 
 
 def validate_mutants(source: str, mutants: tuple[Mutant, ...] = MUTANTS) -> None:
@@ -470,26 +460,87 @@ def validate_mutants(source: str, mutants: tuple[Mutant, ...] = MUTANTS) -> None
     for mutant in mutants:
         if not mutant.id or not mutant.description:
             raise ValueError("mutation manifest entries need id and description")
-        if mutant.path != SOURCE_PATH or mutant.crate != "yone-core" or mutant.baseline_tests != EXPECTED_BASELINE_TESTS:
+        if mutant.path != SOURCE_PATH or mutant.crate != "yone-core":
             raise ValueError(f"mutation {mutant.id!r} belongs to another target; validate the workspace manifest")
         apply_mutation(source, mutant)
 
 
-def validate_manifest(root: Path = ROOT, mutants: tuple[Mutant, ...] = MUTANTS) -> list[tuple[str, Path, int, list[Mutant]]]:
+def validate_manifest(root: Path = ROOT, mutants: tuple[Mutant, ...] = MUTANTS) -> list[tuple[str, Path, list[Mutant]]]:
     """Require every manifest edit to match its checked-in source once."""
     groups = mutant_groups(mutants)
-    for _, path, _, items in groups:
+    for _, path, items in groups:
         original = (root / path).read_text(encoding="utf-8")
         for mutant in items:
             apply_mutation(original, mutant)
     return groups
 
 
+def baseline_path(root: Path = ROOT) -> Path:
+    return root / BASELINE_REPORT_PATH
+
+
+def load_baseline(root: Path = ROOT) -> dict:
+    """Load the measured unmutated baseline and refuse a stale one.
+
+    The baseline artifact carries the per-file content binding of the crate
+    sources it measured. If any of those bytes changed, the recorded counts
+    describe an older source and the campaign must not continue with them.
+    """
+    path = baseline_path(root)
+    if not path.is_file():
+        raise MutationError(
+            f"missing measured mutation baseline {BASELINE_REPORT_PATH}; "
+            "generate it with scripts/q0_mutation_baseline.py"
+        )
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise MutationError(f"invalid measured mutation baseline: {exc}") from exc
+    if not isinstance(record, dict) or record.get("schema") != "yone.q0.mutation-baseline.v1":
+        raise MutationError("measured mutation baseline has an unexpected schema")
+    crates = record.get("crates")
+    if not isinstance(crates, dict) or not crates:
+        raise MutationError("measured mutation baseline carries no crate baselines")
+    for crate in MUTATED_CRATES:
+        entry = crates.get(crate)
+        if not isinstance(entry, dict):
+            raise MutationError(f"measured mutation baseline lacks crate {crate}")
+        passed = entry.get("tests_passed")
+        if type(passed) is not int or passed <= 0 or entry.get("tests_failed") != 0:
+            raise MutationError(f"measured mutation baseline for {crate} is not a clean nonzero pass")
+        binding = entry.get("source_binding")
+        if not isinstance(binding, dict) or not isinstance(binding.get("files"), list):
+            raise MutationError(f"measured mutation baseline for {crate} lacks a source binding")
+        current = crate_source_digest(root, crate)
+        if binding.get("sha256") != current:
+            raise MutationError(
+                f"measured mutation baseline for {crate} is stale: the crate sources changed since the "
+                "baseline was measured; regenerate it with scripts/q0_mutation_baseline.py"
+            )
+    return record
+
+
+def crate_source_digest(root: Path, crate: str) -> str:
+    """Digest of the crate sources the baseline must have measured."""
+    base = root / "crates" / crate
+    digest = hashlib.sha256()
+    for path in sorted(base.rglob("*.rs")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        content = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest.update((relative + "\0" + content + "\n").encode("utf-8"))
+    return digest.hexdigest()
+
+
+def baseline_counts(record: dict) -> dict[str, int]:
+    return {crate: int(record["crates"][crate]["tests_passed"]) for crate in MUTATED_CRATES}
+
 def classify_outcome(
     returncode: int,
     output: str,
     timed_out: bool = False,
-    expected_tests: int = EXPECTED_BASELINE_TESTS,
+    expected_tests: int = 0,
 ) -> str:
     """Classify one fresh run using its exit code and complete harness totals."""
     if not isinstance(expected_tests, int) or isinstance(expected_tests, bool) or expected_tests <= 0:
@@ -563,6 +614,16 @@ def run_process(argv: list[str], cwd: Path, env: dict[str, str], timeout: int) -
     return result.returncode, result.stdout, False
 
 
+def run_build(cargo: str, workspace: Path, env: dict[str, str], crate: str = "yone-core") -> tuple[int, str, bool]:
+    """Compile the crate's test binaries without running them.
+
+    The build phase has its own deadline so a slow compile is never reported
+    as a hanging test, and so a compile failure is seen before any test runs.
+    """
+    argv = [cargo, "test", "--offline", "--locked", "-p", crate, "--lib", "--tests", "--no-run"]
+    return run_process(argv, workspace, env, BUILD_TIMEOUT_SECONDS)
+
+
 def run_tests(cargo: str, workspace: Path, env: dict[str, str], crate: str = "yone-core") -> tuple[int, str, bool]:
     argv = [cargo, "test", "--offline", "--locked", "-p", crate, "--lib", "--tests", "--no-fail-fast"]
     return run_process(argv, workspace, env, TEST_TIMEOUT_SECONDS)
@@ -581,7 +642,11 @@ def stage_workspace(workspace: Path, root: Path | None = None) -> None:
 
 
 def environment_note() -> str:
-    return "no timestamp, temporary path or elapsed time is recorded; each package baseline and each mutant is compiled and tested once without retries"
+    return (
+        "no timestamp or temporary path is recorded; each package baseline and each mutant is compiled and tested "
+        "once without retries; the elapsed seconds of every mutant are recorded per phase so a slow build is never "
+        "confused with a slow test"
+    )
 
 
 def report_unverified() -> list[str]:
@@ -599,25 +664,28 @@ def report_limitations() -> list[str]:
     ]
 
 
-def manifest_targets() -> list[dict[str, Any]]:
+def manifest_targets(root: Path = ROOT) -> list[dict[str, Any]]:
+    """Reviewable target list: crate, source file, measured baseline and count."""
+    counts = baseline_counts(load_baseline(root))
     return [
         {
             "crate": crate,
             "path": path.as_posix(),
-            "baseline_tests": baseline,
+            "baseline_tests": counts[crate],
             "selected_mutants": len(items),
         }
-        for crate, path, baseline, items in mutant_groups()
+        for crate, path, items in mutant_groups()
     ]
 
 
 def build_report(root: Path | None = None) -> dict[str, Any]:
     root = ROOT if root is None else root
     groups = validate_manifest(root)
-    targets = manifest_targets()
+    counts = baseline_counts(load_baseline(root))
+    targets = manifest_targets(root)
     suites = [
-        {"crate": crate, "path": path.as_posix(), "tests_passed": baseline, "tests_failed": 0}
-        for crate, path, baseline, _ in groups
+        {"crate": crate, "path": path.as_posix(), "tests_passed": counts[crate], "tests_failed": 0}
+        for crate, path, _ in groups
     ]
     commands = [
         f"cargo test --offline --locked -p {target['crate']} --lib --tests --no-fail-fast"
@@ -633,12 +701,13 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
         results: list[dict[str, str]] = []
         restored: dict[Path, str] = {}
         try:
-            for crate, source_path, baseline, items in groups:
+            for crate, source_path, items in groups:
+                baseline = counts[crate]
                 original = (root / source_path).read_text(encoding="utf-8")
                 source = workspace / source_path
                 restored[source] = original
                 clean_code, clean_output, clean_timeout = run_process(
-                    [cargo, "clean", "-p", crate], workspace, env, TEST_TIMEOUT_SECONDS,
+                    [cargo, "clean", "-p", crate], workspace, env, BUILD_TIMEOUT_SECONDS,
                 )
                 if clean_timeout or clean_code != 0:
                     raise MutationError(f"cargo clean failed before {crate} baseline: {clean_output[-2000:]}")
@@ -647,19 +716,54 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
                     raise MutationError(f"baseline {crate} tests failed (exit={code}, timeout={timed_out}):\n{output[-3000:]}")
                 passed, failed = parse_test_results(output)
                 if passed != baseline or failed != 0:
-                    raise MutationError(f"unexpected baseline results for {crate}: passed={passed}, failed={failed}, expected {baseline}/0")
+                    raise MutationError(
+                        f"the measured baseline for {crate} no longer matches the campaign: passed={passed}, "
+                        f"failed={failed}, expected {baseline}/0; regenerate scripts/q0_mutation_baseline.py"
+                    )
                 for mutant in items:
                     source.write_text(apply_mutation(original, mutant), encoding="utf-8")
                     clean_code, clean_output, clean_timeout = run_process(
-                        [cargo, "clean", "-p", crate], workspace, env, TEST_TIMEOUT_SECONDS,
+                        [cargo, "clean", "-p", crate], workspace, env, BUILD_TIMEOUT_SECONDS,
                     )
                     if clean_timeout or clean_code != 0:
                         raise MutationError(f"cargo clean failed before {mutant.id}: {clean_output[-2000:]}")
+                    started = time.monotonic()
+                    build_code, build_output, build_timeout = run_build(cargo, workspace, env, crate)
+                    build_elapsed = time.monotonic() - started
+                    if build_timeout:
+                        raise MutationError(
+                            f"mutant {mutant.id} build timed out after {build_elapsed:.1f}s; "
+                            "raise the build deadline deliberately instead of counting it as a detection"
+                        )
+                    if build_code != 0:
+                        outcome = classify_outcome(build_code, build_output, False, expected_tests=baseline)
+                        results.append({
+                            "id": mutant.id,
+                            "outcome": outcome,
+                            "description": mutant.description,
+                            "phase": "build",
+                            "elapsed_seconds": round(build_elapsed, 1),
+                        })
+                        if outcome == "error":
+                            raise MutationError(
+                                f"mutant {mutant.id} produced an unclassified build failure:\n{build_output[-3000:]}"
+                            )
+                        continue
+                    started = time.monotonic()
                     code, output, timed_out = run_tests(cargo, workspace, env, crate)
-                    outcome = classify_outcome(code, output, timed_out, expected_tests=mutant.baseline_tests)
+                    test_elapsed = time.monotonic() - started
+                    outcome = classify_outcome(code, output, timed_out, expected_tests=baseline)
                     if outcome == "error":
-                        raise MutationError(f"mutant {mutant.id} produced an unclassified failure (exit={code}, timeout={timed_out}):\n{output[-3000:]}")
-                    results.append({"id": mutant.id, "outcome": outcome, "description": mutant.description})
+                        raise MutationError(
+                            f"mutant {mutant.id} produced an unclassified failure (exit={code}, timeout={timed_out}):\n{output[-3000:]}"
+                        )
+                    results.append({
+                        "id": mutant.id,
+                        "outcome": outcome,
+                        "description": mutant.description,
+                        "phase": "test",
+                        "elapsed_seconds": round(test_elapsed, 1),
+                    })
         finally:
             for source, original in restored.items():
                 source.write_text(original, encoding="utf-8")
@@ -674,6 +778,8 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
             "commands": commands,
             "target_origin": target_origin,
             "isolation": "owned temporary source workspace and independent Cargo target; original source restored by temporary-directory cleanup",
+            "timeouts": {"build_seconds": BUILD_TIMEOUT_SECONDS, "test_seconds": TEST_TIMEOUT_SECONDS},
+            "baseline_artifact": BASELINE_REPORT_PATH,
             "note": environment_note(),
         },
         "baseline": {
@@ -705,7 +811,14 @@ def validate_report(report: Any) -> None:
         raise ValueError("mutation report targets do not match the manifest and package baselines")
     if not isinstance(mutants, list) or len(mutants) != len(MUTANTS) or not isinstance(summary, dict):
         raise ValueError("mutation report lacks the complete manifest result list or summary")
-    if not all(isinstance(item, dict) and set(item) == {"id", "outcome", "description"} for item in mutants):
+    if not all(
+        isinstance(item, dict)
+        and set(item) == {"id", "outcome", "description", "phase", "elapsed_seconds"}
+        and item["phase"] in {"build", "test"}
+        and type(item["elapsed_seconds"]) is float
+        and item["elapsed_seconds"] >= 0
+        for item in mutants
+    ):
         raise ValueError("mutation result entries have an unexpected shape")
     ids = [item["id"] for item in mutants]
     descriptions = [item["description"] for item in mutants]
@@ -726,9 +839,10 @@ def validate_report(report: Any) -> None:
     expected_status = "all_selected_mutants_killed" if computed["all_selected_killed"] else "selected_mutants_not_all_killed"
     if report.get("status") != expected_status:
         raise ValueError("mutation report status does not match outcomes")
+    counts = baseline_counts(load_baseline())
     suites = [
-        {"crate": crate, "path": path.as_posix(), "tests_passed": baseline, "tests_failed": 0}
-        for crate, path, baseline, _ in mutant_groups()
+        {"crate": crate, "path": path.as_posix(), "tests_passed": counts[crate], "tests_failed": 0}
+        for crate, path, _ in mutant_groups()
     ]
     baseline = report.get("baseline")
     expected_baseline = {
@@ -743,8 +857,12 @@ def validate_report(report: Any) -> None:
         f"cargo test --offline --locked -p {target['crate']} --lib --tests --no-fail-fast"
         for target in targets
     ]
-    if not isinstance(environment, dict) or set(environment) != {"commands", "target_origin", "isolation", "note"}:
+    if not isinstance(environment, dict) or set(environment) != {"commands", "target_origin", "isolation", "timeouts", "baseline_artifact", "note"}:
         raise ValueError("mutation environment metadata has an unexpected shape")
+    if environment.get("timeouts") != {"build_seconds": BUILD_TIMEOUT_SECONDS, "test_seconds": TEST_TIMEOUT_SECONDS}:
+        raise ValueError("mutation environment timeouts mismatch")
+    if environment.get("baseline_artifact") != BASELINE_REPORT_PATH:
+        raise ValueError("mutation environment baseline artifact mismatch")
     if environment.get("commands") != commands or environment.get("target_origin") not in {"owned_workspace_target", "caller_selected_CARGO_TARGET_DIR"}:
         raise ValueError("mutation environment commands or target origin mismatch")
     if environment.get("isolation") != "owned temporary source workspace and independent Cargo target; original source restored by temporary-directory cleanup" or environment.get("note") != environment_note():

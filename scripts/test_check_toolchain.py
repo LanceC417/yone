@@ -446,12 +446,30 @@ class CurrentRepositoryTests(unittest.TestCase):
         self.assertEqual(active_rustc, active_cargo)
         self.assertEqual(active_rustc == (1, 88, 0), result["minimum_exercised_by_active_toolchain"])
         self.assertTrue(result["minimum_exercised_by_recorded_evidence"])
+        # The recorded totals move whenever the evidence is regenerated, so the
+        # expectation is derived from the checked-in record instead of a literal.
+        record = json.loads((checker.ROOT / checker.MSRV_EVIDENCE_PATH).read_text(encoding="utf-8"))
         self.assertEqual({
             "path": "reports/msrv-1.88-execution.json",
-            "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
-            "cargo": "cargo 1.88.0 (873a06493 2025-05-10)",
-            "passed": 567,
+            "rustc": record["rustc"],
+            "cargo": record["cargo"],
+            "passed": record["totals"]["passed"],
         }, result["minimum_execution_evidence"])
+        self.assertGreater(record["totals"]["passed"], 0)
+        self.assertEqual(record["totals"]["failed"], 0)
+        self.assertIn("files", record["source_binding"], "recorded evidence must carry per-file identity")
+        # A record whose own totals were edited after the run is rejected, not
+        # accepted because the self-test reads the same edited file.
+        tampered = json.loads((checker.ROOT / checker.MSRV_EVIDENCE_PATH).read_text(encoding="utf-8"))
+        tampered["totals"]["passed"] = tampered["totals"]["passed"] + 1
+        evidence_path = checker.ROOT / checker.MSRV_EVIDENCE_PATH
+        original = evidence_path.read_text(encoding="utf-8")
+        evidence_path.write_text(json.dumps(tampered), encoding="utf-8")
+        try:
+            with self.assertRaisesRegex(checker.ToolchainError, "disagree with its own per-package totals"):
+                checker.minimum_execution_evidence(checker.ROOT, "1.88")
+        finally:
+            evidence_path.write_text(original, encoding="utf-8")
         report = checker.report_text(result)
         if active_rustc == (1, 88, 0):
             self.assertIn("exact-minimum behavior is exercised by the same verification run", report)
@@ -472,3 +490,116 @@ class CurrentRepositoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class SourceBindingDriftTests(unittest.TestCase):
+    """Per-file identity drift classification for recorded MSRV evidence."""
+
+    @staticmethod
+    def _root(directory: str) -> tuple[Path, Path]:
+        root = Path(directory)
+        (root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+        (root / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+        crate = root / "crates" / "demo" / "src"
+        crate.mkdir(parents=True)
+        (crate / "lib.rs").write_text("pub fn value() -> i32 { 1 }\n", encoding="utf-8")
+        return root, crate
+
+    @staticmethod
+    def _write_record(root: Path, binding: dict) -> None:
+        record = {
+            "schema": "yone.q0.msrv-execution.v1",
+            "declared_msrv": "1.88",
+            "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
+            "cargo": "cargo 1.88.0 (873a06493 2025-05-10)",
+            "command": "cargo test --workspace --locked --offline",
+            "network_mode": "offline",
+            "status": "passed",
+            "exit_code": 0,
+            "totals": {"passed": 826, "failed": 0, "ignored": 0},
+            "source_binding": binding,
+        }
+        path = root / checker.MSRV_EVIDENCE_PATH
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(record), encoding="utf-8")
+
+    def _binding(self, root: Path) -> dict:
+        manifest = checker.workspace_source_manifest(root)
+        return {
+            "algorithm": checker.SOURCE_BINDING_ALGORITHM,
+            "sha256": checker.manifest_sha256(manifest),
+            "files": manifest,
+        }
+
+    def test_fresh_per_file_binding_is_accepted(self):
+        with tempfile.TemporaryDirectory(prefix="yone-drift-fresh-") as directory:
+            root, _ = self._root(directory)
+            self._write_record(root, self._binding(root))
+            evidence = checker.minimum_execution_evidence(root, "1.88")
+            self.assertEqual(826, evidence["passed"])
+
+    def test_changed_existing_file_is_classified(self):
+        with tempfile.TemporaryDirectory(prefix="yone-drift-changed-") as directory:
+            root, crate = self._root(directory)
+            self._write_record(root, self._binding(root))
+            (crate / "lib.rs").write_text("pub fn value() -> i32 { 2 }\n", encoding="utf-8")
+            with self.assertRaisesRegex(checker.ToolchainError, r"does not match the current workspace: 0 added, 0 removed, 1 changed"):
+                checker.minimum_execution_evidence(root, "1.88")
+
+    def test_added_file_is_classified(self):
+        with tempfile.TemporaryDirectory(prefix="yone-drift-added-") as directory:
+            root, crate = self._root(directory)
+            self._write_record(root, self._binding(root))
+            (crate / "extra.rs").write_text("pub fn extra() {}\n", encoding="utf-8")
+            with self.assertRaisesRegex(checker.ToolchainError, r"1 added, 0 removed, 0 changed"):
+                checker.minimum_execution_evidence(root, "1.88")
+
+    def test_missing_file_is_classified(self):
+        with tempfile.TemporaryDirectory(prefix="yone-drift-removed-") as directory:
+            root, crate = self._root(directory)
+            self._write_record(root, self._binding(root))
+            (crate / "lib.rs").unlink()
+            with self.assertRaisesRegex(checker.ToolchainError, r"0 added, 1 removed, 0 changed"):
+                checker.minimum_execution_evidence(root, "1.88")
+
+    def test_historical_valid_but_stale_record_is_rejected(self):
+        with tempfile.TemporaryDirectory(prefix="yone-drift-stale-") as directory:
+            root, crate = self._root(directory)
+            binding = self._binding(root)
+            self._write_record(root, binding)
+            # The record was valid when written; the tree then moved on in two
+            # independent ways.
+            (crate / "lib.rs").write_text("pub fn value() -> i32 { 3 }\n", encoding="utf-8")
+            (crate / "later.rs").write_text("pub fn later() {}\n", encoding="utf-8")
+            with self.assertRaisesRegex(checker.ToolchainError, r"1 added, 0 removed, 1 changed"):
+                checker.minimum_execution_evidence(root, "1.88")
+
+    def test_tampered_file_list_is_rejected(self):
+        with tempfile.TemporaryDirectory(prefix="yone-drift-tampered-") as directory:
+            root, _ = self._root(directory)
+            binding = self._binding(root)
+            binding["files"][-1]["sha256"] = "0" * 64
+            self._write_record(root, binding)
+            with self.assertRaisesRegex(checker.ToolchainError, "internally inconsistent"):
+                checker.minimum_execution_evidence(root, "1.88")
+
+    def test_malformed_file_list_is_rejected(self):
+        with tempfile.TemporaryDirectory(prefix="yone-drift-malformed-") as directory:
+            root, _ = self._root(directory)
+            binding = self._binding(root)
+            binding["files"] = [{"path": "Cargo.toml"}]
+            self._write_record(root, binding)
+            with self.assertRaisesRegex(checker.ToolchainError, "malformed source binding file list"):
+                checker.minimum_execution_evidence(root, "1.88")
+
+    def test_aggregate_only_record_cannot_classify_drift_but_still_fails(self):
+        with tempfile.TemporaryDirectory(prefix="yone-drift-aggregate-") as directory:
+            root, crate = self._root(directory)
+            self._write_record(root, {
+                "algorithm": checker.SOURCE_BINDING_ALGORITHM,
+                "sha256": checker.workspace_source_sha256(root),
+            })
+            checker.minimum_execution_evidence(root, "1.88")
+            (crate / "lib.rs").write_text("pub fn value() -> i32 { 4 }\n", encoding="utf-8")
+            with self.assertRaisesRegex(checker.ToolchainError, "aggregate-only binding"):
+                checker.minimum_execution_evidence(root, "1.88")

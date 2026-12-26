@@ -8,7 +8,10 @@ description = "Deterministic, dev-only test facilities for Yone runtime environm
 
 [dependencies]
 tokio.workspace = true
-yone-runtime = { path = "../yone-runtime" }
+# The tracked-collection barrier is test-only instrumentation. yone-testkit is
+# a dev-only crate, so requesting the feature here keeps it out of every
+# production artifact while making it available to this crate's tests.
+yone-runtime = { path = "../yone-runtime", features = ["test-support"] }
 
 [dev-dependencies]
 yone-core = { path = "../yone-core" }

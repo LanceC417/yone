@@ -6,6 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 description = "Async TCP data plane and lifecycle for Yone."
 
+[features]
+# Test-only instrumentation for the engine-owned tracked collection. The
+# feature is requested by yone-testkit, a dev-only crate, so a production
+# artifact (cargo build -p yone-ffi --lib) never contains it.
+test-support = []
+
 [dependencies]
 base64 = "0.22.1"
 yone-core = { path = "../yone-core" }

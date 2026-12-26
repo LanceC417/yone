@@ -25,10 +25,14 @@ extern "C" {
  * in `select` proxy groups, and atomic config reload. dns_enabled and
  * automatic_group_selection are true only as conditional implementation
  * capabilities: the nested dns and automatic_groups records state required
- * configuration (dns.enable opt-in with explicit numeric endpoints;
- * explicit health URL, lazy:false, tolerance:0 and flat direct executable
- * members). Neither feature is active in every profile. UDP, TUN and
- * unlisted protocols remain false.
+ * configuration (dns.enable opt-in with explicit numeric endpoints and
+ * bounded nameserver/fallback forms; explicit health URL, bounded lazy
+ * object with default true and eager versus on-demand modes, shared
+ * tolerance:0 lower bound plus per-kind tolerance_ranges, and flat direct
+ * executable members). Neither feature is active in every profile. UDP,
+ * TUN and unlisted protocols remain false. The public contract freezes the
+ * required capability fields, types, meanings, defaults and conditional
+ * dependencies; additional additive members are permitted.
  * core.info stays byte-for-byte unchanged. This does not change ABI v1, the
  * three exported symbols, the envelope, or the default legacy behavior.
  * runtime.create takes exact {"config":string}; its parsed config selects
@@ -49,7 +53,9 @@ extern "C" {
  * message "runtime.groups requires yone-profile: full-v2"; select_group
  * message "manual group selection requires yone-profile: full-v2").
  * runtime.groups takes exact {"runtime":integer} and on full-v2 returns
- * {"selections":{group:member,...},"generation":integer}.
+ * {"selections":{group:member,...},"generation":integer}. selections is
+ * the explicit manual selection map only; a group's configured default
+ * first member is not listed until explicitly selected.
  * runtime.select_group takes exact {"runtime":integer,"group":string,
  * "member":string} and on full-v2 returns {group,previous(null|string),
  * selected,generation} without advancing generation. Both require an
@@ -70,9 +76,10 @@ extern "C" {
  * material is never installed automatically. Both methods perform no network
  * or filesystem access.
  * The request must be a readable NUL-terminated C string kept alive through the
- * call; NULL returns INVALID_REQUEST. The 2 MiB limit is checked only after
- * the whole C string is read and validated as UTF-8, so it does not bound the
- * scan. Hosts should preflight UTF-8 length and never pass unterminated input.
+ * call; NULL returns INVALID_REQUEST. The 2 MiB limit applies to the UTF-8
+ * payload excluding the terminating NUL and is checked only after the whole
+ * C string is read and validated as UTF-8, so it does not bound the scan.
+ * Hosts should preflight UTF-8 length and never pass unterminated input.
  * The returned pointer is independent of the request and may outlive it.
  * See docs/en/ffi.md for all methods and docs/en/error-codes.md for failures. */
 char *yone_invoke_json(const char *request);

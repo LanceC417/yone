@@ -17,6 +17,7 @@ tool, not a threshold gate and not proof of correctness.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -138,7 +139,14 @@ def summarize_export(export: Any, root: Path = ROOT) -> dict[str, Any]:
         if relative in seen:
             raise ValueError(f"duplicate workspace coverage file {relative}")
         seen.add(relative)
-        grouped[scope].append({"path": relative, "summary": counters})
+        # A file that is not on disk cannot be digested; the path inventory
+        # comparison reports that drift instead of crashing the export.
+        target = root / relative
+        if target.is_file():
+            digest, size = file_digest(target)
+        else:
+            digest, size = None, None
+        grouped[scope].append({"path": relative, "sha256": digest, "bytes": size, "summary": counters})
     for entries in grouped.values():
         entries.sort(key=lambda item: item["path"])
     scopes: dict[str, Any] = {}
@@ -252,6 +260,50 @@ def source_inventory(root: Path = ROOT) -> dict[str, list[str]]:
             raise CoverageError(f"empty workspace source tree for scope {scope}: {prefix}")
         inventory[scope] = files
     return inventory
+
+
+def file_digest(path: Path) -> tuple[str, int]:
+    """Content digest and byte size of one measured source file.
+
+    The recorded counters are only evidence for the exact bytes that were
+    measured, so every file row carries the digest of the input it came from.
+    A file whose content changed under the same name is therefore detected, not
+    only a file that appeared or disappeared.
+    """
+    data = path.read_bytes()
+    return hashlib.sha256(data).hexdigest(), len(data)
+
+
+def validate_inventory_content(scopes: dict[str, Any], root: Path = ROOT) -> dict[str, list[str]]:
+    """Compare the recorded content digests of measured files with the tree.
+
+    Returns the changed files per scope. A file that no longer exists is
+    reported by the path inventory comparison instead.
+    """
+    drift: dict[str, list[str]] = {}
+    for scope, body in scopes.items():
+        if scope == "production" or not isinstance(body, dict):
+            continue
+        for item in body.get("files", []):
+            if not isinstance(item, dict):
+                raise CoverageError(f"coverage file row in scope {scope} is malformed")
+            relative = item.get("path")
+            recorded = item.get("sha256")
+            if not isinstance(relative, str):
+                raise CoverageError(f"coverage file row in scope {scope} lacks a recorded path")
+            if not isinstance(recorded, str):
+                # No digest means the measured file was already absent; the
+                # path inventory comparison reports that case.
+                continue
+            target = root / relative
+            if not target.is_file():
+                continue
+            digest, _size = file_digest(target)
+            if digest != recorded:
+                drift.setdefault(scope, []).append(relative)
+    for paths in drift.values():
+        paths.sort()
+    return drift
 
 
 def validate_inventory(scopes: dict[str, Any], root: Path = ROOT) -> None:

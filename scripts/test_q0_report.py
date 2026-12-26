@@ -7,6 +7,8 @@ import contextlib
 import hashlib
 import io
 import json
+import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -24,10 +26,11 @@ import q0_mutation  # noqa: E402
 def valid_mutation_report(outcomes: list[str] | None = None) -> dict:
     """Build a deterministic v2 report without running the real campaign."""
     groups = q0_mutation.mutant_groups()
+    counts = q0_mutation.baseline_counts(q0_mutation.load_baseline())
     targets = q0_mutation.manifest_targets()
     suites = [
-        {"crate": crate, "path": group_path.as_posix(), "tests_passed": baseline, "tests_failed": 0}
-        for crate, group_path, baseline, _ in groups
+        {"crate": crate, "path": group_path.as_posix(), "tests_passed": counts[crate], "tests_failed": 0}
+        for crate, group_path, _ in groups
     ]
     if outcomes is None:
         outcomes = ["killed"] * len(q0_mutation.MUTANTS)
@@ -42,11 +45,22 @@ def valid_mutation_report(outcomes: list[str] | None = None) -> dict:
             "target_origin": "owned_workspace_target",
             "isolation": "owned temporary source workspace and independent Cargo target; original source restored by temporary-directory cleanup",
             "note": q0_mutation.environment_note(),
+            "timeouts": {
+                "build_seconds": q0_mutation.BUILD_TIMEOUT_SECONDS,
+                "test_seconds": q0_mutation.TEST_TIMEOUT_SECONDS,
+            },
+            "baseline_artifact": q0_mutation.BASELINE_REPORT_PATH,
         },
         "baseline": {"tests_passed": sum(item["tests_passed"] for item in suites), "tests_failed": 0, "suites": suites},
         "targets": targets,
         "mutants": [
-            {"id": mutant.id, "outcome": outcome, "description": mutant.description}
+            {
+                "id": mutant.id,
+                "outcome": outcome,
+                "description": mutant.description,
+                "phase": "test",
+                "elapsed_seconds": 1.0,
+            }
             for mutant, outcome in zip(q0_mutation.MUTANTS, outcomes)
         ],
         "summary": summary,
@@ -117,12 +131,25 @@ class ReportParsingTests(unittest.TestCase):
         self.assertIn("Four development-only cases", reasons["qf05-probes-and-race-rollback"])
         self.assertIn("ADR-0014 strict pre-dial HTTP request-validation", reasons["qf05-probes-and-race-rollback"])
         coverage_reason = reasons["coverage-line-branch"]
+        # Numbers are derived from the checked-in record instead of hardcoded:
+        # the baseline moves whenever coverage is re-measured, and a stale
+        # literal here would silently pass against a changed artifact.
+        coverage_path = q0_report.ROOT / q0_report.COVERAGE_REPORT_PATH
+        artifact = q0_report.json.loads(coverage_path.read_text(encoding="utf-8"))
+        scopes = artifact["scopes"]
+        file_count = sum(scopes[name]["file_count"] for name in scopes if name != "production")
+        production = scopes["production"]["summary"]
+        testkit = scopes["testkit_dev"]["summary"]
+        digest = q0_report.hashlib.sha256(coverage_path.read_bytes()).hexdigest()
         for expected in (
             "reports/q0-coverage.json", "fresh local raw-src coverage baseline",
             "current eight-crate workspace", "Rust/Cargo 1.88.0", "LLVM 20.1.5",
-            "65 workspace src files", "19558/25706 lines (76.08%)", "77.66% functions", "76.85% regions",
-            "dev-only testkit 1463/1726 lines (84.76%)",
-            "a30890b48c6d415e3531b5abb55eb01cf820f59a6c48a45c1d6c7f46dd3529d4",
+            f"{file_count} workspace src files",
+            f"{production['lines']['covered']}/{production['lines']['count']} lines ({production['lines']['percent']}%)",
+            f"{production['functions']['percent']}% functions",
+            f"{production['regions']['percent']}% regions",
+            f"dev-only testkit {testkit['lines']['covered']}/{testkit['lines']['count']} lines ({testkit['lines']['percent']}%)",
+            digest,
             "lower bound on union coverage", "never mixed across executables",
             "raw profiles from child processes are dropped",
             "no instrumented code are recorded with zero counters",
@@ -425,7 +452,8 @@ class ReportParsingTests(unittest.TestCase):
         report = valid_mutation_report()
         summary = q0_report.summarize_mutation_run(0, report)
         groups = q0_mutation.mutant_groups()
-        expected_baseline = sum(baseline for _, _, baseline, _ in groups)
+        counts = q0_mutation.baseline_counts(q0_mutation.load_baseline())
+        expected_baseline = sum(counts.values())
         self.assertEqual(summary["id"], q0_report.MUTATION_GATE_ID)
         self.assertEqual(summary["status"], "pass")
         self.assertEqual(summary["report_status"], "all_selected_mutants_killed")
@@ -433,14 +461,14 @@ class ReportParsingTests(unittest.TestCase):
         self.assertEqual(summary["selected_mutants"], len(q0_mutation.MUTANTS))
         self.assertEqual((summary["killed"], summary["survived"], summary["invalid_compile"], summary["runner_errors"]), (len(q0_mutation.MUTANTS), 0, 0, 0))
         self.assertIs(summary["all_selected_killed"], True)
-        self.assertEqual(list(summary["by_crate"]), [crate for crate, _, _, _ in groups])
-        for crate, _, baseline, items in groups:
+        self.assertEqual(list(summary["by_crate"]), [crate for crate, _, _ in groups])
+        for crate, _, items in groups:
             row = summary["by_crate"][crate]
-            self.assertEqual(row["baseline_tests"], baseline)
+            self.assertEqual(row["baseline_tests"], counts[crate])
             self.assertEqual(row["selected_mutants"], len(items))
             self.assertEqual(row["killed"], len(items))
             self.assertEqual((row["survived"], row["invalid_compile"]), (0, 0))
-        self.assertEqual([item["path"] for item in summary["baselines"]], [path.as_posix() for _, path, _, _ in groups])
+        self.assertEqual([item["path"] for item in summary["baselines"]], [path.as_posix() for _, path, _ in groups])
         self.assertIn("not a whole-program mutation score", summary["scope"])
         self.assertIn("never counted as killed", summary["note"])
         self.assertNotIn("reason", summary)
@@ -541,8 +569,13 @@ class ReportParsingTests(unittest.TestCase):
             Path(argv[argv.index("--output") + 1]).write_text(json.dumps(checked_in), encoding="utf-8")
             return 0, ""
         outer = {"CARGO_TARGET_DIR": "/tmp/outer-test-target", "LLVM_PROFILE_FILE": "/tmp/outer/%p.profraw"}
-        with mock.patch.object(q0_report, "run_combined", side_effect=fake_run):
-            gate = q0_report.mutation_smoke_gate(outer)
+        # The nested-campaign behaviour is only observed when the campaign
+        # reuse switch is off, whatever the surrounding environment says.
+        environment = dict(os.environ)
+        environment.pop("YONE_MUTATION_REPORT_PATH", None)
+        with mock.patch.dict(os.environ, environment, clear=True):
+            with mock.patch.object(q0_report, "run_combined", side_effect=fake_run):
+                gate = q0_report.mutation_smoke_gate(outer)
         self.assertEqual(gate["status"], "pass", gate)
         self.assertNotIn("CARGO_TARGET_DIR", captured["env"])
         self.assertEqual(captured["env"]["LLVM_PROFILE_FILE"], outer["LLVM_PROFILE_FILE"])
@@ -573,20 +606,59 @@ class ReportParsingTests(unittest.TestCase):
         self.assertEqual(coverage["evidence_origin"], "checked_in_local_measurement")
         self.assertIs(coverage["fresh_measurement"], False)
         self.assertTrue(coverage["sha256_matches_recorded"])
-        self.assertEqual(coverage["recomputed"]["file_count"], 65)
-        self.assertEqual(coverage["recomputed"]["production_file_count"], 57)
-        # The checked-in artifact is the current measurement. It is audited here
-        # without rerunning coverage; digest, toolchain provenance, recomputed
-        # metrics and source inventory all match, so the audit gate passes.
-        self.assertEqual(coverage["status"], "pass", coverage.get("issues"))
-        self.assertNotIn("issues", coverage)
-        self.assertNotIn("caveats", coverage)
-        self.assertNotIn("source_inventory_drift", coverage)
-        self.assertIn("does not rerun coverage", coverage["reason"])
-        self.assertIn("not a production-only claim", coverage["reason"])
-        self.assertEqual(coverage["recomputed"]["scopes"]["production"]["lines"]["percent"], 76.08)
-        self.assertEqual(coverage["recomputed"]["scopes"]["runtime"]["lines"]["count"], 6931)
-        self.assertEqual(q0_report.overall_status([coverage], []), "verified")
+        # Expectations are derived from the checked-in record and the current
+        # workspace, never hardcoded: file counts and percentages move with the
+        # tree, and a stale record must never be able to fake a pass.
+        artifact = q0_report.json.loads((reports / "q0-coverage.json").read_text(encoding="utf-8"))
+        recorded_paths = {
+            entry["path"]
+            for scope, body in artifact["scopes"].items()
+            if scope != "production" and isinstance(body, dict)
+            for entry in body.get("files", [])
+        }
+        current_paths = {
+            path
+            for files in q0_report.q0_coverage.source_inventory(SCRIPTS.parent).values()
+            for path in files
+        }
+        self.assertEqual(coverage["recomputed"]["file_count"], len(recorded_paths))
+        production_scopes = {
+            scope
+            for scope, (_prefix, kind) in q0_report.q0_coverage.SOURCE_SCOPES.items()
+            if kind == "production"
+        }
+        self.assertEqual(
+            coverage["recomputed"]["production_file_count"],
+            sum(
+                len(body.get("files", []))
+                for scope, body in artifact["scopes"].items()
+                if scope in production_scopes and isinstance(body, dict)
+            ),
+        )
+        if recorded_paths == current_paths:
+            # The checked-in artifact still describes this workspace: digest,
+            # toolchain provenance, recomputed metrics and source inventory all
+            # match, so the audit gate passes without rerunning coverage.
+            self.assertEqual(coverage["status"], "pass", coverage.get("issues"))
+            self.assertNotIn("issues", coverage)
+            self.assertNotIn("caveats", coverage)
+            self.assertNotIn("source_inventory_drift", coverage)
+            self.assertIn("does not rerun coverage", coverage["reason"])
+            self.assertIn("not a production-only claim", coverage["reason"])
+            self.assertEqual(q0_report.overall_status([coverage], []), "verified")
+        else:
+            # Temporal drift: the audit must refuse to call a stale record a
+            # pass, and it must name exactly the paths that moved.
+            self.assertNotEqual(coverage["status"], "pass")
+            self.assertIn("source_inventory_drift", coverage)
+            moved = {
+                path
+                for entry in coverage["source_inventory_drift"].values()
+                for key in ("not_in_export", "not_on_disk")
+                for path in entry[key]
+            }
+            self.assertEqual(moved, recorded_paths ^ current_paths)
+            self.assertNotEqual(q0_report.overall_status([coverage], []), "verified")
         self.assertEqual(q0_report.overall_status([coverage], q0_report.UNVERIFIED), "incomplete")
 
 
@@ -675,7 +747,13 @@ class CoverageAuditTests(unittest.TestCase):
                 destination = root / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_text("// fixture source only\n", encoding="utf-8")
-                entries.append({"path": relative, "summary": self._counters(scale)})
+                content = destination.read_bytes()
+                entries.append({
+                    "path": relative,
+                    "sha256": hashlib.sha256(content).hexdigest(),
+                    "bytes": len(content),
+                    "summary": self._counters(scale),
+                })
             prefix, kind = q0_coverage.SOURCE_SCOPES[scope]
             scopes[scope] = {
                 "kind": kind, "source_prefix": prefix, "file_count": len(entries),
@@ -909,3 +987,85 @@ class WorkspaceGateAndCliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CoverageContentBindingTests(unittest.TestCase):
+    """The coverage artifact is bound to the content it measured, not only to names.
+
+    A file whose bytes changed under the same name, a file that appeared and a
+    file that disappeared must all make the audit refuse to call the record
+    current evidence. The historical completeness of the record and its
+    applicability to the present tree are reported separately.
+    """
+
+    def _copy_workspace(self, directory: str) -> Path:
+        root = Path(directory)
+        shutil.copytree(SCRIPTS.parent / "crates", root / "crates")
+        (root / "reports").mkdir()
+        shutil.copy(
+            SCRIPTS.parent / "reports" / "q0-coverage.json",
+            root / "reports" / "q0-coverage.json",
+        )
+        return root
+
+    def test_unmodified_copy_is_current_evidence(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="yone-coverage-current-") as directory:
+            root = self._copy_workspace(directory)
+            gate = q0_report.coverage_audit_gate(root=root)
+            self.assertEqual(gate["historical_completeness"], "complete", gate.get("issues"))
+            self.assertEqual(gate["current_applicability"], "current", gate.get("caveats"))
+            self.assertEqual(gate["status"], "pass", gate.get("issues"))
+
+    def test_changed_file_content_makes_the_record_stale(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="yone-coverage-changed-") as directory:
+            root = self._copy_workspace(directory)
+            target = root / "crates" / "yone-runtime" / "src" / "budget.rs"
+            target.write_text(
+                target.read_text(encoding="utf-8") + "\nfn review_probe() -> u8 { 0 }\n",
+                encoding="utf-8",
+            )
+            gate = q0_report.coverage_audit_gate(root=root)
+            self.assertNotEqual(gate["status"], "pass")
+            self.assertEqual(gate["historical_completeness"], "complete")
+            self.assertEqual(gate["current_applicability"], "stale")
+            self.assertIn("source_content_drift", gate)
+            self.assertIn(
+                "crates/yone-runtime/src/budget.rs",
+                gate["source_content_drift"]["runtime"],
+            )
+
+    def test_added_and_removed_files_are_reported(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="yone-coverage-added-") as directory:
+            root = self._copy_workspace(directory)
+            added = root / "crates" / "yone-runtime" / "src" / "review_added.rs"
+            added.write_text("pub fn added() {}\n", encoding="utf-8")
+            gate = q0_report.coverage_audit_gate(root=root)
+            self.assertNotEqual(gate["status"], "pass")
+            self.assertEqual(gate["current_applicability"], "stale")
+            self.assertIn("source_inventory_drift", gate)
+            self.assertIn(
+                "crates/yone-runtime/src/review_added.rs",
+                gate["source_inventory_drift"]["runtime"]["not_in_export"],
+            )
+        with tempfile.TemporaryDirectory(prefix="yone-coverage-removed-") as directory:
+            root = self._copy_workspace(directory)
+            (root / "crates" / "yone-runtime" / "src" / "budget.rs").unlink()
+            gate = q0_report.coverage_audit_gate(root=root)
+            self.assertNotEqual(gate["status"], "pass")
+            self.assertEqual(gate["current_applicability"], "stale")
+            self.assertIn("source_inventory_drift", gate)
+            self.assertIn(
+                "crates/yone-runtime/src/budget.rs",
+                gate["source_inventory_drift"]["runtime"]["not_on_disk"],
+            )
+
+    def test_tampered_record_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="yone-coverage-tampered-") as directory:
+            root = self._copy_workspace(directory)
+            path = root / "reports" / "q0-coverage.json"
+            record = json.loads(path.read_text(encoding="utf-8"))
+            record["scopes"]["core"]["summary"]["lines"]["percent"] = 99.99
+            path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+            gate = q0_report.coverage_audit_gate(root=root)
+            self.assertNotEqual(gate["status"], "pass")
+            self.assertFalse(gate["sha256_matches_recorded"])

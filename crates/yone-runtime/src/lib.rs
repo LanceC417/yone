@@ -12,7 +12,15 @@ mod host;
 mod observer;
 mod outbound;
 
-pub use budget::{ResourceSnapshot, DEFAULT_SESSION_LIMIT};
+/// Test-only instrumentation for the engine-owned tracked collection.
+///
+/// This module is compiled only when the "test-support" cargo feature is
+/// enabled, which no production build does. It provides a per-engine barrier
+/// that parks a finished session task before it returns to the accept loop.
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
+pub use budget::{ResourceSnapshot, TrackedSnapshot, DEFAULT_SESSION_LIMIT};
 pub use env::{Elapsed, RuntimeEnv, TokioEnv};
 pub use full::{
     migrate_legacy_config, migrate_legacy_config_with_trust_anchors, FullDnsCacheSnapshot,
@@ -46,7 +54,7 @@ use tokio::task::JoinSet;
 use tokio::time::Duration;
 use yone_core::{Action, Config, Decision, RouteError, RoutePlan, RuleView};
 
-use budget::SessionBudget;
+use budget::{SessionBudget, TrackedLease};
 use observer::ObservationHub;
 use outbound::HandshakeMeter;
 
@@ -591,6 +599,14 @@ impl<E: RuntimeEnv> Engine<E> {
         self.inner.sessions.snapshot()
     }
 
+    /// Development instrumentation for the engine-owned tracked collection:
+    /// configured limit, currently inserted-and-not-yet-reaped tasks, peak,
+    /// waiters and inserted/reaped totals. This is the real collection length
+    /// gate, not an inferred count of live handlers.
+    pub fn tracked(&self) -> TrackedSnapshot {
+        self.inner.sessions.tracked()
+    }
+
     /// Read delivered/dropped/failed observation counts. With no observer the
     /// capacity is zero and events take no queue slot.
     pub fn observations(&self) -> ObservationSnapshot {
@@ -737,6 +753,10 @@ async fn accept_loop<E: RuntimeEnv>(
     let env = inner.env.clone();
     let mut shutdown = Box::pin(shutdown);
     let mut tasks = JoinSet::new();
+    // One gate lease per task that is inserted into `tasks` and not yet
+    // reaped. A task keeps its lease until it actually leaves the collection,
+    // which is a strictly longer lifetime than its session lease.
+    let mut tracked: Vec<TrackedLease> = Vec::new();
     'lifecycle: loop {
         // Reserve only after capacity is available, but count the reservation
         // as active only once an accepted stream attaches to it. Reap completed
@@ -747,9 +767,24 @@ async fn accept_loop<E: RuntimeEnv>(
                 biased;
                 _ = &mut shutdown => break 'lifecycle,
                 completed = tasks.join_next(), if !tasks.is_empty() => {
-                    observe_reaped(&env, completed, &tasks);
+                    observe_reaped(&env, completed, &tasks, &mut tracked);
                 }
                 slot = inner.sessions.reserve() => break slot,
+            }
+        };
+        // Bound the second lifetime as well. A handler that has already dropped
+        // its session lease still occupies the tracked collection until it is
+        // reaped, so admission also waits for a tracked permit and keeps
+        // reaping while it waits. Both permits are held before a stream is
+        // accepted, so no accepted socket is ever stranded outside accounting.
+        let tracked_slot = loop {
+            tokio::select! {
+                biased;
+                _ = &mut shutdown => break 'lifecycle,
+                completed = tasks.join_next(), if !tasks.is_empty() => {
+                    observe_reaped(&env, completed, &tasks, &mut tracked);
+                }
+                tracked_slot = inner.sessions.reserve_tracked() => break tracked_slot,
             }
         };
         // Keep this accept future pinned across reaping branches; only a ready
@@ -761,7 +796,7 @@ async fn accept_loop<E: RuntimeEnv>(
                 biased;
                 _ = &mut shutdown => break 'lifecycle,
                 completed = tasks.join_next(), if !tasks.is_empty() => {
-                    observe_reaped(&env, completed, &tasks);
+                    observe_reaped(&env, completed, &tasks, &mut tracked);
                 }
                 accepted = &mut accept => break accepted,
             }
@@ -780,6 +815,7 @@ async fn accept_loop<E: RuntimeEnv>(
                 let route_snapshot = task_inner.snapshot();
                 let terminal = SessionTerminal::new(inner.clone(), session);
                 let named_route = terminal.named_route.clone();
+                let tracked_lease = tracked_slot.insert();
                 env.spawn_tracked(&mut tasks, async move {
                     // Lease moves into the task and drops only after the
                     // handler future has been dropped on completion/abort.
@@ -810,34 +846,47 @@ async fn accept_loop<E: RuntimeEnv>(
                         },
                     });
                 });
+                tracked.push(tracked_lease);
                 env.observe_tracked_len(tasks.len());
             }
             Err(_) => {
                 drop(slot);
+                drop(tracked_slot);
                 env.yield_now().await;
             }
         }
     }
     tasks.abort_all();
     while let Some(completed) = tasks.join_next().await {
-        observe_reaped(&env, Some(completed), &tasks);
+        observe_reaped(&env, Some(completed), &tasks, &mut tracked);
         if tasks.is_empty() {
             break;
         }
     }
     env.observe_tracked_len(tasks.len());
+    // Every inserted task has been reaped, so no gate lease may remain.
+    debug_assert!(tracked.is_empty(), "unreaped tracked leases at shutdown");
+    tracked.clear();
 }
 
-/// Observe a reaped task result without detaching it. A handler panic has
-/// already been accounted by `SessionTerminal` during unwinding; task
-/// cancellation is attributed by the terminal guard when the task is dropped.
+/// Observe a reaped task result without detaching it, and return exactly one
+/// tracked gate lease for the task that just left the collection. A handler
+/// panic has already been accounted by `SessionTerminal` during unwinding;
+/// task cancellation is attributed by the terminal guard when the task is
+/// dropped.
 fn observe_reaped<E: RuntimeEnv>(
     env: &E,
     completed: Option<Result<(), tokio::task::JoinError>>,
     tasks: &JoinSet<()>,
+    tracked: &mut Vec<TrackedLease>,
 ) {
+    let reaped = completed.is_some();
     if let Some(Err(error)) = completed {
         debug_assert!(error.is_panic() || error.is_cancelled());
+    }
+    if reaped {
+        // Dropping the lease returns one tracked permit and one inserted count.
+        tracked.pop();
     }
     env.observe_tracked_len(tasks.len());
 }
