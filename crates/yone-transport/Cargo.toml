@@ -7,7 +7,7 @@ license.workspace = true
 description = "Reusable async outbound transports for Yone: strict TLS, WebSocket/WSS, Shadowsocks AEAD, Trojan and VLESS."
 
 [dependencies]
-base64 = "0.22.1"
+base64 = "0.23.1"
 hkdf = "0.12.4"
 md5 = "0.7.0"
 ring = "0.17.14"

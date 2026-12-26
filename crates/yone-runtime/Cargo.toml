@@ -13,7 +13,7 @@ description = "Async TCP data plane and lifecycle for Yone."
 test-support = []
 
 [dependencies]
-base64 = "0.22.1"
+base64 = "0.23.1"
 yone-core = { path = "../yone-core" }
 yone-import = { path = "../yone-import" }
 yone-dns = { path = "../yone-dns" }
