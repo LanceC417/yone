@@ -240,6 +240,16 @@ async fn reset_is_explicit_not_eof_or_success<E: AbortStream>(env: E) {
         aborted_connection(&write_error),
         "pending write must observe an explicit disconnect, got {write_error}"
     );
+    let again = client.write(b"after-reset").await.unwrap_err();
+    assert!(aborted_connection(&again));
+
+    // A failing write can consume the pending TCP reset on Linux. Use a
+    // fresh connection to test the read as the first operation after reset.
+    // Neither a successful write nor a clean EOF is a valid first result.
+    let (mut client, server) = connected(&env).await;
+    let (waker, _) = counting_waker();
+    let _ = fill_until_pending(&mut client, &waker);
+    env.abort_stream(server);
     let mut scratch = [0u8; 64];
     let read = env
         .timeout(BOUNDED_WAIT, client.read(&mut scratch))
@@ -250,8 +260,6 @@ async fn reset_is_explicit_not_eof_or_success<E: AbortStream>(env: E) {
         aborted_connection(&read_error),
         "read must observe an explicit reset/disconnect, got {read_error}"
     );
-    let again = client.write(b"after-reset").await.unwrap_err();
-    assert!(aborted_connection(&again));
 }
 
 async fn cancelled_accept_does_not_consume_a_connection<E: RuntimeEnv>(env: E) {

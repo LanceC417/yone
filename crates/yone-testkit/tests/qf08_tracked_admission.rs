@@ -347,12 +347,19 @@ async fn every_admission_reaches_one_terminal_state_and_fault_hits_are_unchanged
         assert_eq!((stopped.stats.accepted, stopped.stats.active), (6, 0));
         assert!(conserved(&stopped.stats), "{:?}", stopped.stats);
 
+        // stop joins handlers, but the FIFO observer runs on its own thread.
+        // Wait for its stop marker under the enclosing timeout so we also
+        // catch duplicate finishes queued after the sixth session.
         let mut finished = Vec::new();
-        while let Ok(event) = rx.try_recv() {
-            if let RuntimeObservation::SessionFinished { session, .. } = event {
-                finished.push(session);
+        loop {
+            match rx.recv().await.expect("observer closed before stop") {
+                RuntimeObservation::SessionFinished { session, .. } => finished.push(session),
+                RuntimeObservation::RuntimeStopped => break,
+                RuntimeObservation::RuntimeStarted { .. } => {}
             }
         }
+        let observations = engine.observations();
+        assert_eq!((observations.dropped, observations.failed), (0, 0));
         finished.sort_unstable();
         assert_eq!(
             finished,
