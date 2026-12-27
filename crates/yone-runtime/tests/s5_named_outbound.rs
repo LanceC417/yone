@@ -60,18 +60,23 @@ async fn wait_stats(
     let deadline = Instant::now() + IO;
     loop {
         let status = engine.status();
-        if predicate(&status.stats) {
-            assert_eq!(status.stats.active, 0, "{what}: active retained");
-            assert_eq!(engine.resources().active, 0, "{what}: lease retained");
+        // The handler records its outcome before its session lease drops.
+        // Require both snapshots to settle within the original deadline.
+        let resources = engine.resources();
+        if predicate(&status.stats)
+            && status.stats.active == 0
+            && resources.active == 0
+            && resources.released_total == status.stats.accepted
+        {
             assert_eq!(
-                engine.resources().acquired_total,
-                engine.resources().released_total
+                resources.acquired_total, resources.released_total,
+                "{what}: lease accounting mismatch"
             );
             return status.stats;
         }
         assert!(
             Instant::now() < deadline,
-            "{what}: timeout {:?}",
+            "{what}: sessions did not settle: {:?}, {resources:?}",
             status.stats
         );
         tokio::task::yield_now().await;
