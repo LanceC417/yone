@@ -23,7 +23,7 @@ The CI definition adds an exact-1.88 MSRV job and a pinned `cargo-audit` check o
 Do not open a public issue containing exploit details, credentials, real node subscriptions, private keys, customer data, or unredacted logs. If a secret is exposed, treat it as compromised and rotate it with its issuer; deleting a message is not enough.
 
 1. If GitHub shows **Report a vulnerability** under this repository's Security tab, use that private vulnerability-reporting flow.
-2. If that flow is unavailable, contact the project owner or an existing maintainer through the private channel already used to give you repository access, and ask for a private security channel. No security email address or PGP key is currently published; do not guess an address or publish exploit details while requesting a channel.
+2. If that flow is unavailable, contact the project owner or an existing maintainer through an existing private channel or a public request containing no incident details, and ask for a private security channel. No security email address or PGP key is currently published; do not guess an address or publish exploit details while requesting a channel.
 
 A useful report includes:
 

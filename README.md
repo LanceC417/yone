@@ -2,13 +2,15 @@ English | [简体中文](README.zh-CN.md)
 
 # Yone
 
+[Build and verification](#build-and-verification) · [Security](SECURITY.md) · [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE)
+
 Yone is an independently developed Rust-native network proxy kernel. It aims to support mainstream platforms and diverse device classes through a shared, testable core. It is not a Rust port of mihomo: public specifications, observable behavior, and ecosystem test vectors inform an independent implementation.
 
 The workspace contains eight crates, the C ABI v1 header, the local `yone` CLI, demonstration configuration, verification scripts, and bilingual documentation. It does not contain a GUI, operating-system VPN/TUN service, mobile adapter, or production deployment package.
 
 ## Current status
 
-The latest release recorded by this documentation baseline is **v0.2.0 (2026-12-23)**, validated locally in the private repository. It is not an open-source announcement or proof of remote interoperability. The historical annotated tag `v0.1.0` remains immutable; its limited baseline is preserved below. See the [changelog](CHANGELOG.md) and [release policy](.github/RELEASING.md).
+The latest release recorded by this documentation baseline is **v0.2.0 (2026-12-23)**, validated locally. The [source tag](https://github.com/LanceC417/yone/tree/v0.2.0) has no GitHub Release assets. Local tests do not establish remote interoperability. The historical annotated tag `v0.1.0` remains immutable; its limited baseline is preserved below. See the [changelog](CHANGELOG.md) and [release policy](.github/RELEASING.md).
 
 Yone remains early-stage software. No independent security audit, external compliance certification, production-readiness assurance, real-remote interoperability result, or mobile/OHOS device validation is claimed. The test foundation is incomplete. See [SECURITY.md](SECURITY.md) for reporting and support boundaries and the [ADR index](docs/en/adr/index.md) for dated decisions, including rejected proposals.
 

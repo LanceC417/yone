@@ -2,7 +2,7 @@ name: Release draft artifacts (non-publishing)
 
 # Manual draft only: this workflow never creates a tag, a GitHub Release,
 # a registry package, or an announcement, and never changes visibility.
-# Publishing from this private repository requires a separate explicit owner
+# Publishing from this repository requires a separate explicit owner
 # decision after approval, review, and the manual signed-tag procedure in
 # .github/RELEASING.md.
 on:

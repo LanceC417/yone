@@ -2,13 +2,15 @@
 
 # Yone
 
+[构建与验证](#构建与验证) · [安全反馈](SECURITY.md) · [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE)
+
 Yone 是独立开发的 Rust 原生网络代理内核，目标是通过共享且可测试的核心支持主流平台和多种设备形态。它不是 mihomo 的 Rust 移植版：项目参考公开规范、可观察行为与生态测试向量，进行独立实现。
 
 本 workspace 包含八个 crate、C ABI v1 头文件、本地 `yone` CLI、演示配置、验证脚本和双语文档；不包含 GUI、操作系统 VPN/TUN 服务、移动端适配器或生产部署包。
 
 ## 当前状态
 
-本文档基线记录的最新发布为 **v0.2.0（2026-12-23）**，已在私有仓库内完成本地验证。这不是开源公告，也不证明真实远端互通。历史带注释标签 `v0.1.0` 保持不可变，其有限基线仍在下方保留。详见[变更日志](CHANGELOG.zh-CN.md)与[发布政策](.github/RELEASING.md)。
+本文档基线记录的最新发布为 **v0.2.0（2026-12-23）**，已完成本地验证。[源码标签](https://github.com/LanceC417/yone/tree/v0.2.0) 暂无配套 GitHub Release 产物。本地验证不能证明真实远端互通。历史带注释标签 `v0.1.0` 保持不可变，其有限基线仍在下方保留。详见[变更日志](CHANGELOG.zh-CN.md)与[发布政策](.github/RELEASING.md)。
 
 Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认证、保证生产就绪、取得真实远端互通结果或验证移动端/OHOS 真机。测试底座尚未完成。报告与支持边界见 [SECURITY.md](SECURITY.md)，带日期的决定（含被拒绝提案）见 [ADR 索引](docs/zh-CN/adr/index.md)。
 
