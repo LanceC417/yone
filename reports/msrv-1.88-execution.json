@@ -28,12 +28,12 @@
   },
   "source_binding": {
     "algorithm": "yone.workspace-source.v1",
-    "sha256": "bb12a6b68f4adc03bbb1d8fda759ee86ed395792dab9ea4f473b8c20c63cf2c3",
+    "sha256": "33d7c529dc16fa2689ac210c2ff3ada3e6ccacdb3df96a5333c1887f667974d3",
     "files": [
       {
         "path": "Cargo.lock",
-        "sha256": "906616719fcc8fab61c822b3b6404a21388be942da9507ef24f24a3156f808c6",
-        "bytes": 32586
+        "sha256": "0c1b89489f0cdc17fa6652215a28c041623a23cea2d660920a1a4b9fc3538cb1",
+        "bytes": 32527
       },
       {
         "path": "Cargo.toml",
@@ -212,7 +212,7 @@
       },
       {
         "path": "crates/yone-dns/Cargo.toml",
-        "sha256": "79fcec830d28b07da980ff85e205ed901cb857685ce590b7237bd15711ba71f2",
+        "sha256": "6b76f9bfae00d5d94417cd5f1c8a090c58c0cacb21e57da66739046e544584e2",
         "bytes": 849
       },
       {
@@ -517,7 +517,7 @@
       },
       {
         "path": "crates/yone-runtime/Cargo.toml",
-        "sha256": "030a56262e3a2d648a046517cc6c8d16b45588a11c235ba910d09e8e52df9b87",
+        "sha256": "c6dab3e1c943126e555be95dd3891d970ba1b69b7db9c02e86f654498705dcab",
         "bytes": 985
       },
       {
@@ -972,8 +972,8 @@
       },
       {
         "path": "crates/yone-transport/Cargo.toml",
-        "sha256": "4c5a95592e5840e4213a3828c6e70d989f19e84a340dfe7bf1210909fb200d26",
-        "bytes": 740
+        "sha256": "58cdb91f07b8ed45d469dfaac8e4e660184405910588c4b9bbd0e89927010e33",
+        "bytes": 738
       },
       {
         "path": "crates/yone-transport/README.md",

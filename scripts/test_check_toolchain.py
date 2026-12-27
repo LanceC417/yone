@@ -439,6 +439,7 @@ class CurrentRepositoryTests(unittest.TestCase):
             ("icu_properties", "2.4.0", "1.88"),
             ("icu_properties_data", "2.4.0", "1.88"),
             ("icu_provider", "2.4.0", "1.88"),
+            ("sha2", "0.11.3", "1.88"),
         ], result["witnesses"])
         active_rustc = checker.parse_version(result["active_rustc"], "active rustc")
         active_cargo = checker.parse_version(result["active_cargo"], "active cargo")
