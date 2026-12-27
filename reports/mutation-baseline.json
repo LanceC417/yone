@@ -404,7 +404,7 @@
       ],
       "source_binding": {
         "algorithm": "yone.mutation-source.v1",
-        "sha256": "5c1cc7d821bd82f5f26144fcecd8b31e724f058f44976a5b6ca6a612d0703aec",
+        "sha256": "5973265109c445790b6cd116e96261f72931f3ddf92f6152e8c4415ab403ea54",
         "files": [
           {
             "path": "crates/yone-runtime/examples/interop_host.rs",
@@ -588,8 +588,8 @@
           },
           {
             "path": "crates/yone-runtime/tests/qf09_tokio_http_relay.rs",
-            "sha256": "418ff28f91c0f265c14b7126ddbf1f5257026037bd1e7c02cc6f08dc0471b056",
-            "bytes": 20448
+            "sha256": "aa9e5f1418bf18586d5054a2dc4ace48b5e9c1ed5456d292e75348e5780d6429",
+            "bytes": 20498
           },
           {
             "path": "crates/yone-runtime/tests/runtime_dns.rs",
@@ -603,8 +603,8 @@
           },
           {
             "path": "crates/yone-runtime/tests/s5_manual_select_runtime.rs",
-            "sha256": "3f5776c5c752a30cb0a331eee7210a33daf7f774efa28f0794800e001fda0104",
-            "bytes": 13815
+            "sha256": "10295efc2a85ff04488427e1366e68755fd66d7355208b3bcfcbcba8e18e46d1",
+            "bytes": 14055
           },
           {
             "path": "crates/yone-runtime/tests/s5_named_accounting.rs",
@@ -613,23 +613,23 @@
           },
           {
             "path": "crates/yone-runtime/tests/s5_named_failures.rs",
-            "sha256": "5b8890927480fe5569ea0305a14066e11ede5ed203c7e640f18fde8e9bfbf3a3",
-            "bytes": 27284
+            "sha256": "82f4d37b313a02a8ebd7e99d0be35d4a60edb7daefc8068cccda40b251e7fa23",
+            "bytes": 27524
           },
           {
             "path": "crates/yone-runtime/tests/s5_named_flows.rs",
-            "sha256": "8f7a546f840055feb9cdd5a6bac4b0fc598d404f3fa8ecf63ec14bbb1a2c6fc6",
-            "bytes": 17631
+            "sha256": "fb24ecc3e4b9dcc97483b59d6a54aed81904b66060aec8aeaaf0f95a1bc95ea4",
+            "bytes": 17871
           },
           {
             "path": "crates/yone-runtime/tests/s5_named_matrix.rs",
-            "sha256": "31cc8b21f3ec4f035c48b3ef9e0d9aa4deb31d599b67ead54b524c22f757cee9",
-            "bytes": 26128
+            "sha256": "e623e16fc70c7e85b630e49ba80addaca3887d06735b5c531c1da4d7f5d3a87d",
+            "bytes": 26368
           },
           {
             "path": "crates/yone-runtime/tests/s5_named_outbound.rs",
-            "sha256": "2b928deabb8cf25cd27de8c95e5a1d72b6221cac6c84f74b24fef3662acb8d03",
-            "bytes": 30253
+            "sha256": "266ab3f32e5fae119d716671c37c00f9ff5adc3257760b51e99dfc77fec8097a",
+            "bytes": 30492
           },
           {
             "path": "crates/yone-runtime/tests/s5_named_plain_http.rs",
@@ -638,8 +638,8 @@
           },
           {
             "path": "crates/yone-runtime/tests/s5_named_timers.rs",
-            "sha256": "9602b6b9c5e14e017f256834d9c56e1768240116493f8e5c5560de31274df9a5",
-            "bytes": 18297
+            "sha256": "da0cd4fbbf0292b5a953d55af88271eb73cff1ef0d48f4cdbd4645d4f370813e",
+            "bytes": 18536
           },
           {
             "path": "crates/yone-runtime/tests/s5_observer_exit.rs",
