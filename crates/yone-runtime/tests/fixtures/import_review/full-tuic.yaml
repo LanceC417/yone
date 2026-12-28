@@ -1,0 +1,17 @@
+yone-profile: full-v2
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+proxies:
+  - name: node-a
+    type: tuic
+    server: 127.0.0.1
+    port: 18390
+    uuid: 33333333-3333-4333-8333-333333333333
+    password: SYNTH_TUIC_PASSWORD
+    sni: tuic.example.test
+rules:
+  - DOMAIN,example.test,node-a
+  - MATCH,node-a

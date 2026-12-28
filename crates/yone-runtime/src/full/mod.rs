@@ -10,6 +10,7 @@ mod dns;
 mod dns_control;
 mod health;
 mod import_apply;
+mod import_review;
 mod migrate;
 mod session;
 mod stats;
@@ -24,6 +25,12 @@ pub use health::{
     MAX_ON_DEMAND_PROBES_PER_GROUP,
 };
 pub use import_apply::{ImportApplyReceipt, ImportCollisionPolicy};
+pub use import_review::{
+    compatibility_matrix, review_config, review_import, review_input, CompatibilityMatrix,
+    MatrixFeature, MatrixLimit, MatrixProtocol, ReviewCounts, ReviewDiff, ReviewDisposition,
+    ReviewFeature, ReviewFinding, ReviewNode, ReviewReport, COMPATIBILITY_MATRIX_SCHEMA,
+    IMPORT_REVIEW_SCHEMA,
+};
 pub use migrate::{migrate_legacy_config, migrate_legacy_config_with_trust_anchors};
 pub use stats::{FullGroupStats, FullNodeStats, FullProtocolStats, FullStatsSnapshot};
 

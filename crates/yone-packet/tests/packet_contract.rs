@@ -926,37 +926,43 @@ fn owner_thread_unwind_drops_session_and_wakes_peer() {
 
 #[test]
 fn blocked_io_barrier_panics_on_terminated_or_unreachable_state() {
-    let (mut host, kernel) = link(30, MTU_1400, 1);
-    let control = host.control();
-    let unreachable_read =
-        panic::catch_unwind(AssertUnwindSafe(|| control.wait_for_blocked_readers(3)));
-    assert!(unreachable_read.is_err());
-    let unreachable_write =
-        panic::catch_unwind(AssertUnwindSafe(|| control.wait_for_blocked_writers(3)));
-    assert!(unreachable_write.is_err());
-    assert_eq!(host.close(), CloseOutcome::Closed);
-    let closed_read = panic::catch_unwind(AssertUnwindSafe(|| control.wait_for_blocked_readers(1)));
-    assert!(closed_read.is_err());
-    let closed_write =
-        panic::catch_unwind(AssertUnwindSafe(|| control.wait_for_blocked_writers(1)));
-    assert!(closed_write.is_err());
-    assert_eq!(control.snapshot().blocked_readers, 0);
-    assert_eq!(control.snapshot().blocked_writers, 0);
-    drop(kernel);
-    drop(host);
+    with_watchdog(
+        "blocked_io_barrier_panics_on_terminated_or_unreachable_state",
+        || {
+            let (mut host, kernel) = link(30, MTU_1400, 1);
+            let control = host.control();
+            let unreachable_read =
+                panic::catch_unwind(AssertUnwindSafe(|| control.wait_for_blocked_readers(3)));
+            assert!(unreachable_read.is_err());
+            let unreachable_write =
+                panic::catch_unwind(AssertUnwindSafe(|| control.wait_for_blocked_writers(3)));
+            assert!(unreachable_write.is_err());
+            assert_eq!(host.close(), CloseOutcome::Closed);
+            let closed_read =
+                panic::catch_unwind(AssertUnwindSafe(|| control.wait_for_blocked_readers(1)));
+            assert!(closed_read.is_err());
+            let closed_write =
+                panic::catch_unwind(AssertUnwindSafe(|| control.wait_for_blocked_writers(1)));
+            assert!(closed_write.is_err());
+            assert_eq!(control.snapshot().blocked_readers, 0);
+            assert_eq!(control.snapshot().blocked_writers, 0);
+            drop(kernel);
+            drop(host);
 
-    let (mut host2, kernel2) = link(31, MTU_1400, 1);
-    let control2 = host2.control();
-    control2.cancel_generation();
-    let cancelled_read =
-        panic::catch_unwind(AssertUnwindSafe(|| control2.wait_for_blocked_readers(1)));
-    assert!(cancelled_read.is_err());
-    let cancelled_write =
-        panic::catch_unwind(AssertUnwindSafe(|| control2.wait_for_blocked_writers(1)));
-    assert!(cancelled_write.is_err());
-    assert_eq!(host2.close(), CloseOutcome::Closed);
-    drop(kernel2);
-    drop(host2);
+            let (mut host2, kernel2) = link(31, MTU_1400, 1);
+            let control2 = host2.control();
+            control2.cancel_generation();
+            let cancelled_read =
+                panic::catch_unwind(AssertUnwindSafe(|| control2.wait_for_blocked_readers(1)));
+            assert!(cancelled_read.is_err());
+            let cancelled_write =
+                panic::catch_unwind(AssertUnwindSafe(|| control2.wait_for_blocked_writers(1)));
+            assert!(cancelled_write.is_err());
+            assert_eq!(host2.close(), CloseOutcome::Closed);
+            drop(kernel2);
+            drop(host2);
+        },
+    );
 }
 
 #[test]

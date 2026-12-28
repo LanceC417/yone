@@ -139,6 +139,8 @@ pub struct ImportReport {
     pub inner_format: Option<ImportFormat>,
     /// Validated nodes in source order with unique names.
     pub nodes: Vec<ImportedNode>,
+    /// Original zero-based item positions of `nodes` before rejected entries were skipped.
+    pub source_indices: Vec<usize>,
     /// Rejected entries in collect mode (always empty in strict mode).
     pub rejected: Vec<RejectedItem>,
 }
@@ -235,10 +237,14 @@ pub fn import_subscription_with_options(
     };
 
     let mut nodes = Vec::new();
+    let mut source_indices = Vec::new();
     let mut rejected = Vec::new();
     for (index, item) in items.into_iter().enumerate() {
         match item {
-            Ok(node) => nodes.push(node),
+            Ok(node) => {
+                nodes.push(node);
+                source_indices.push(index);
+            }
             Err(error) => match options.item_error_policy {
                 ItemErrorPolicy::RejectAll => return Err(error),
                 ItemErrorPolicy::Collect => rejected.push(RejectedItem { index, error }),
@@ -259,8 +265,185 @@ pub fn import_subscription_with_options(
         base64_layers: layers,
         inner_format,
         nodes,
+        source_indices,
         rejected,
     })
+}
+
+/// Parsed top-level facts used by the offline reviewer to classify a
+/// configuration document without guessing from individual lines.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DocumentFacts {
+    pub keys: Vec<String>,
+    pub nonempty_keys: Vec<String>,
+    pub tun_enabled: bool,
+    pub allow_lan_enabled: bool,
+}
+
+/// Decoded payload class before item parsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PayloadClass {
+    /// A structured document with fields beyond a bare `proxies` list.
+    Config { decoded: String, base64_layers: u8 },
+    /// A node-only payload (URI list, SIP008, or a single `proxies` mapping).
+    Subscription,
+}
+
+/// Bounded decode plus structural classification of one import/review payload.
+/// Structured YAML/JSON maps with configuration marker keys are configuration
+/// documents; bare `proxies`, SIP008 JSON and URI lists remain node imports.
+pub fn classify_payload(input: &[u8]) -> Result<PayloadClass, ImportError> {
+    if input.len() > MAX_INPUT_BYTES {
+        return Err(ImportError::InputTooLarge);
+    }
+    if input.is_empty() {
+        return Err(ImportError::EmptyInput);
+    }
+    let text = std::str::from_utf8(input).map_err(|_| ImportError::InvalidUtf8)?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    validate_controls(text)?;
+    if trim_ascii(text).is_empty() {
+        return Err(ImportError::EmptyInput);
+    }
+    let mut layers: u8 = 0;
+    let mut current = text.to_owned();
+    loop {
+        let trimmed = trim_ascii(&current);
+        if trimmed.is_empty() {
+            return Err(ImportError::EmptyInput);
+        }
+        if trimmed.starts_with('{')
+            || trimmed.starts_with('[')
+            || structured::looks_like_yaml(trimmed)
+        {
+            break;
+        }
+        if base64::looks_like_base64_wrapper(trimmed) {
+            if layers >= MAX_BASE64_LAYERS {
+                return Err(ImportError::Base64NestingLimit);
+            }
+            let decoded = base64::decode_base64(trimmed)?;
+            layers += 1;
+            let decoded_text = String::from_utf8(decoded).map_err(|_| ImportError::InvalidUtf8)?;
+            let decoded_text = decoded_text
+                .strip_prefix('\u{feff}')
+                .unwrap_or(&decoded_text);
+            validate_controls(decoded_text)?;
+            if trim_ascii(decoded_text).is_empty() {
+                return Err(ImportError::EmptyInput);
+            }
+            current = decoded_text.to_owned();
+            continue;
+        }
+        break;
+    }
+    let trimmed = trim_ascii(&current);
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        let is_configuration = match structured::parse_json_document(trimmed) {
+            Ok(structured::Val::Map(entries)) => entries.iter().any(|(key, _)| {
+                matches!(
+                    key.to_ascii_lowercase().as_str(),
+                    "yone-profile"
+                        | "mode"
+                        | "mixed-port"
+                        | "bind-address"
+                        | "allow-lan"
+                        | "log-level"
+                        | "rules"
+                        | "dns"
+                        | "tun"
+                        | "listeners"
+                        | "authentication"
+                        | "rule-providers"
+                        | "proxy-providers"
+                        | "select-groups"
+                )
+            }),
+            _ => false,
+        };
+        if !is_configuration {
+            return Ok(PayloadClass::Subscription);
+        }
+        return Ok(PayloadClass::Config {
+            decoded: current,
+            base64_layers: layers,
+        });
+    }
+    if structured::looks_like_yaml(trimmed) {
+        let is_bare_proxies = match structured::parse_yaml_document(trimmed) {
+            Ok(structured::Val::Map(entries)) => {
+                entries.len() == 1 && entries[0].0.eq_ignore_ascii_case("proxies")
+            }
+            _ => false,
+        };
+        if !is_bare_proxies {
+            return Ok(PayloadClass::Config {
+                decoded: current,
+                base64_layers: layers,
+            });
+        }
+    }
+    Ok(PayloadClass::Subscription)
+}
+
+/// Extract semantic top-level facts from a structured YAML or JSON document.
+/// Returns `None` when the document cannot be parsed structurally; callers
+/// must then fall back to their existing fail-closed error path rather than
+/// guessing permissions from raw lines.
+pub fn semantic_document_facts(source: &str) -> Option<DocumentFacts> {
+    let trimmed = trim_ascii(source.strip_prefix('\u{feff}').unwrap_or(source));
+    let value = if trimmed.starts_with('{') {
+        structured::parse_json_document(trimmed).ok()?
+    } else {
+        structured::parse_yaml_document(trimmed).ok()?
+    };
+    let entries = match value {
+        structured::Val::Map(entries) => entries,
+        _ => return None,
+    };
+    let mut facts = DocumentFacts::default();
+    for (key, value) in &entries {
+        let lower = key.to_ascii_lowercase();
+        facts.keys.push(lower.clone());
+        if !value_is_empty(value) {
+            facts.nonempty_keys.push(lower.clone());
+        }
+        if lower == "tun" {
+            facts.tun_enabled = match value {
+                structured::Val::Map(fields) => fields
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("enable"))
+                    .is_some_and(|(_, enabled)| truthy(enabled)),
+                other => truthy(other),
+            };
+        } else if lower == "allow-lan" {
+            facts.allow_lan_enabled = truthy(value);
+        }
+    }
+    Some(facts)
+}
+
+fn value_is_empty(value: &structured::Val) -> bool {
+    match value {
+        structured::Val::Null => true,
+        structured::Val::Str(text) => text.is_empty(),
+        structured::Val::Seq(items) => items.is_empty(),
+        structured::Val::Map(entries) => entries.is_empty(),
+        _ => false,
+    }
+}
+
+fn truthy(value: &structured::Val) -> bool {
+    match value {
+        structured::Val::Bool(flag) => *flag,
+        structured::Val::Int(number) => *number != 0,
+        structured::Val::UInt(number) => *number != 0,
+        structured::Val::Str(text) => matches!(
+            text.to_ascii_lowercase().as_str(),
+            "true" | "yes" | "on" | "1"
+        ),
+        _ => false,
+    }
 }
 
 fn trim_ascii(s: &str) -> &str {

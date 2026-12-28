@@ -1,0 +1,18 @@
+yone-profile: full-v2
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+proxies:
+  - name: node-a
+    type: vless
+    server: 127.0.0.1
+    port: 18390
+    uuid: 11111111-1111-4111-8111-111111111111
+    tls: true
+    sni: vless.example.test
+    network: tcp
+rules:
+  - DOMAIN,example.test,node-a
+  - MATCH,node-a

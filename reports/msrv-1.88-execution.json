@@ -6,30 +6,30 @@
   "host": "aarch64-apple-darwin",
   "command": "cargo test --workspace --locked --offline",
   "network_mode": "offline",
-  "toolchain_isolation": "exact 1.88.0 installed as a separate rustup toolchain and selected only for this run via RUSTUP_TOOLCHAIN; dedicated cargo target directory with logical label 'isolated-msrv-r1-target' outside the repository; the local path is deliberately not recorded",
+  "toolchain_isolation": "exact 1.88.0 installed as a separate rustup toolchain and selected only for this run via RUSTUP_TOOLCHAIN; dedicated cargo target directory with logical label 'isolated-msrv-record-target' outside the repository; the local path is deliberately not recorded",
   "status": "passed",
   "exit_code": 0,
-  "suites": 107,
+  "suites": 109,
   "doc_test_suites": 9,
   "totals": {
-    "passed": 866,
+    "passed": 887,
     "failed": 0,
     "ignored": 0
   },
   "packages": {
-    "yone-cli": 26,
+    "yone-cli": 33,
     "yone-core": 188,
     "yone-dns": 39,
     "yone-ffi": 59,
     "yone-import": 33,
     "yone-packet": 19,
-    "yone-runtime": 306,
+    "yone-runtime": 320,
     "yone-testkit": 119,
     "yone-transport": 77
   },
   "source_binding": {
     "algorithm": "yone.workspace-source.v1",
-    "sha256": "8b86fe9cbbb9ce2188cb57435a0515c702c8b186f1136aa578c7605c6dbbe3a0",
+    "sha256": "cf6e97963024a293a1b4d61d6f11abdcda9fb4c5fc668b11f217aa277f8b3709",
     "files": [
       {
         "path": "Cargo.lock",
@@ -58,13 +58,18 @@
       },
       {
         "path": "crates/yone-cli/src/main.rs",
-        "sha256": "795f01f5cc10004bf2bacd8866848e69183a8f5eacb36255615039f5e564eb6e",
-        "bytes": 18331
+        "sha256": "8c8c642cf2c99b6d3ecde1f47b07df4c6d414b03462bbb33cb5a2e8151de7a94",
+        "bytes": 20783
       },
       {
         "path": "crates/yone-cli/src/operator.rs",
         "sha256": "b44fcbd9118afbc20a13aad57e36f04d05bd277675e4b6d113b5d4ebd7ad7eb2",
         "bytes": 2905
+      },
+      {
+        "path": "crates/yone-cli/tests/review_cli.rs",
+        "sha256": "5c448a86eca14c24c0984333c4e4527295866f9442eaec578c6c40f767d190ab",
+        "bytes": 21066
       },
       {
         "path": "crates/yone-core/Cargo.toml",
@@ -473,8 +478,8 @@
       },
       {
         "path": "crates/yone-import/src/lib.rs",
-        "sha256": "c0eae1e45b12e9005507a3b066521232773f6601ef02ff7df6f69a3710b813d2",
-        "bytes": 12245
+        "sha256": "c2f2d1c7d7db6fdaef762405869b075cf708b51cd8246264d9c96f8cda9f3296",
+        "bytes": 18921
       },
       {
         "path": "crates/yone-import/src/model.rs",
@@ -528,8 +533,8 @@
       },
       {
         "path": "crates/yone-packet/tests/packet_contract.rs",
-        "sha256": "1305063e2c654e65e42b711a702da1a4235c58b59146a970b56f10921b429ff4",
-        "bytes": 41746
+        "sha256": "bba4142a0c9fcf30397533cbeac32ca656f35de14252fe7b5c75350b47917b9c",
+        "bytes": 42124
       },
       {
         "path": "crates/yone-runtime/Cargo.toml",
@@ -578,8 +583,13 @@
       },
       {
         "path": "crates/yone-runtime/src/full/import_apply.rs",
-        "sha256": "32513f59622931575ff79486bedb8d03c3072a512e8ded0a573bf830cec9a889",
-        "bytes": 21106
+        "sha256": "860c3ce8dedfef27d0162d11f787572e1d0cb92c2e63f4eb9dad9b002ecfb835",
+        "bytes": 21139
+      },
+      {
+        "path": "crates/yone-runtime/src/full/import_review.rs",
+        "sha256": "01b31aecba798cf44889e49b6361e02ad4d34e9afe2ce95107868418aaf5c58a",
+        "bytes": 110914
       },
       {
         "path": "crates/yone-runtime/src/full/migrate.rs",
@@ -588,8 +598,8 @@
       },
       {
         "path": "crates/yone-runtime/src/full/mod.rs",
-        "sha256": "ea7b2ac871e2fb69550a1a21350daa1fb07dd06c7ae9c8fe63be0fe92365c049",
-        "bytes": 56602
+        "sha256": "18c52350f660655739e88b16fcaf12575055d7497011d76b1c6bfc6fbc3dfd15",
+        "bytes": 56948
       },
       {
         "path": "crates/yone-runtime/src/full/session.rs",
@@ -613,8 +623,8 @@
       },
       {
         "path": "crates/yone-runtime/src/lib.rs",
-        "sha256": "51ec1de9b02f88d89938c35b8d17645476f3d15851a654938eba68184abcf29d",
-        "bytes": 82545
+        "sha256": "2cf76bee7422f0d8afcffafd6eea74b6447e2305d53ba41f3e82b4166528817d",
+        "bytes": 82840
       },
       {
         "path": "crates/yone-runtime/src/observer.rs",
@@ -635,6 +645,251 @@
         "path": "crates/yone-runtime/src/test_support.rs",
         "sha256": "ab1c8b999b2a524d5d869317be6d45216d41f999dc6ef4cbb9a3bb6d823500e3",
         "bytes": 5466
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/auth-enabled.yaml",
+        "sha256": "d460b9eaf9edf75e21b3f647f39fb3fe7220d868a7c19aedee19e9670105e6d2",
+        "bytes": 347
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/dns-disabled.yaml",
+        "sha256": "8afdfd46186ba96684b54ca8e7db142c5763058730428e32e43782555927b8fa",
+        "bytes": 313
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/dns-enabled.yaml",
+        "sha256": "79e78ea2cb4125ebf5ed9bb2f0081261e7273e9f9329952b1114ed81418b2417",
+        "bytes": 340
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-anytls.yaml",
+        "sha256": "19206a07b9915c3007b72ab3bf6e687f01aee1b0cc33476775a68ca16745d091",
+        "bytes": 305
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-http.yaml",
+        "sha256": "7ec6d317a72625eff1c52abd1d85afa5c76896c080efaa12bb62892b8144da4a",
+        "bytes": 292
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-hysteria2.yaml",
+        "sha256": "08a7977e46a9ed21a8dabc366b2f0382637d6e76ffeb74b808647f2b194da3d4",
+        "bytes": 302
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-socks5.yaml",
+        "sha256": "8dd63e37f75e1bc8635151f2141aaeab716002a97a90d18d1b07d641c1a2627e",
+        "bytes": 293
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-ss.yaml",
+        "sha256": "965db646f3a2d53aacbf89d719a30ab9da335cba1f782e51ec3934e28715d812",
+        "bytes": 292
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-trojan.yaml",
+        "sha256": "0fc19071ffd6fb2e2859472f7e0d81b304c0706b1cf9297ba9743ac5b3b50d43",
+        "bytes": 319
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-tuic.yaml",
+        "sha256": "820097e796b7fa926a87cfd150858db8b495933a9857fc65e96da6cc96ac061e",
+        "bytes": 346
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-vless.yaml",
+        "sha256": "b5a31a08a6965615126b00e2f71576a308a3b2507ceabefe9ddef4dc8a357f47",
+        "bytes": 345
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-vmess.yaml",
+        "sha256": "4e31bccf67e3a6cf9117062a624e715f123d9c4ad6ed1b016ab14b8e00908d48",
+        "bytes": 318
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/full-wireguard.yaml",
+        "sha256": "0e222239df308eed460a226ba4451d74291359ffc8e3d079f0bbbe6482e04b83",
+        "bytes": 336
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/host-external-controller.yaml",
+        "sha256": "b41bbd5149dd7e0539da46e2f78a2375f49c6ffe47012db5b78e8b88b67440be",
+        "bytes": 329
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/host-rule-providers.yaml",
+        "sha256": "d93a6287190602817cd9259d843279d5c23c2e1731eea172fd55a527401562c4",
+        "bytes": 393
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/host-tun-enabled.yaml",
+        "sha256": "cd15c5899a3831bef3d1153ab0d66bdadc43c895ee5ea1836d430499b5edcadb",
+        "bytes": 312
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/legacy-direct.yaml",
+        "sha256": "6da81a37cdf672ca27c5cfab7ba45b0e0acb6e7359b0480902f07730b1d02b76",
+        "bytes": 51
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/legacy-named.yaml",
+        "sha256": "4692420fedccbba65b0b7dc34089de05c95287ea61fc447c5ffd4e65257862e7",
+        "bytes": 212
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/manifest.json",
+        "sha256": "c57240b0cd9349526c1e592e3a7836b49ee0aef390d82d7bd02e999183774d4b",
+        "bytes": 147662
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-allow-lan.yaml",
+        "sha256": "04470a1122101f2a01f5641a170adc77e769749aa32c8c54c143166fc3188947",
+        "bytes": 291
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-bad-yaml.yaml",
+        "sha256": "a7aedea57c6ed71175d0754e4aa991bafe0844cd9a5f552adc17b8c7fe141e5a",
+        "bytes": 33
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-http-skip-verify.yaml",
+        "sha256": "2c3e0f380b962cf8bfbc4dbed0acee0db678036e3b0aa7f26ab1f699928be4e3",
+        "bytes": 360
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-invalid-port.yaml",
+        "sha256": "e0f517a25a919630b5a15139c290ef69302f18230ed6fff9ddf12d360a1ad19d",
+        "bytes": 292
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-name-chinese.yaml",
+        "sha256": "67f1e384296969e5eae51d2c02ca2a01994ebc0590148ecb2e38bfda8f2a74b8",
+        "bytes": 301
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-name-space.yaml",
+        "sha256": "dd112b67d2d60b8446505cfcd82abd736b92f57f12b12b56fd3b4ff61983fa1f",
+        "bytes": 319
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-redir-port.yaml",
+        "sha256": "9c572983eeacbf09c3c2b6ce577b5664ae8076b0be4aac528f5ecca42d4bf615",
+        "bytes": 310
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-rule-duplicate-match.yaml",
+        "sha256": "c6ca63ff5b459914bff1196cd414d9496872616332c0bb1c67f56e8ef304ff2d",
+        "bytes": 278
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-rule-missing-match.yaml",
+        "sha256": "05d05530217c85893f9e16ee39cbdfffebd7714e716d236cae0d9e47593b975a",
+        "bytes": 275
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-rule-pass.yaml",
+        "sha256": "26b74987737f7288fee2844af3cb04c3aed407bba8d3f307308ffb8b7d186575",
+        "bytes": 259
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-rule-unsupported.yaml",
+        "sha256": "4c64cb5b912fa7ecd267538f204f86065d42603a1105e5b84839f680058e00f7",
+        "bytes": 285
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-ss-cipher.yaml",
+        "sha256": "11de8a4fe803d5418470ee1027b41f9b2b042a0338dabc29cf7f22c45beefbc7",
+        "bytes": 298
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-trojan-grpc.yaml",
+        "sha256": "3f00ab00f8b5d7cd18f7b63da86a8ac57625044b73a2a1ce603cf588e81b632d",
+        "bytes": 387
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-trojan-notls.yaml",
+        "sha256": "f8d10075e4d46f51e8c465f4c947f2c40c3dc67adf250e069366d80828d51c99",
+        "bytes": 320
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-unknown-field.yaml",
+        "sha256": "5ef10298336b5557f1d013a68c585b3fb3550d1dbea5529b6a63ab6dee233981",
+        "bytes": 327
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-unknown-protocol.yaml",
+        "sha256": "db5259144d914586de36b37ccde18aeac6645ad98e381fcf9b8216098390232c",
+        "bytes": 309
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/reject-vless-grpc.yaml",
+        "sha256": "d20006075444c52fb47e30175c0726eec3a115c8e4d88f8830369f72934fd270",
+        "bytes": 396
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/rule-process-name.yaml",
+        "sha256": "f766af452537f51d02f26ee6ceb6709e910d8e38f3e3dcb7c9ab795c46261693",
+        "bytes": 303
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/shared-rule-order.yaml",
+        "sha256": "154cfd1da68fa0b96eec0fae14c704bf5414b09fcd294ab79a1422432c957741",
+        "bytes": 486
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/single-uri-collision.txt",
+        "sha256": "3f3c1f9a5deb8ce1917c485f7f11b17972b3f102ae4b12dd7fc97eb687780cdc",
+        "bytes": 61
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/sip008-invalid.json",
+        "sha256": "306073c84d468d4ab3adb3c4ad5e1047b7342937c8eebe1d7b7116132c1db6a5",
+        "bytes": 29
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/sip008-mixed.json",
+        "sha256": "afe595ea665f517944664138e849a15023994d07c676f9d3cd53272283b454f2",
+        "bytes": 405
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/sip008-two.json",
+        "sha256": "1295f882e937425cfc25e0eee76ad798b418e3d07152e49a62640a14c19bb3c5",
+        "bytes": 399
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/tun-disabled.yaml",
+        "sha256": "ac20e4eda9151ee5765b20c146f15d0f42bce458719fad34b3087d9384028b3f",
+        "bytes": 313
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/uri-chinese-name.txt",
+        "sha256": "ecdea57393790f3d5466accfc6adb2408711fdcb6f3029582d7441ed5e62f941",
+        "bytes": 86
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/uri-space-name.txt",
+        "sha256": "eb33f9fae6f76f552e5f8415d9ffc84f6c340ab5dd0618ba7d547f7b84547487",
+        "bytes": 69
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/uris-base64.txt",
+        "sha256": "3edc226a6716f62e5a1606495532a3bf49ccea624dfa8157140eb0e32e352b08",
+        "bytes": 496
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/uris-five.txt",
+        "sha256": "a37b1e6da92794d5e1020b4ace4aac59980e5f992b83b6aa53276d5112148265",
+        "bytes": 370
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/uris-invalid-line.txt",
+        "sha256": "4848aba11da3f7e10655fc0b3864c752993394a3d0faac85ccbddc6fa1eba9b0",
+        "bytes": 406
+      },
+      {
+        "path": "crates/yone-runtime/tests/fixtures/import_review/uris-unsupported-protocol.txt",
+        "sha256": "9aae547ef3a6aef68b2d76916fdaea8e945a9ba099e937beb8ff6fffd4cd2068",
+        "bytes": 447
       },
       {
         "path": "crates/yone-runtime/tests/full_auto_groups.rs",
@@ -700,6 +955,11 @@
         "path": "crates/yone-runtime/tests/import_apply.rs",
         "sha256": "7855879b329e4070b4dc30227cc69377e20fc3c24af92ec7ca8a446e8b7697c2",
         "bytes": 27968
+      },
+      {
+        "path": "crates/yone-runtime/tests/import_review.rs",
+        "sha256": "70c05c1894497a087f6507f3429d63756856ecc243058c8b3450fe08b2c39881",
+        "bytes": 63353
       },
       {
         "path": "crates/yone-runtime/tests/legacy_migration.rs",

@@ -1,0 +1,6297 @@
+{
+ "schema": "yone.review-corpus.v1",
+ "fixtures": 48,
+ "cases": [
+  {
+   "id": "auth-enabled",
+   "file": "auth-enabled.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 347,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": true,
+      "class": "executable",
+      "code": "AUTHENTICATION_EXECUTABLE",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "dns-disabled",
+   "file": "dns-disabled.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 313,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": true,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "dns-enabled",
+   "file": "dns-enabled.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 340,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": true,
+      "class": "executable",
+      "code": "DNS_EXECUTABLE",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "full-anytls",
+   "file": "full-anytls.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 305,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "anytls",
+      "transport": null,
+      "tls": true,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "the configuration parses this node, but the current runtime cannot execute its protocol",
+      "protocol": "anytls"
+     },
+     {
+      "class": "parseable_only",
+      "code": "RULE_TARGET_NOT_EXECUTABLE",
+      "field": "rules[1].target",
+      "index": 1,
+      "message": "this rule targets a node or group that is not executable in the current runtime"
+     },
+     {
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a non-executable node"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: a non-terminal rule explicitly naming a node that the runtime cannot execute is individually reported at rules[N].target; terminal MATCH retains DEFAULT_ACTION_TARGET_NOT_EXECUTABLE."
+  },
+  {
+   "id": "full-http",
+   "file": "full-http.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 292,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "full-hysteria2",
+   "file": "full-hysteria2.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 302,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "hysteria2",
+      "transport": null,
+      "tls": true,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "the configuration parses this node, but the current runtime cannot execute its protocol",
+      "protocol": "hysteria2"
+     },
+     {
+      "class": "parseable_only",
+      "code": "RULE_TARGET_NOT_EXECUTABLE",
+      "field": "rules[1].target",
+      "index": 1,
+      "message": "this rule targets a node or group that is not executable in the current runtime"
+     },
+     {
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a non-executable node"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: a non-terminal rule explicitly naming a node that the runtime cannot execute is individually reported at rules[N].target; terminal MATCH retains DEFAULT_ACTION_TARGET_NOT_EXECUTABLE."
+  },
+  {
+   "id": "full-socks5",
+   "file": "full-socks5.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 293,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "socks5",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "full-ss",
+   "file": "full-ss.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 292,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "full-trojan",
+   "file": "full-trojan.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 319,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "trojan",
+      "transport": "tcp",
+      "tls": true,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "full-tuic",
+   "file": "full-tuic.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 346,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "tuic",
+      "transport": null,
+      "tls": true,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "the configuration parses this node, but the current runtime cannot execute its protocol",
+      "protocol": "tuic"
+     },
+     {
+      "class": "parseable_only",
+      "code": "RULE_TARGET_NOT_EXECUTABLE",
+      "field": "rules[1].target",
+      "index": 1,
+      "message": "this rule targets a node or group that is not executable in the current runtime"
+     },
+     {
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a non-executable node"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: a non-terminal rule explicitly naming a node that the runtime cannot execute is individually reported at rules[N].target; terminal MATCH retains DEFAULT_ACTION_TARGET_NOT_EXECUTABLE."
+  },
+  {
+   "id": "full-vless",
+   "file": "full-vless.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 345,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "vless",
+      "transport": "tcp",
+      "tls": true,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "full-vmess",
+   "file": "full-vmess.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 318,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "vmess",
+      "transport": "tcp",
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "the configuration parses this node, but the current runtime cannot execute its protocol",
+      "protocol": "vmess"
+     },
+     {
+      "class": "parseable_only",
+      "code": "RULE_TARGET_NOT_EXECUTABLE",
+      "field": "rules[1].target",
+      "index": 1,
+      "message": "this rule targets a node or group that is not executable in the current runtime"
+     },
+     {
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a non-executable node"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: a non-terminal rule explicitly naming a node that the runtime cannot execute is individually reported at rules[N].target; terminal MATCH retains DEFAULT_ACTION_TARGET_NOT_EXECUTABLE."
+  },
+  {
+   "id": "full-wireguard",
+   "file": "full-wireguard.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 336,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "wireguard",
+      "transport": "udp",
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "the configuration parses this node, but the current runtime cannot execute its protocol",
+      "protocol": "wireguard"
+     },
+     {
+      "class": "parseable_only",
+      "code": "RULE_TARGET_NOT_EXECUTABLE",
+      "field": "rules[1].target",
+      "index": 1,
+      "message": "this rule targets a node or group that is not executable in the current runtime"
+     },
+     {
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a non-executable node"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: a non-terminal rule explicitly naming a node that the runtime cannot execute is individually reported at rules[N].target; terminal MATCH retains DEFAULT_ACTION_TARGET_NOT_EXECUTABLE."
+  },
+  {
+   "id": "host-external-controller",
+   "file": "host-external-controller.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 329,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": true,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 4,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "UNKNOWN_TOP_LEVEL_SECTION",
+      "class": "rejected",
+      "field": "root",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "HOST_MANAGED_CONTROL_PLANE",
+      "class": "requires_host",
+      "field": "external-controller",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": true,
+      "class": "requires_host",
+      "code": "HOST_MANAGED_CONTROL_PLANE",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "host-rule-providers",
+   "file": "host-rule-providers.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 393,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": true,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "requires_host",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [
+     {
+      "code": "PROVIDERS_REQUIRE_HOST",
+      "class": "requires_host",
+      "field": "rule-providers/proxy-providers",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": true,
+      "class": "requires_host",
+      "code": "PROVIDERS_REQUIRE_HOST",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "host-tun-enabled",
+   "file": "host-tun-enabled.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 312,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": true,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 4,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "UNSUPPORTED_TUN",
+      "class": "rejected",
+      "field": "tun",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "TUN_ENABLE_REQUIRES_HOST",
+      "class": "requires_host",
+      "field": "tun.enable",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": true,
+      "class": "requires_host",
+      "code": "TUN_ENABLE_REQUIRES_HOST",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "legacy-direct",
+   "file": "legacy-direct.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "legacy",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 51,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "executable",
+    "default_action": "DIRECT",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": false,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": false,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": false,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_DIRECT",
+      "field": "mode"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "legacy-named",
+   "file": "legacy-named.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "legacy",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 212,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "UNSUPPORTED_TARGET",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 1
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "legacy-a",
+      "protocol": "http",
+      "transport": null,
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "LEGACY_DECLARATION_ONLY"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "LEGACY_DECLARATION_ONLY_TARGET",
+      "field": "rules[0].target",
+      "index": 0,
+      "message": "this rule targets a declaration-only outbound; the rule is parseable but not executable in this mode"
+     },
+     {
+      "class": "parseable_only",
+      "code": "LEGACY_DECLARATION_ONLY",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "legacy profiles declare nodes but do not execute them without the explicit named profile"
+     },
+     {
+      "class": "parseable_only",
+      "code": "LEGACY_DECLARATION_ONLY_TARGET",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a declaration-only node; enable the named profile to execute it"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": false,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "LEGACY_DECLARATION_ONLY_TARGET",
+      "field": "rules[last]"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: in legacy rule mode the non-terminal rule explicitly naming a declaration-only outbound is individually reported at its rule index; terminal MATCH retains the existing default-action finding."
+  },
+  {
+   "id": "reject-allow-lan",
+   "file": "reject-allow-lan.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 291,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 4,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "UNSUPPORTED_FIELD",
+      "class": "rejected",
+      "field": "root",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "ALLOW_LAN_REFUSED",
+      "class": "rejected",
+      "field": "allow-lan",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "rejected",
+      "code": "ALLOW_LAN_REFUSED",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-bad-yaml",
+   "file": "reject-bad-yaml.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 33,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "CONFIG_YAML_INVALID",
+      "class": "rejected",
+      "field": "root",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": false,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": false,
+      "class": "executable",
+      "code": "NO_RULES_CONFIGURED",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": false,
+      "class": "executable",
+      "code": "NO_RULES_CONFIGURED",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-http-skip-verify",
+   "file": "reject-http-skip-verify.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 360,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "UNSAFE_TLS_CONFIG",
+      "class": "rejected",
+      "field": "proxies",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-invalid-port",
+   "file": "reject-invalid-port.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 292,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "INVALID_PORT",
+      "class": "rejected",
+      "field": "root",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-name-chinese",
+   "file": "reject-name-chinese.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 301,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "INVALID_OUTBOUND_NAME",
+      "class": "rejected",
+      "field": "proxies",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-name-space",
+   "file": "reject-name-space.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 319,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "INVALID_OUTBOUND_NAME",
+      "class": "rejected",
+      "field": "proxies",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-redir-port",
+   "file": "reject-redir-port.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 310,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 4,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "UNKNOWN_TOP_LEVEL_SECTION",
+      "class": "rejected",
+      "field": "root",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "REDIR_PORT_UNSUPPORTED",
+      "class": "rejected",
+      "field": "redir-port",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": true,
+      "class": "rejected",
+      "code": "REDIR_PORT_UNSUPPORTED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-rule-duplicate-match",
+   "file": "reject-rule-duplicate-match.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 278,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "INVALID_RULE",
+      "class": "rejected",
+      "field": "rules",
+      "index": 1,
+      "protocol": null
+     },
+     {
+      "code": "RULES_INVALID_OR_NON_TERMINAL",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "DEFAULT_ACTION_UNDEFINED",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "rejected",
+      "code": "RULES_INVALID_OR_NON_TERMINAL",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "rejected",
+      "code": "DEFAULT_ACTION_UNDEFINED",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-rule-missing-match",
+   "file": "reject-rule-missing-match.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 275,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "MISSING_MATCH",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "RULES_INVALID_OR_NON_TERMINAL",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "DEFAULT_ACTION_UNDEFINED",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "rejected",
+      "code": "RULES_INVALID_OR_NON_TERMINAL",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "rejected",
+      "code": "DEFAULT_ACTION_UNDEFINED",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-rule-pass",
+   "file": "reject-rule-pass.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 259,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "INVALID_RULE",
+      "class": "rejected",
+      "field": "rules",
+      "index": 1,
+      "protocol": null
+     },
+     {
+      "code": "RULES_INVALID_OR_NON_TERMINAL",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "DEFAULT_ACTION_UNDEFINED",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "rejected",
+      "code": "RULES_INVALID_OR_NON_TERMINAL",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "rejected",
+      "code": "DEFAULT_ACTION_UNDEFINED",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-rule-unsupported",
+   "file": "reject-rule-unsupported.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 285,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "UNSUPPORTED_RULE",
+      "class": "rejected",
+      "field": "rules",
+      "index": 1,
+      "protocol": null
+     },
+     {
+      "code": "RULES_INVALID_OR_NON_TERMINAL",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "DEFAULT_ACTION_UNDEFINED",
+      "class": "rejected",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "rejected",
+      "code": "RULES_INVALID_OR_NON_TERMINAL",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "rejected",
+      "code": "DEFAULT_ACTION_UNDEFINED",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-ss-cipher",
+   "file": "reject-ss-cipher.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 298,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "SHADOWSOCKS_CIPHER_UNSUPPORTED"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "NODE_OPTION_UNSUPPORTED",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "the node parses, but a protocol option combination is not executable by this runtime",
+      "protocol": "ss"
+     },
+     {
+      "class": "parseable_only",
+      "code": "RULE_TARGET_NOT_EXECUTABLE",
+      "field": "rules[1].target",
+      "index": 1,
+      "message": "this rule targets a node or group that is not executable in the current runtime"
+     },
+     {
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a non-executable node"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: a non-terminal rule explicitly naming a node that the runtime cannot execute is individually reported at rules[N].target; terminal MATCH retains DEFAULT_ACTION_TARGET_NOT_EXECUTABLE."
+  },
+  {
+   "id": "reject-trojan-grpc",
+   "file": "reject-trojan-grpc.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 387,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "trojan",
+      "transport": "grpc",
+      "tls": true,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "TROJAN_TRANSPORT_UNSUPPORTED"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "NODE_OPTION_UNSUPPORTED",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "the node parses, but a protocol option combination is not executable by this runtime",
+      "protocol": "trojan"
+     },
+     {
+      "class": "parseable_only",
+      "code": "RULE_TARGET_NOT_EXECUTABLE",
+      "field": "rules[1].target",
+      "index": 1,
+      "message": "this rule targets a node or group that is not executable in the current runtime"
+     },
+     {
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a non-executable node"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: a non-terminal rule explicitly naming a node that the runtime cannot execute is individually reported at rules[N].target; terminal MATCH retains DEFAULT_ACTION_TARGET_NOT_EXECUTABLE."
+  },
+  {
+   "id": "reject-trojan-notls",
+   "file": "reject-trojan-notls.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 320,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "INVALID_TLS_CONFIG",
+      "class": "rejected",
+      "field": "proxies",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-unknown-field",
+   "file": "reject-unknown-field.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 327,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "UNSUPPORTED_PROXY_FIELD",
+      "class": "rejected",
+      "field": "proxies",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-unknown-protocol",
+   "file": "reject-unknown-protocol.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 309,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 3,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "CONFIG_INVALID",
+      "class": "rejected",
+      "field": "proxies",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     },
+     {
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "class": "parseable_only",
+      "field": "rules",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "dns"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE",
+      "field": "rules"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "reject-vless-grpc",
+   "file": "reject-vless-grpc.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 396,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "vless",
+      "transport": "grpc",
+      "tls": true,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "VLESS_TRANSPORT_UNSUPPORTED"
+     }
+    ],
+    "findings": [
+     {
+      "class": "parseable_only",
+      "code": "NODE_OPTION_UNSUPPORTED",
+      "field": "proxies[0]",
+      "index": 0,
+      "message": "the node parses, but a protocol option combination is not executable by this runtime",
+      "protocol": "vless"
+     },
+     {
+      "class": "parseable_only",
+      "code": "RULE_TARGET_NOT_EXECUTABLE",
+      "field": "rules[1].target",
+      "index": 1,
+      "message": "this rule targets a node or group that is not executable in the current runtime"
+     },
+     {
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]",
+      "message": "terminal MATCH targets a non-executable node"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "parseable_only",
+      "code": "DEFAULT_ACTION_TARGET_NOT_EXECUTABLE",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: a non-terminal rule explicitly naming a node that the runtime cannot execute is individually reported at rules[N].target; terminal MATCH retains DEFAULT_ACTION_TARGET_NOT_EXECUTABLE."
+  },
+  {
+   "id": "rule-process-name",
+   "file": "rule-process-name.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 303,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [
+     {
+      "class": "requires_host",
+      "code": "ROUTE_CONTEXT_UNAVAILABLE",
+      "field": "rules[1].process_name",
+      "index": 1,
+      "message": "this rule path needs host-supplied request or source context; other rules remain reviewable"
+     }
+    ],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   },
+   "expectation_basis": "03-R1 C: PROCESS-NAME needs host request context; report that exact rule field as ROUTE_CONTEXT_UNAVAILABLE without rejecting the rest of the configuration."
+  },
+  {
+   "id": "shared-rule-order",
+   "file": "shared-rule-order.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 486,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 1,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 5
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-http",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_GROUP",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "single-uri-collision",
+   "file": "single-uri-collision.txt",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "single-uri",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 61,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "executable",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "sip008-invalid",
+   "file": "sip008-invalid.json",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 29,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 1,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "INVALID_JSON",
+      "class": "rejected",
+      "field": "input",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "sip008-mixed",
+   "file": "sip008-mixed.json",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "sip008-json",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 405,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 2,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 2,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "sip-good",
+      "protocol": "ss",
+      "transport": null,
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "rejected",
+      "code": "INVALID_PROXY_OPTION"
+     },
+     {
+      "index": 1,
+      "name": "sip-unsupported",
+      "protocol": "ss",
+      "transport": null,
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "rejected",
+      "code": "INVALID_PROXY_OPTION"
+     }
+    ],
+    "findings": [
+     {
+      "code": "INVALID_PROXY_OPTION",
+      "class": "rejected",
+      "field": "items",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "sip008-two",
+   "file": "sip008-two.json",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "sip008-json",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 399,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "executable",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 2,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 2,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "sip-one",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 1,
+      "name": "sip-two",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "tun-disabled",
+   "file": "tun-disabled.yaml",
+   "args": [],
+   "expect": {
+    "source_kind": "config",
+    "detected_format": "config-yaml",
+    "profile": "full-v2",
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": null,
+    "raw_bytes": 313,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 2
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": null
+   }
+  },
+  {
+   "id": "uri-chinese-name",
+   "file": "uri-chinese-name.txt",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "single-uri",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 86,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 1,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "东京节点",
+      "protocol": "http",
+      "transport": null,
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "rejected",
+      "code": "INVALID_OUTBOUND_NAME"
+     }
+    ],
+    "findings": [
+     {
+      "code": "INVALID_OUTBOUND_NAME",
+      "class": "rejected",
+      "field": "items",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "uri-space-name",
+   "file": "uri-space-name.txt",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "single-uri",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 69,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 1,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node with space",
+      "protocol": "http",
+      "transport": null,
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "rejected",
+      "code": "INVALID_OUTBOUND_NAME"
+     }
+    ],
+    "findings": [
+     {
+      "code": "INVALID_OUTBOUND_NAME",
+      "class": "rejected",
+      "field": "items",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "uris-base64",
+   "file": "uris-base64.txt",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "base64-wrapped",
+    "base64_layers": 1,
+    "inner_format": "plain-uri-list",
+    "item_policy": "strict",
+    "raw_bytes": 496,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "executable",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 5,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 5,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-http",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 1,
+      "name": "node-socks",
+      "protocol": "socks5",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 2,
+      "name": "node-ss",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 3,
+      "name": "node-trojan",
+      "protocol": "trojan",
+      "transport": "tcp",
+      "tls": true,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 4,
+      "name": "node-vless",
+      "protocol": "vless",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "uris-five",
+   "file": "uris-five.txt",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "plain-uri-list",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 370,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "executable",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 5,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 5,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-http",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 1,
+      "name": "node-socks",
+      "protocol": "socks5",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 2,
+      "name": "node-ss",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 3,
+      "name": "node-trojan",
+      "protocol": "trojan",
+      "transport": "tcp",
+      "tls": true,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 4,
+      "name": "node-vless",
+      "protocol": "vless",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "uris-invalid-line",
+   "file": "uris-invalid-line.txt",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": null,
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 406,
+    "parseable": false,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 0,
+     "parseable_only_nodes": 0,
+     "rejected_items": 1,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [],
+    "findings": [
+     {
+      "code": "INVALID_URI",
+      "class": "rejected",
+      "field": "input",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "uris-unsupported-protocol",
+   "file": "uris-unsupported-protocol.txt",
+   "args": [],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "plain-uri-list",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 447,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "parseable_only",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 5,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 6,
+     "parseable_only_nodes": 1,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-http",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 1,
+      "name": "node-socks",
+      "protocol": "socks5",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 2,
+      "name": "node-ss",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 3,
+      "name": "node-trojan",
+      "protocol": "trojan",
+      "transport": "tcp",
+      "tls": true,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 4,
+      "name": "node-vless",
+      "protocol": "vless",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 5,
+      "name": "node-hy2",
+      "protocol": "hysteria2",
+      "transport": null,
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "parseable_only",
+      "code": "PROTOCOL_NOT_EXECUTABLE"
+     }
+    ],
+    "findings": [
+     {
+      "code": "PROTOCOL_NOT_EXECUTABLE",
+      "class": "parseable_only",
+      "field": "items[5]",
+      "index": 5,
+      "protocol": "hysteria2"
+     }
+    ],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "uris-invalid-line-collect",
+   "file": "uris-invalid-line.txt",
+   "args": [
+    "--collect"
+   ],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "plain-uri-list",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "collect",
+    "raw_bytes": 406,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": true,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 5,
+     "findings": 2,
+     "groups": 0,
+     "nodes": 5,
+     "parseable_only_nodes": 0,
+     "rejected_items": 1,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-http",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 1,
+      "name": "node-socks",
+      "protocol": "socks5",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 2,
+      "name": "node-ss",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 3,
+      "name": "node-trojan",
+      "protocol": "trojan",
+      "transport": "tcp",
+      "tls": true,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 4,
+      "name": "node-vless",
+      "protocol": "vless",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [
+     {
+      "code": "INVALID_URI",
+      "class": "rejected",
+      "field": "items[5]",
+      "index": 5,
+      "protocol": null
+     },
+     {
+      "code": "COLLECT_PARTIAL_REJECTED",
+      "class": "rejected",
+      "field": "items",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "five-added-to-http-baseline",
+   "file": "uris-five.txt",
+   "args": [
+    "--baseline",
+    "full-http.yaml"
+   ],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": "full-v2",
+    "format": "plain-uri-list",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 370,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 5,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 5,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-http",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 1,
+      "name": "node-socks",
+      "protocol": "socks5",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 2,
+      "name": "node-ss",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 3,
+      "name": "node-trojan",
+      "protocol": "trojan",
+      "transport": "tcp",
+      "tls": true,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 4,
+      "name": "node-vless",
+      "protocol": "vless",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": {
+     "baseline_profile": "full-v2",
+     "changed": true,
+     "nodes_added": [
+      "node-http",
+      "node-socks",
+      "node-ss",
+      "node-trojan",
+      "node-vless"
+     ],
+     "nodes_replaced": [],
+     "nodes_removed": [],
+     "nodes_unchanged": 1,
+     "groups_added": [],
+     "groups_removed": [],
+     "rules_changed": false,
+     "rules_before": 2,
+     "rules_after": 2,
+     "default_action_before": "NAMED_PROXY",
+     "default_action_after": "NAMED_PROXY",
+     "generation_effect": "increments_generation"
+    }
+   }
+  },
+  {
+   "id": "collision-reject-http-baseline",
+   "file": "single-uri-collision.txt",
+   "args": [
+    "--baseline",
+    "full-http.yaml"
+   ],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": null,
+    "format": "single-uri",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 61,
+    "parseable": true,
+    "executable": false,
+    "executable_in_current_mode": false,
+    "requires_host": false,
+    "rejected": true,
+    "partial": false,
+    "applicable_for_apply": false,
+    "would_apply": false,
+    "disposition": "rejected",
+    "default_action": null,
+    "counts": {
+     "executable_nodes": 0,
+     "findings": 1,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 1,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": null,
+      "tls": false,
+      "executable": false,
+      "runtime_preflight": false,
+      "disposition": "rejected",
+      "code": "IMPORT_NAME_COLLISION"
+     }
+    ],
+    "findings": [
+     {
+      "code": "IMPORT_NAME_COLLISION",
+      "class": "rejected",
+      "field": "items",
+      "index": null,
+      "protocol": null
+     }
+    ],
+    "features": [],
+    "diff": null
+   }
+  },
+  {
+   "id": "collision-replace-http-baseline",
+   "file": "single-uri-collision.txt",
+   "args": [
+    "--baseline",
+    "full-http.yaml",
+    "--replace"
+   ],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": "full-v2",
+    "format": "single-uri",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 61,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 1,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 1,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-a",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_PROXY",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": {
+     "baseline_profile": "full-v2",
+     "changed": true,
+     "nodes_added": [],
+     "nodes_replaced": [
+      "node-a"
+     ],
+     "nodes_removed": [],
+     "nodes_unchanged": 0,
+     "groups_added": [],
+     "groups_removed": [],
+     "rules_changed": false,
+     "rules_before": 2,
+     "rules_after": 2,
+     "default_action_before": "NAMED_PROXY",
+     "default_action_after": "NAMED_PROXY",
+     "generation_effect": "increments_generation"
+    }
+   }
+  },
+  {
+   "id": "five-replace-shared-baseline",
+   "file": "uris-five.txt",
+   "args": [
+    "--baseline",
+    "shared-rule-order.yaml",
+    "--replace"
+   ],
+   "expect": {
+    "source_kind": "subscription",
+    "detected_format": "subscription",
+    "profile": "full-v2",
+    "format": "plain-uri-list",
+    "base64_layers": 0,
+    "inner_format": null,
+    "item_policy": "strict",
+    "raw_bytes": 370,
+    "parseable": true,
+    "executable": true,
+    "executable_in_current_mode": true,
+    "requires_host": false,
+    "rejected": false,
+    "partial": false,
+    "applicable_for_apply": true,
+    "would_apply": true,
+    "disposition": "executable",
+    "default_action": "NAMED_PROXY",
+    "counts": {
+     "executable_nodes": 5,
+     "findings": 0,
+     "groups": 0,
+     "nodes": 5,
+     "parseable_only_nodes": 0,
+     "rejected_items": 0,
+     "rejected_nodes": 0,
+     "rules": 0
+    },
+    "nodes": [
+     {
+      "index": 0,
+      "name": "node-http",
+      "protocol": "http",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 1,
+      "name": "node-socks",
+      "protocol": "socks5",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 2,
+      "name": "node-ss",
+      "protocol": "ss",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 3,
+      "name": "node-trojan",
+      "protocol": "trojan",
+      "transport": "tcp",
+      "tls": true,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     },
+     {
+      "index": 4,
+      "name": "node-vless",
+      "protocol": "vless",
+      "transport": "tcp",
+      "tls": false,
+      "executable": true,
+      "runtime_preflight": true,
+      "disposition": "executable",
+      "code": null
+     }
+    ],
+    "findings": [],
+    "features": [
+     {
+      "feature": "external_controller",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "external-controller"
+     },
+     {
+      "feature": "redir_port",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "redir-port"
+     },
+     {
+      "feature": "tun",
+      "present": false,
+      "class": "executable",
+      "code": "TUN_DISABLED",
+      "field": "tun.enable"
+     },
+     {
+      "feature": "allow_lan",
+      "present": true,
+      "class": "executable",
+      "code": "ALLOW_LAN_LOCAL_ONLY",
+      "field": "allow-lan"
+     },
+     {
+      "feature": "providers",
+      "present": false,
+      "class": "executable",
+      "code": "NO_PROVIDERS",
+      "field": "rule-providers/proxy-providers"
+     },
+     {
+      "feature": "authentication",
+      "present": false,
+      "class": "executable",
+      "code": "NOT_CONFIGURED",
+      "field": "authentication"
+     },
+     {
+      "feature": "dns",
+      "present": false,
+      "class": "executable",
+      "code": "DNS_DISABLED",
+      "field": "dns.enable"
+     },
+     {
+      "feature": "rule_order",
+      "present": true,
+      "class": "executable",
+      "code": "ORDERED_TERMINAL_MATCH",
+      "field": "rules"
+     },
+     {
+      "feature": "default_action",
+      "present": true,
+      "class": "executable",
+      "code": "DEFAULT_ACTION_NAMED_GROUP",
+      "field": "rules[last]"
+     },
+     {
+      "feature": "listeners",
+      "present": false,
+      "class": "executable",
+      "code": "NO_LISTENERS",
+      "field": "listeners"
+     }
+    ],
+    "diff": {
+     "baseline_profile": "full-v2",
+     "changed": true,
+     "nodes_added": [
+      "node-socks",
+      "node-ss",
+      "node-trojan",
+      "node-vless"
+     ],
+     "nodes_replaced": [],
+     "nodes_removed": [],
+     "nodes_unchanged": 1,
+     "groups_added": [],
+     "groups_removed": [],
+     "rules_changed": false,
+     "rules_before": 5,
+     "rules_after": 5,
+     "default_action_before": "NAMED_PROXY",
+     "default_action_after": "NAMED_PROXY",
+     "generation_effect": "increments_generation"
+    }
+   }
+  }
+ ]
+}

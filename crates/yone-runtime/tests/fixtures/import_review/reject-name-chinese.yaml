@@ -1,0 +1,16 @@
+yone-profile: full-v2
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+proxies:
+  - name: 节点甲
+    type: http
+    server: 127.0.0.1
+    port: 18954
+    username: alice
+    password: SYNTH_HTTP_PASSWORD
+rules:
+  - DOMAIN,example.test,节点甲
+  - MATCH,节点甲

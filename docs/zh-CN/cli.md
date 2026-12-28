@@ -19,9 +19,22 @@
 | `yone explain --config FILE HOST PORT` | 通过 `RuntimeEngine::explain` 给出离线决策解释，不解析 DNS、不拨号。旧版配置保留冻结决策形状；显式 full-v2 配置返回 plan-aware 动作、规则与拨号计划（及适用的组/成员事实）。解释绝不探测健康、消耗 load-balance 轮询、改变选择/generation 或暴露凭据。非法路由事实与不受支持/不可执行形态返回类型化脱敏错误。 |
 | `yone preview --config FILE [--baseline FILE]` | 每个输入最多 1 MiB，离线生成非约束性候选预览，可选对照基线。绝不接受、安装或应用配置。 |
 | `yone import [--collect] --input FILE` | 对至多 4 MiB UTF-8 做离线有界脱敏导入检查。默认严格模式遇拒绝即失败；`--collect` 保留有效条目并报告逐条拒绝元数据。不抓取、保存、安装、执行或应用任何内容。 |
+| `yone review [--collect] [--replace] --input FILE [--baseline FILE]` | 对已提供的有限输入（至多 4 MiB）离线做兼容复查，可选显式 full-v2 基线（至多 1 MiB）。返回 `yone.import-review.v1`：可解析/可执行/当前模式可执行/需宿主处理/被拒绝处置、逐节点代码、功能分类、脱敏计数与可选基线差异；`--collect` 保留有效条目，`--replace` 仅预览 proxy 同名替换。不启动运行时，不解析 DNS、开 socket 或拨号，不保存或应用（`applied` 恒为 false）。完整配置复查仅作诊断，绝不授权应用（`applicable_for_apply` 与 `would_apply` 为 false）；订阅复查只有对照显式 full-v2 基线且为干净、可执行的节点增量候选时，这两个标志才可为 true，并且仍仅作预览。被拒输入仍是成功的 `ok:true` 报告，带 `rejected:true` 与 `applicable_for_apply:false`。离线复查代入已知 TCP 与 HTTP/SOCKS5 入站事实并化简有界残余条件，只有两种入站的残余不同才报告 `rules[index].inbound` finding（说明某些请求可能受限，并不声称所有请求失败）；任意位置以明文、百分号编码、混合编码或超出预算仍无法判断的凭据形态 URI 名称会整体替换为序号脱敏占位符。 |
+| `yone compat` | 输出静态机器可读兼容矩阵（`yone.compatibility-matrix.v1`），覆盖协议变体、配置功能、上限与不变边界；不接受参数，不做 I/O。 |
 | `yone serve --config FILE [--control ADDR --control-token-env ENV]` | 前台启动 `RuntimeEngine` 并输出启动回执。显式 `yone-profile: full-v2` 选择 `FullEngine`，其他受支持配置用旧版引擎。SIGINT/SIGTERM 触发有序关闭。 |
 
+review 与 compat 绝不访问网络或运行中的控制 API。review 的 CLI 失败与“输入被拒”报告不同：参数错误退出 2（`REVIEW_USAGE`、`REVIEW_INPUT_REQUIRED`、`REVIEW_BASELINE_REQUIRED` 或 `COMPAT_TAKES_NO_ARGUMENTS`）；读取/大小错误退出 3（`INPUT_TOO_LARGE`、`INPUT_READ_FAILED`、`CONFIG_TOO_LARGE`、`CONFIG_READ_FAILED`、`CONFIG_NOT_UTF8`）；无效基线或旧版基线退出 1，返回脱敏复查/运行时码（如 `REVIEW_BASELINE_REQUIRES_FULL_V2` 或严格解析器码）。成功预览绝不改变活动 generation；只有嵌入方显式调用 `FullEngine::apply_import` 才会改变。
+
 旧版档案保留其有限规则子集与显式明文 `s5-outbound`/`s5-select` 扩展。full-v2 需要显式档案键，只接受禁用 `allow_lan` 的回环 mixed 监听；可执行 TCP 入站是 HTTP CONNECT、普通 HTTP GET/HEAD/OPTIONS、有界普通 HTTP POST/PUT/PATCH/DELETE（原 ADR-0062，经 ADR-0064、ADR-0065 与 ADR-0072 扩展）与 SOCKS5 CONNECT；省略或置空 `authentication` 时保持开放，尚未发布的可选 full-v2 静态凭据列表增加有界 HTTP Basic 与 SOCKS5 RFC 1929 准入（ADR-0041），不新增 CLI 选项，仍不提供 TLS 入站或通用凭据管理。不支持的规则/动作/协议会被拒绝或报告，绝不回退 DIRECT。原 ADR-0064 增量（后由 ADR-0065 扩展）当时将尚未发布的有界普通 HTTP 写入路径扩展到 `POST`、`PUT` 与 `PATCH`，并提供六个精确方法事实。ADR-0065 增量当时进一步接受精确大写 `POST`、`PUT`、`PATCH` 与 `DELETE`；当时每种方法接受一个经校验的 ASCII 十进制 `Content-Length`（`0..=65536`），在目标语法校验后、路由/DNS/上游协商或拨号前按既有握手期限完整缓冲不透明正文，并沿用既有认证、路由、记账及仅一份重写请求的投递，失败不自动重试。缺失 framing 为 411，畸形或重复 framing 作为 400 拒绝，超大 framing 或正文为 413，`Transfer-Encoding` 为 501、`Expect` 为 417，均用固定脱敏诊断；按方法区分的缺失/超大诊断只含已解析的方法名。ADR-0072 另行把精确大写 `OPTIONS` 添加为第八个已知方法，仅允许在无传输编码且 `Content-Length` 缺失或恰为零的无正文普通 HTTP 路径使用（显式零保留）。声明正文或 `Transfer-Encoding` 会以 501 及固定无正文转发诊断拒绝，不缓冲、不拨号；无正文标头后的多余字节以 400 拒绝。`OPTIONS` 按真实方法重写一次并发送到 DIRECT 或已认证的命名 HTTP 上游，移除逐跳字段且不自动重试；响应字节保持不透明。它不新增 `OPTIONS *`、Allow/CORS 生成或方法发现、正文缓冲、幂等或重试。GET/HEAD 与获准的 OPTIONS 仍无正文；仍不支持流式/分块/压缩上传、trailers、`Expect: 100-continue`、multipart、任意或扩展方法以及 HTTP/2；DELETE 不意味着无正文请求、特定源站状态、幂等或重试。精确大写 `HTTP-METHOD` 规则现识别 `CONNECT`、`GET`、`HEAD`、`POST`、`PUT`、`PATCH`、`DELETE`、`OPTIONS` 八个值，事实只来自真实外层 HTTP 请求；CONNECT 隧道载荷与覆盖标头不提供事实，SOCKS5/离线 explain 缺少事实且重要时失败关闭。小写或混合大小写的已知名称（包括 `options`）以及未知或扩展方法在路由前作为不支持方法拒绝。FFI 能力元数据只作描述（包括加性 `bodyless_forward_methods` 与 `http_forward_options` 声明及更新后的方法列表），不新增动作或 ABI 符号。已验证的 HTTP Basic 或 SOCKS5 RFC 1929 身份仅可为其自身会话提供 `IN-USER`。这些方法不新增 CLI 选项、控制路由或 YAML 键。full-v2 命名上游与严格 TLS 边界见 [README](../../README.zh-CN.md)；运行时不提供 UDP、TUN、订阅抓取或远程管理；有界运行时 DNS 子集另见上文说明。
+
+### 兼容复查示例
+运行 `yone compat` 会在标准输出打印机器可读的 `yone.compatibility-matrix.v1` JSON 对象，除输出外不读配置文件也不做 I/O。运行 `yone review --input subscription.yaml` 会离线复查已取得的合成或用户提供的输入；它只读并打印 `yone.import-review.v1`，其中 `applied:false`。若要核对订阅节点相对运行中引擎已发布 full-v2 配置文件的变化，显式传入 `--baseline full-v2.yaml`；只有这种节点增量预览才计算应用资格。把完整配置作为 `--input` 传入时，即使带基线也仍是诊断，不会变为可应用。加 `--collect` 可在批量输入含拒绝条目时给出部分报告并保持 `applicable_for_apply:false`；加 `--replace` 只预览 proxy 同名冲突替换。例如：
+```sh
+yone compat
+yone review --input subscription.yaml
+yone review --input subscription.yaml --baseline full-v2.yaml --collect --replace
+```
+这些命令绝不抓取、写入、激活或应用配置。实际应用仍由嵌入方显式调用 `FullEngine::apply_import`；被拒复查仍以 `ok:true`、`rejected:true` 退出 0，而非法用法或不可读输入使用上文区分的非零 CLI 退出码。
 
 ## 本地控制 API
 

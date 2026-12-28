@@ -12,9 +12,12 @@ use yone_cli::control::ControlServer;
 use yone_cli::operator::{decode_config, read_bounded, redacted_import_preview};
 use yone_core::{Config, ConfigError, RouteError};
 use yone_import::{ImportError, ImportOptions};
-use yone_runtime::{RuntimeEngine, RuntimeError, RuntimeStatus};
+use yone_runtime::{
+    compatibility_matrix, review_input, ImportCollisionPolicy, RuntimeEngine, RuntimeError,
+    RuntimeStatus, TrustAnchors,
+};
 
-const USAGE: &str = "yone <command>\n\nCommands:\n  version\n  check --config <file|->\n  explain --config <file|-> <host> <port>\n  preview --config <file|-> [--baseline <file|->]\n  import [--collect] --input <file|->\n  serve --config <file|-> [--control <loopback-addr> --control-token-env <ENV>]\n";
+const USAGE: &str = "yone <command>\n\nCommands:\n  version\n  check --config <file|->\n  explain --config <file|-> <host> <port>\n  preview --config <file|-> [--baseline <file|->]\n  import [--collect] --input <file|->\n  review --input <file|-> [--baseline <file|->] [--collect] [--replace]\n  compat\n  serve --config <file|-> [--control <loopback-addr> --control-token-env <ENV>]\n";
 
 #[derive(Debug)]
 enum CliError {
@@ -214,6 +217,62 @@ fn take_value(
     args.get(*index).cloned().ok_or(CliError::Usage(option))
 }
 
+/// Offline compatibility review. Never starts a runtime, resolver, or socket
+/// and never echoes raw input. The baseline is optional and must be a full-v2
+/// configuration when supplied.
+fn review_command(args: &[String]) -> Result<(), CliError> {
+    let mut input: Option<String> = None;
+    let mut baseline: Option<String> = None;
+    let mut collect = false;
+    let mut replace = false;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--input" if input.is_none() => {
+                input = Some(take_value(args, &mut index, "REVIEW_INPUT_REQUIRED")?);
+            }
+            "--baseline" if baseline.is_none() => {
+                baseline = Some(take_value(args, &mut index, "REVIEW_BASELINE_REQUIRED")?);
+            }
+            "--collect" if !collect => collect = true,
+            "--replace" if !replace => replace = true,
+            _ => {
+                return Err(CliError::Usage(
+                    "REVIEW_USAGE: yone review --input <file|-> [--baseline <file|->] [--collect] [--replace]",
+                ))
+            }
+        }
+        index += 1;
+    }
+    let input = input.ok_or(CliError::Usage(
+        "REVIEW_USAGE: yone review --input <file|-> [--baseline <file|->] [--collect] [--replace]",
+    ))?;
+    let bytes = read_input(&input, yone_import::MAX_INPUT_BYTES, "INPUT_TOO_LARGE")?;
+    let baseline = match baseline {
+        Some(path) => Some(read_config(&path)?),
+        None => None,
+    };
+    let options = if collect {
+        ImportOptions::collect()
+    } else {
+        ImportOptions::strict()
+    };
+    let collision = if replace {
+        ImportCollisionPolicy::Replace
+    } else {
+        ImportCollisionPolicy::Reject
+    };
+    let report = review_input(
+        &bytes,
+        baseline.as_deref(),
+        options,
+        collision,
+        &TrustAnchors::Webpki,
+    )?;
+    print_json(&json!({"ok": true, "data": report}));
+    Ok(())
+}
+
 /// Resolve one offline explanation through the runtime facade. Legacy
 /// decisions keep their frozen JSON shape and route-error exit semantics;
 /// full-v2 decisions are exactly the sanitized JSON produced by the facade.
@@ -341,7 +400,7 @@ async fn run() -> Result<(), CliError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = args.first().map(String::as_str) else {
         return Err(CliError::Usage(
-            "USAGE: yone <version|check|explain|preview|import|serve>",
+            "USAGE: yone <version|check|explain|preview|import|review|compat|serve>",
         ));
     };
     let rest = &args[1..];
@@ -396,8 +455,16 @@ async fn run() -> Result<(), CliError> {
         }
         "preview" => preview_command(rest),
         "import" => import_command(rest),
+        "review" => review_command(rest),
+        "compat" => {
+            if !rest.is_empty() {
+                return Err(CliError::Usage("COMPAT_TAKES_NO_ARGUMENTS"));
+            }
+            print_json(&json!({"ok": true, "data": compatibility_matrix()}));
+            Ok(())
+        }
         _ => Err(CliError::Usage(
-            "USAGE: yone <version|check|explain|preview|import|serve>",
+            "USAGE: yone <version|check|explain|preview|import|review|compat|serve>",
         )),
     }
 }

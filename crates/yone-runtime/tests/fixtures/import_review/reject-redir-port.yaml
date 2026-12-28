@@ -1,0 +1,17 @@
+yone-profile: full-v2
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+proxies:
+  - name: node-a
+    type: http
+    server: 127.0.0.1
+    port: 18390
+    username: alice
+    password: SYNTH_HTTP_PASSWORD
+rules:
+  - DOMAIN,example.test,node-a
+  - MATCH,node-a
+redir-port: 19091

@@ -1,0 +1,23 @@
+yone-profile: full-v2
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+proxies:
+  - name: node-http
+    type: http
+    server: 127.0.0.1
+    port: 18080
+    username: alice
+    password: SYNTH_HTTP_PASSWORD
+proxy-groups:
+  - name: manual
+    type: select
+    proxies: [node-http]
+rules:
+  - DOMAIN,dom.example.test,manual
+  - DOMAIN-SUFFIX,example.test,manual
+  - DOMAIN-KEYWORD,keyword,manual
+  - DOMAIN-REGEX,^re[0-9]+\\.test$,manual
+  - MATCH,manual

@@ -143,7 +143,7 @@ class ReportParsingTests(unittest.TestCase):
         digest = q0_report.hashlib.sha256(coverage_path.read_bytes()).hexdigest()
         for expected in (
             "reports/q0-coverage.json", "fresh local raw-src coverage baseline",
-            "current eight-crate workspace", "Rust/Cargo 1.88.0", "LLVM 20.1.5",
+            "eight of the workspace's nine crates", "experimental yone-packet crate is not included", "Rust/Cargo 1.88.0", "LLVM 20.1.5",
             f"{file_count} workspace src files",
             f"{production['lines']['covered']}/{production['lines']['count']} lines ({production['lines']['percent']}%)",
             f"{production['functions']['percent']}% functions",
@@ -179,6 +179,20 @@ class ReportParsingTests(unittest.TestCase):
         self.assertIn("51/51 selected semantic mutations", reasons["mutation-fault-detection"])
         self.assertIn("34 core, 9 runtime, 8 FFI", reasons["mutation-fault-detection"])
         self.assertIn("122 core, 138 runtime and 45 FFI baseline tests; 305 total", reasons["mutation-fault-detection"])
+        # The current baseline is derived from the measured artifact, with the
+        # earlier 305- and 553-item campaigns preserved as explicitly historical.
+        mutation_artifact = q0_report.json.loads(
+            (q0_report.ROOT / "reports" / "mutation-smoke.json").read_text(encoding="utf-8")
+        )
+        suites = {suite["crate"]: suite["tests_passed"] for suite in mutation_artifact["baseline"]["suites"]}
+        current_total = mutation_artifact["baseline"]["tests_passed"]
+        self.assertEqual(sum(suites.values()), current_total)
+        self.assertIn(
+            f"{suites['yone-core']} core, {suites['yone-runtime']} runtime and {suites['yone-ffi']} FFI ({current_total} total)",
+            reasons["mutation-fault-detection"],
+        )
+        self.assertIn("the earlier recorded run", reasons["mutation-fault-detection"])
+        self.assertIn("intermediate 188 core, 306 runtime and 59 FFI (553 total) baseline is also historical", reasons["mutation-fault-detection"])
         self.assertIn("14 tool self-tests", reasons["mutation-fault-detection"])
         self.assertIn("not a whole-program mutation score", reasons["mutation-fault-detection"])
         self.assertIn("continuous CI measurement", reasons["mutation-fault-detection"])

@@ -93,7 +93,7 @@ fn candidate_rejected(code: &str) -> RuntimeError {
     }
 }
 
-fn run_protocol_supported(protocol: &ProxyProtocol) -> bool {
+pub(super) fn run_protocol_supported(protocol: &ProxyProtocol) -> bool {
     matches!(
         protocol,
         ProxyProtocol::Http(_)
@@ -104,7 +104,7 @@ fn run_protocol_supported(protocol: &ProxyProtocol) -> bool {
     )
 }
 
-fn protocol_matches(imported: &ProxyProtocol, parsed: &ProtocolProfile) -> bool {
+pub(super) fn protocol_matches(imported: &ProxyProtocol, parsed: &ProtocolProfile) -> bool {
     matches!(
         (imported, parsed),
         (ProxyProtocol::Http(_), ProtocolProfile::Http(_))
@@ -164,7 +164,7 @@ fn serialized_proxy_yaml(node: &ImportedNode) -> Result<serde_yaml::Value, Runti
     })
 }
 
-fn build_candidate_yaml(
+pub(super) fn build_candidate_yaml(
     baseline_yaml: &str,
     baseline: &Config,
     nodes: &[ImportedNode],

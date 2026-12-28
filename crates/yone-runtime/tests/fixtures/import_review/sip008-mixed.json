@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "servers": [
+    {
+      "id": "s1",
+      "remarks": "sip-good",
+      "server": "127.0.0.1",
+      "server_port": 18082,
+      "password": "SYNTH_SIP_GOOD",
+      "method": "aes-128-gcm"
+    },
+    {
+      "id": "s2",
+      "remarks": "sip-unsupported",
+      "server": "127.0.0.1",
+      "server_port": 18083,
+      "password": "SYNTH_SIP_BAD",
+      "method": "rc4-md5"
+    }
+  ]
+}

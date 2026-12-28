@@ -1,0 +1,17 @@
+yone-profile: full-v2
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+proxies:
+  - name: node-a
+    type: wireguard
+    server: 127.0.0.1
+    port: 18390
+    private-key: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+    ip: 10.0.0.2
+    mtu: 1420
+rules:
+  - DOMAIN,example.test,node-a
+  - MATCH,node-a

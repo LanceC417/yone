@@ -1,0 +1,16 @@
+yone-profile: full-v2
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+proxies:
+  - name: node-a
+    type: anytls
+    server: 127.0.0.1
+    port: 18390
+    password: SYNTH_ANYTLS_PASSWORD
+    sni: anytls.example.test
+rules:
+  - DOMAIN,example.test,node-a
+  - MATCH,node-a

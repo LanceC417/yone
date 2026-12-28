@@ -54,6 +54,25 @@ A declared named proxy/group target is not an error during configuration or expl
 | `RUNTIME_UNAVAILABLE` | The embedded host runtime's I/O threads could not be initialized. The message begins `unable to start Yone I/O threads:`. |
 | `INTERNAL_ERROR` | The C boundary contained a Rust panic, or the final response could not be encoded. Panic responses use the fixed message `a Rust panic was contained at the FFI boundary`; encoding failure uses `response encoding failed`. A contained panic is not a success and should not be retried blindly; see the lifecycle containment notes in the [C ABI reference](ffi.md). |
 
+## Offline import review findings (unreleased)
+
+`yone review`, `review_config`, `review_import`, and `review_input` produce schema `yone.import-review.v1` without creating a runtime. `findings[].code` and `features[].code` are stable symbolic identifiers; strict parser and importer codes keep their existing meanings. The following review-specific codes are additive and do not turn a rejected review into a CLI failure: the CLI still exits 0 with `ok: true` and `data.rejected: true`. CLI argument errors exit 2 (`REVIEW_USAGE`, `REVIEW_INPUT_REQUIRED`, `REVIEW_BASELINE_REQUIRED`, `COMPAT_TAKES_NO_ARGUMENTS`); read/size errors exit 3 (`INPUT_TOO_LARGE`, `INPUT_READ_FAILED`, `CONFIG_TOO_LARGE`, `CONFIG_READ_FAILED`, `CONFIG_NOT_UTF8`); invalid or legacy baselines exit 1 (for example `REVIEW_BASELINE_REQUIRES_FULL_V2` or the strict parser's code).
+
+| Code | Meaning |
+| --- | --- |
+| `REVIEW_BASELINE_REQUIRES_FULL_V2` | The baseline is not full-v2. Review never converts a legacy baseline or applies a delta against it; this is a runtime error/CLI exit 1. |
+| `REVIEW_CANDIDATE_INVALID` / `REVIEW_CANDIDATE_REJECTED` | The projected candidate cannot be parsed or fails runtime-capability validation. Review reports the finding with `would_apply: false` and never activates it. |
+| `IMPORT_NAME_COLLISION` | A target name collides under the Reject collision policy or within the imported list; the finding includes the affected index. `--replace` only previews replacement and still does not activate a generation. |
+| `COLLECT_PARTIAL_REJECTED` | Collect mode kept valid items but rejected at least one. The report is `partial: true`, `rejected: true`, and `applicable_for_apply: false`. |
+| `NODE_OPTION_UNSUPPORTED` / `NODE_RUNTIME_PREFLIGHT_REJECTED` / `PROTOCOL_NOT_EXECUTABLE` | A parsed node variant cannot execute here: unsupported transport/option/cipher/flow, TLS preflight rejection, or a protocol with no executable runtime plan. |
+| `RULE_TARGET_NOT_EXECUTABLE` / `RULE_TARGET_UNRESOLVED` | A parsed rule targets a node, group or action without an executable current-mode plan, or a target that cannot be resolved. The affected rule field/index is reported and is never dropped or defaulted to DIRECT. |
+| `ROUTE_CONTEXT_UNAVAILABLE` | A rule requires runtime context (for example `PROCESS-NAME`) that the selected mode or current host cannot provide; the report marks it host-dependent rather than silently executable. Offline review also uses this code when bounded residual-condition simplification leaves different HTTP and SOCKS5 residuals for an `IN-TYPE` path (including nested branches), with field `rules[index].inbound`; it reports a potential limitation, not that every request fails. Identically normalizing conditions stay reviewable and runtime/explain behavior is unchanged. |
+| `DEFAULT_ACTION_TARGET_MISSING` / `DEFAULT_ACTION_TARGET_NOT_EXECUTABLE` / `DEFAULT_ACTION_PASS_UNSUPPORTED` | The final default action names an absent or non-executable target, or uses unsupported PASS. It is reported without falling back to DIRECT. |
+| `LEGACY_DECLARATION_ONLY` / `LEGACY_DECLARATION_ONLY_TARGET` / `LEGACY_UNSUPPORTED_SECTION` | A legacy declaration or ignored section is not executed. Classification reports it instead of silently treating it as active. |
+| `FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE` | The strict parser rejected the document before a downstream feature could be judged; this is not a claim that the feature is supported. |
+
+Whole-configuration diagnostic findings never authorize application; `would_apply` can be true only for a qualified node-increment subscription review with an explicit full-v2 baseline. Feature findings use uppercase identifiers such as `HOST_MANAGED_CONTROL_PLANE`, `REDIR_PORT_UNSUPPORTED`, `TUN_ENABLE_REQUIRES_HOST`, `TUN_OPTIONS_REQUIRE_HOST`, `ALLOW_LAN_REFUSED`, `PROVIDERS_REQUIRE_HOST`, `LISTENERS_REQUIRE_HOST`, `DNS_EXECUTABLE`, `DNS_REQUIRES_HOST`, `ORDERED_TERMINAL_MATCH`, `MISSING_TERMINAL_MATCH`, and `DEFAULT_ACTION_*`. Consult `findings[].class` and `features[].class` to distinguish executable, parseable-only, host-managed, and rejected outcomes. `yone compat` exposes the static capability declarations and limits (`yone.compatibility-matrix.v1`); see [import.md](import.md).
+
 ## Routing evaluation errors
 
 These errors come from `runtime.explain` after lookup and parameter validation. They have no `rule_index`.

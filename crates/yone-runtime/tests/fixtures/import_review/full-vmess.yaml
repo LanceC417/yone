@@ -1,0 +1,17 @@
+yone-profile: full-v2
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+allow-lan: false
+log-level: info
+proxies:
+  - name: node-a
+    type: vmess
+    server: 127.0.0.1
+    port: 18390
+    uuid: 22222222-2222-4222-8222-222222222222
+    alterId: 0
+    cipher: auto
+rules:
+  - DOMAIN,example.test,node-a
+  - MATCH,node-a

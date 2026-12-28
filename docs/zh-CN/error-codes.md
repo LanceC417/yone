@@ -54,6 +54,25 @@ C ABI 在分派前校验请求信封与方法参数。因此，被拒绝的形�
 | `RUNTIME_UNAVAILABLE` | 内嵌宿主运行时的 I/O 线程无法初始化。消息以 `unable to start Yone I/O threads:` 开头。 |
 | `INTERNAL_ERROR` | C 边界围住了 Rust panic，或最终响应无法编码。panic 响应使用固定消息 `a Rust panic was contained at the FFI boundary`；编码失败使用 `response encoding failed`。围住 panic 不代表成功，不应盲目重试；见 [C ABI 参考](ffi.md) 中的生命周期包含说明。 |
 
+## 离线导入复查发现码（未发布）
+
+`yone review`、`review_config`、`review_import` 与 `review_input` 生成 `yone.import-review.v1`，不会创建运行时。`findings[].code` 与 `features[].code` 是稳定的符号标识；严格解析器与导入器原有的错误码保持既有含义。以下复查专用码是加性的，不会把被拒的复查变成 CLI 失败：CLI 仍以退出码 0 返回 `ok: true` 与 `data.rejected: true`。CLI 参数错误退出 2（`REVIEW_USAGE`、`REVIEW_INPUT_REQUIRED`、`REVIEW_BASELINE_REQUIRED`、`COMPAT_TAKES_NO_ARGUMENTS`）；读取/尺寸错误退出 3（`INPUT_TOO_LARGE`、`INPUT_READ_FAILED`、`CONFIG_TOO_LARGE`、`CONFIG_READ_FAILED`、`CONFIG_NOT_UTF8`）；无效或旧版基线退出 1（例如 `REVIEW_BASELINE_REQUIRES_FULL_V2` 或严格解析器的错误码）。
+
+| 错误码 | 含义 |
+| --- | --- |
+| `REVIEW_BASELINE_REQUIRES_FULL_V2` | 基线不是 full-v2。复查不会转换旧版基线，也不会基于它应用差异；这是运行时错误/CLI 退出 1。 |
+| `REVIEW_CANDIDATE_INVALID` / `REVIEW_CANDIDATE_REJECTED` | 投影出的候选无法解析或未通过运行能力校验。复查记录发现并给出 `would_apply: false`，绝不激活。 |
+| `IMPORT_NAME_COLLISION` | 在 Reject 冲突策略下或导入列表内部出现目标名称冲突；发现项包含受影响下标。`--replace` 仅预览替换，仍不会激活新代。 |
+| `COLLECT_PARTIAL_REJECTED` | Collect 模式保留有效项，但至少拒绝一项。报告为 `partial: true`、`rejected: true` 且 `applicable_for_apply: false`。 |
+| `NODE_OPTION_UNSUPPORTED` / `NODE_RUNTIME_PREFLIGHT_REJECTED` / `PROTOCOL_NOT_EXECUTABLE` | 已解析的节点变体无法在此执行：不支持的传输/选项/加密/流控、TLS 预检拒绝，或该协议没有可执行运行计划。 |
+| `RULE_TARGET_NOT_EXECUTABLE` / `RULE_TARGET_UNRESOLVED` | 已解析规则指向当前模式无可执行运行计划的节点、组或动作，或目标无法解析。报告受影响规则字段/索引，绝不丢弃或回落 DIRECT。 |
+| `ROUTE_CONTEXT_UNAVAILABLE` | 规则需要所选模式或当前宿主无法提供的运行时上下文（如 `PROCESS-NAME`）；报告标为依赖宿主，而非静默按可执行处理。离线复查在有界残余条件化简后，对 HTTP 与 SOCKS5 残余不同的 `IN-TYPE` 路径（含嵌套分支）也使用该码，字段为 `rules[index].inbound`；它报告潜在限制，并不声称所有请求都会失败。化简结果相同的条件仍可复查，真实运行时与 explain 行为不变。 |
+| `DEFAULT_ACTION_TARGET_MISSING` / `DEFAULT_ACTION_TARGET_NOT_EXECUTABLE` / `DEFAULT_ACTION_PASS_UNSUPPORTED` | 最终默认动作指向不存在或不可执行的目标，或使用不支持的 PASS；如实报告，不回落 DIRECT。 |
+| `LEGACY_DECLARATION_ONLY` / `LEGACY_DECLARATION_ONLY_TARGET` / `LEGACY_UNSUPPORTED_SECTION` | 旧版声明或被忽略段不会执行；分类会明确报告，而不是静默视为已生效。 |
+| `FEATURE_NOT_ASSESSED_AFTER_PARSE_FAILURE` | 严格解析器在下游功能可被判断前就拒绝了文档；这不表示该功能受支持。 |
+
+完整配置诊断发现项绝不授权应用；只有对照显式 full-v2 基线的合格节点增量订阅复查才可能使 `would_apply` 为 true。功能发现项使用大写标识，例如 `HOST_MANAGED_CONTROL_PLANE`、`REDIR_PORT_UNSUPPORTED`、`TUN_ENABLE_REQUIRES_HOST`、`TUN_OPTIONS_REQUIRE_HOST`、`ALLOW_LAN_REFUSED`、`PROVIDERS_REQUIRE_HOST`、`LISTENERS_REQUIRE_HOST`、`DNS_EXECUTABLE`、`DNS_REQUIRES_HOST`、`ORDERED_TERMINAL_MATCH`、`MISSING_TERMINAL_MATCH` 与 `DEFAULT_ACTION_*`。请同时查看 `findings[].class` 与 `features[].class`，以区分可执行、仅可解析、宿主处理和拒绝结果。`yone compat` 通过 `yone.compatibility-matrix.v1` 暴露静态能力声明与限制；见 [import.md](import.md)。
+
 ## 路由求值错误
 
 这些错误来自 `runtime.explain` 在查找与参数校验之后的阶段。它们不带 `rule_index`。

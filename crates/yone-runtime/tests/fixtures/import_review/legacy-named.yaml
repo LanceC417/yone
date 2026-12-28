@@ -1,0 +1,12 @@
+mode: rule
+mixed-port: 0
+bind-address: 127.0.0.1
+proxies:
+  - name: legacy-a
+    type: http
+    server: 127.0.0.1
+    port: 18080
+    username: alice
+    password: SYNTH_LEGACY_PASSWORD
+rules:
+  - MATCH,legacy-a

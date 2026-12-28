@@ -23,10 +23,13 @@ pub mod test_support;
 pub use budget::{ResourceSnapshot, TrackedSnapshot, DEFAULT_SESSION_LIMIT};
 pub use env::{Elapsed, RuntimeEnv, TokioEnv};
 pub use full::{
-    migrate_legacy_config, migrate_legacy_config_with_trust_anchors, FullDnsCacheSnapshot,
+    compatibility_matrix, migrate_legacy_config, migrate_legacy_config_with_trust_anchors,
+    review_config, review_import, review_input, CompatibilityMatrix, FullDnsCacheSnapshot,
     FullEngine, FullGroupHealthSnapshot, FullGroupStats, FullHealthSnapshot,
     FullNodeHealthSnapshot, FullNodeStats, FullProtocolStats, FullStatsSnapshot, FullStatus,
-    GroupSelectionReceipt, ImportApplyReceipt, ImportCollisionPolicy,
+    GroupSelectionReceipt, ImportApplyReceipt, ImportCollisionPolicy, MatrixFeature, MatrixLimit,
+    MatrixProtocol, ReviewCounts, ReviewDiff, ReviewDisposition, ReviewFeature, ReviewFinding,
+    ReviewNode, ReviewReport, COMPATIBILITY_MATRIX_SCHEMA, IMPORT_REVIEW_SCHEMA,
     MAX_ON_DEMAND_PROBES_PER_GROUP,
 };
 pub use host::{RuntimeEngine, RuntimeStatus};
