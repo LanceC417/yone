@@ -181,12 +181,25 @@ pub struct DeviceInfo {
 }
 
 /// One complete packet borrowed from the caller's receive buffer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// `Debug` reports only the generation and packet length, never the packet
+/// bytes, so formatting a result cannot copy payload data into diagnostics.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ReceivedPacket<'a> {
     /// Exact raw IPv4 packet bytes, with no added header or trailer.
     pub bytes: &'a [u8],
     /// Generation that produced this result; late results remain attributable.
     pub generation: Generation,
+}
+
+impl fmt::Debug for ReceivedPacket<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ReceivedPacket")
+            .field("generation", &self.generation)
+            .field("len", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl ReceivedPacket<'_> {
@@ -228,6 +241,14 @@ pub trait PacketControl: Clone + Send + Sync {
 /// packet bytes are borrowed only for the call; an adapter must copy or hand
 /// ownership to the OS before returning. `read_packet` places bytes into the
 /// caller's buffer and releases any adapter-owned allocation before returning.
+///
+/// Cleanup ownership: the type implementing this trait owns its OS resources
+/// and must release them exactly once when closed or dropped, including during
+/// unwinding. A platform adapter must route explicit `close` and `Drop` through
+/// one idempotent teardown path; it must not close an OS descriptor twice or
+/// close a descriptor it does not own. Consumers never substitute a second
+/// close for adapter-owned cleanup. Dropping a device is a terminal event for
+/// its generation; replacement devices must not be reachable from it.
 pub trait PacketDevice: Send {
     /// Cancellation handle belonging to this device generation.
     type Control: PacketControl;
@@ -285,10 +306,26 @@ impl<D: PacketDevice> DeviceGrant<D> {
 }
 
 /// Minimal consumer attachment that fails closed without a host grant.
-#[derive(Debug)]
+///
+/// The attachment borrows no cleanup duty from the device implementor:
+/// dropping the session drops its device exactly once, and explicit
+/// [`PacketSession::close`] forwards to the device's idempotent teardown path.
+/// An attached platform device therefore releases its resources on either
+/// path without this wrapper closing an OS descriptor itself. A session
+/// `Debug` implementation reports only its generation and never formats the
+/// wrapped device or its diagnostics.
 pub struct PacketSession<D: PacketDevice> {
     device: D,
     generation: Generation,
+}
+
+impl<D: PacketDevice> fmt::Debug for PacketSession<D> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PacketSession")
+            .field("generation", &self.generation)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<D: PacketDevice> PacketSession<D> {
@@ -421,7 +458,6 @@ pub struct MemorySnapshot {
     pub cancelled: bool,
 }
 
-#[derive(Debug)]
 struct LinkState {
     info: DeviceInfo,
     capacity: usize,
@@ -429,7 +465,6 @@ struct LinkState {
     changed: Condvar,
 }
 
-#[derive(Debug)]
 struct LinkInner {
     /// index 0: host endpoint reads packets sent by kernel.
     /// index 1: kernel endpoint reads packets sent by host.
@@ -500,6 +535,16 @@ impl MemoryLink {
 }
 
 /// One endpoint of a [`MemoryLink`].
+///
+/// The endpoint owns its attachment to the link. Dropping either endpoint is a
+/// terminal owner departure: it runs the same idempotent teardown path as
+/// [`PacketDevice::close`], marks the shared link closed, discards both queued
+/// directions and wakes every blocked reader and writer with
+/// [`PacketError::QueueClosed`]. Explicit `close` followed by `Drop` therefore
+/// performs teardown once and reports `AlreadyClosed` on the later call.
+/// Dropping a [`MemoryControl`] handle never closes or cancels the link; only
+/// its explicit `cancel_generation` call changes cancellation state, and only
+/// for the generation that owns the handle.
 pub struct MemoryEndpoint {
     role: usize,
     state: Arc<LinkState>,
@@ -516,9 +561,22 @@ impl fmt::Debug for MemoryEndpoint {
 }
 
 /// Cloneable cancellation and observation handle for one [`MemoryLink`].
-#[derive(Clone, Debug)]
+///
+/// Cloning or dropping a handle does not own or close the link. Its `Debug`
+/// output reports only the immutable generation and never inspects queues,
+/// payloads or locks.
+#[derive(Clone)]
 pub struct MemoryControl {
     state: Arc<LinkState>,
+}
+
+impl fmt::Debug for MemoryControl {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("MemoryControl")
+            .field("generation", &self.state.info.generation)
+            .finish_non_exhaustive()
+    }
 }
 
 impl MemoryControl {
@@ -537,24 +595,47 @@ impl MemoryControl {
     }
 
     /// Waits deterministically until at least `count` calls are blocked in
-    /// `read_packet`. This test observation waits on the same condition
-    /// variable as I/O wakeups and uses no sleep or timeout.
+    /// `read_packet`. This observation waits on the same condition variable as
+    /// I/O wakeups and uses no sleep.
+    ///
+    /// `count` must be at most 2 because each endpoint allows at most one
+    /// in-flight blocking read. Panics if `count` is unreachable, or if the
+    /// link is closed or cancelled before the requested count is observed, so
+    /// a test barrier can never wait forever in a terminal state.
     pub fn wait_for_blocked_readers(&self, count: usize) {
-        let mut inner = self.state.inner.lock().expect("packet link lock poisoned");
-        while inner.blocked_readers < count {
-            inner = self
-                .state
-                .changed
-                .wait(inner)
-                .expect("packet link lock poisoned");
-        }
+        self.wait_for_blocked_io(count, true);
     }
 
     /// Waits deterministically until at least `count` calls are blocked in
     /// `write_packet` because their destination queue is full.
+    ///
+    /// `count` must be at most 2 because each endpoint allows at most one
+    /// in-flight blocking write. Panics if `count` is unreachable, or if the
+    /// link is closed or cancelled before the requested count is observed, so
+    /// a test barrier can never wait forever in a terminal state.
     pub fn wait_for_blocked_writers(&self, count: usize) {
+        self.wait_for_blocked_io(count, false);
+    }
+
+    fn wait_for_blocked_io(&self, count: usize, readers: bool) {
+        assert!(
+            count <= 2,
+            "at most two transient blocking I/O calls are possible on a memory link"
+        );
         let mut inner = self.state.inner.lock().expect("packet link lock poisoned");
-        while inner.blocked_writers < count {
+        loop {
+            let blocked = if readers {
+                inner.blocked_readers
+            } else {
+                inner.blocked_writers
+            };
+            if blocked >= count {
+                return;
+            }
+            if inner.closed || inner.cancelled {
+                drop(inner);
+                panic!("packet link terminated before blocked I/O barrier was reached");
+            }
             inner = self
                 .state
                 .changed
@@ -587,6 +668,28 @@ impl MemoryEndpoint {
     /// Returns the identity, MTU and explicit coverage of this link.
     pub fn info(&self) -> DeviceInfo {
         self.state.info
+    }
+
+    fn terminate(&self) -> CloseOutcome {
+        let mut inner = self
+            .state
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if inner.closed {
+            return CloseOutcome::AlreadyClosed;
+        }
+        inner.closed = true;
+        inner.inbound[0].clear();
+        inner.inbound[1].clear();
+        self.state.changed.notify_all();
+        CloseOutcome::Closed
+    }
+}
+
+impl Drop for MemoryEndpoint {
+    fn drop(&mut self) {
+        let _ = self.terminate();
     }
 }
 
@@ -708,15 +811,7 @@ impl PacketDevice for MemoryEndpoint {
     }
 
     fn close(&mut self) -> CloseOutcome {
-        let mut inner = self.state.inner.lock().expect("packet link lock poisoned");
-        if inner.closed {
-            return CloseOutcome::AlreadyClosed;
-        }
-        inner.closed = true;
-        inner.inbound[0].clear();
-        inner.inbound[1].clear();
-        self.state.changed.notify_all();
-        CloseOutcome::Closed
+        self.terminate()
     }
 }
 

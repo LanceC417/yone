@@ -6,13 +6,13 @@
   "host": "aarch64-apple-darwin",
   "command": "cargo test --workspace --locked --offline",
   "network_mode": "offline",
-  "toolchain_isolation": "exact 1.88.0 installed as a separate rustup toolchain and selected only for this run via RUSTUP_TOOLCHAIN; dedicated cargo target directory with logical label 'isolated-msrv-record-target' outside the repository; the local path is deliberately not recorded",
+  "toolchain_isolation": "exact 1.88.0 installed as a separate rustup toolchain and selected only for this run via RUSTUP_TOOLCHAIN; dedicated cargo target directory with logical label 'isolated-msrv-r1-target' outside the repository; the local path is deliberately not recorded",
   "status": "passed",
   "exit_code": 0,
   "suites": 107,
   "doc_test_suites": 9,
   "totals": {
-    "passed": 857,
+    "passed": 866,
     "failed": 0,
     "ignored": 0
   },
@@ -22,14 +22,14 @@
     "yone-dns": 39,
     "yone-ffi": 59,
     "yone-import": 33,
-    "yone-packet": 10,
+    "yone-packet": 19,
     "yone-runtime": 306,
     "yone-testkit": 119,
     "yone-transport": 77
   },
   "source_binding": {
     "algorithm": "yone.workspace-source.v1",
-    "sha256": "e174e592f54075d3813c753c59b27e84dd2315a851034e3179a513f92f3e1a2a",
+    "sha256": "8b86fe9cbbb9ce2188cb57435a0515c702c8b186f1136aa578c7605c6dbbe3a0",
     "files": [
       {
         "path": "Cargo.lock",
@@ -523,13 +523,13 @@
       },
       {
         "path": "crates/yone-packet/src/lib.rs",
-        "sha256": "73cce59ac73ee64fdeb656c50f63fe5b839a9eac67be17902e1f54aa68baeee0",
-        "bytes": 24754
+        "sha256": "122014abf2fd4dd95924b97cadb797ee5e8ad781b8aa680b63eff5c63f127461",
+        "bytes": 28814
       },
       {
         "path": "crates/yone-packet/tests/packet_contract.rs",
-        "sha256": "a6e14860077864a5e778190b957592002ccf13c263e9efa366a170eea6e4e283",
-        "bytes": 18370
+        "sha256": "1305063e2c654e65e42b711a702da1a4235c58b59146a970b56f10921b429ff4",
+        "bytes": 41746
       },
       {
         "path": "crates/yone-runtime/Cargo.toml",
