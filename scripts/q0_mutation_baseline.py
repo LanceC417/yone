@@ -19,7 +19,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -57,10 +56,8 @@ def crate_source_manifest(crate: str, root: Path = ROOT) -> list[dict]:
 
 
 def manifest_digest(files: list[dict]) -> str:
-    digest = hashlib.sha256()
-    for entry in files:
-        digest.update((entry["path"] + "\0" + entry["sha256"] + "\n").encode("utf-8"))
-    return digest.hexdigest()
+    """Digest of a recorded per-file source manifest, shared with the campaign."""
+    return q0_mutation.source_manifest_digest(files)
 
 
 def parse_harness_inventory(output: str) -> list[dict]:
@@ -86,14 +83,12 @@ def parse_harness_inventory(output: str) -> list[dict]:
 
 
 def tool_versions(cargo: str) -> dict[str, str]:
-    versions: dict[str, str] = {}
-    for tool in ("rustc", "cargo"):
-        proc = subprocess.run(
-            [cargo if tool == "cargo" else "rustc", "--version"],
-            cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False,
-        )
-        versions[tool] = proc.stdout.strip().splitlines()[0] if proc.stdout.strip() else "unknown"
-    return versions
+    """The rustc and cargo versions this baseline is measured with.
+
+    The campaign compares the recorded toolchain with the toolchain it runs
+    with, so both sides must read the same strings from the same probe.
+    """
+    return q0_mutation.toolchain_versions(cargo)
 
 
 def measure_crate(cargo: str, workspace: Path, env: dict[str, str], crate: str) -> dict:
@@ -125,7 +120,15 @@ def build_report(root: Path | None = None) -> dict:
         workspace = Path(temporary) / "workspace"
         workspace.mkdir()
         q0_mutation.stage_workspace(workspace, root)
-        env = q0_mutation.command_env(workspace)
+        # The baseline measures this run's own target directory. A caller's
+        # CARGO_TARGET_DIR is never inherited and never cleaned.
+        env = q0_mutation.command_env(workspace, workspace / "target")
+        differences = q0_mutation.staged_input_diff(workspace, root)
+        if differences:
+            raise q0_mutation.MutationError(
+                "the baseline workspace is not pristine: "
+                + json.dumps(differences[:5], ensure_ascii=False)
+            )
         for crate in q0_mutation.MUTATED_CRATES:
             measured = measure_crate(cargo, workspace, env, crate)
             files = crate_source_manifest(crate, root)

@@ -1,0 +1,9 @@
+[package]
+name = "yone-packet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Experimental raw packet-device contract and deterministic in-memory validation adapter."
+publish = false
+

@@ -244,6 +244,90 @@ class ReportParsingTests(unittest.TestCase):
         self.assertEqual(q0_report.summarize_fuzz_run(0, [])["status"], "fail")
         self.assertEqual(q0_report.summarize_fuzz_run(0, {})["status"], "fail")
 
+    def test_public_fuzz_finding_summary_retains_sanitized_diagnostics(self) -> None:
+        finding = {
+            "schema": "yone.q0-fuzz.report.v1", "kind": "finding", "outcome": "finding_observed",
+            "seed": 1498369605, "round": 1, "rounds_requested": 256, "rounds_completed": 0,
+            "max_bytes": 8192, "timeout_seconds": 2.0, "failure_category": "timeout",
+            "timeout_stage": "request_read", "original_length": 116, "minimized_length": 116,
+            "original_sha256": "a" * 64, "minimized_sha256": "b" * 64,
+            "reduction": {
+                "complete": True, "one_minimal_byte_deletion": False,
+                "reason": "original_failure_not_reproduced_in_fresh_process",
+                "line_phase_complete": True, "byte_phase_complete": False,
+                "attempt_budget": 0, "fresh_predicate_evaluations": 2, "cache_hits": 0,
+                "original_reproduced_in_fresh_process": False, "minimized_reproduced_in_fresh_process": False,
+                "original_fresh_category": None, "minimized_fresh_category": None,
+                "original_fresh_timeout_stage": None, "minimized_fresh_timeout_stage": None,
+                "original_hex": "raw-bytes-must-not-leak", "command": ["private-command-must-not-leak"],
+            },
+            "fresh_process_reproduction": {
+                "original_reproduced_in_fresh_process": False, "minimized_reproduced_in_fresh_process": False,
+                "original_fresh_category": None, "minimized_fresh_category": None,
+                "original_fresh_timeout_stage": None, "minimized_fresh_timeout_stage": None,
+                "failure_detail": "raw-detail-must-not-leak",
+            },
+            "original_hex": "raw-hex-must-not-leak", "command": ["private-command-must-not-leak"],
+            "failure_detail": "raw-detail-must-not-leak",
+        }
+        summary = q0_report.summarize_fuzz_run(1, finding)
+        self.assertEqual((summary["status"], summary["exit_code"]), ("fail", 1))
+        self.assertEqual((summary["failure_category"], summary["timeout_stage"]), ("timeout", "request_read"))
+        self.assertEqual((summary["round"], summary["rounds_requested"], summary["rounds_completed"]), (1, 256, 0))
+        self.assertEqual((summary["seed"], summary["original_length"], summary["timeout_seconds"]), (1498369605, 116, 2.0))
+        self.assertEqual((summary["original_sha256"], summary["minimized_sha256"]), ("a" * 64, "b" * 64))
+        self.assertEqual(summary["fresh_process_reproduction"]["original_reproduced_in_fresh_process"], False)
+        self.assertIsNone(summary["fresh_process_reproduction"]["original_fresh_category"])
+        self.assertNotIn("original_hex", summary["reduction"])
+        self.assertNotIn("command", summary["reduction"])
+        serialized = json.dumps(summary)
+        for secret in ("raw-hex-must-not-leak", "raw-bytes-must-not-leak", "private-command-must-not-leak", "raw-detail-must-not-leak"):
+            self.assertNotIn(secret, serialized)
+        malformed = dict(finding, timeout_stage="after_unknown_stage", command=["private-malformed-must-not-leak"])
+        failed = q0_report.summarize_fuzz_run(1, malformed)
+        self.assertEqual((failed["status"], failed["failure_category"]), ("fail", "timeout"))
+        self.assertIsNone(failed["timeout_stage"])
+        self.assertIn("timeout_stage", failed["reason"])
+        self.assertNotIn("private-malformed-must-not-leak", json.dumps(failed))
+        missing = dict(finding)
+        missing.pop("original_sha256")
+        missing.pop("failure_category")
+        absent = q0_report.summarize_fuzz_run(1, missing)
+        self.assertEqual(absent["status"], "fail")
+        self.assertIsNone(absent["failure_category"])
+        self.assertIsNone(absent["original_sha256"])
+        self.assertIn("failure_category", absent["reason"])
+        wrong_counts = dict(finding, round=9, rounds_requested=256, rounds_completed=0)
+        self.assertIn("round_counts", q0_report.summarize_fuzz_run(1, wrong_counts)["reason"])
+        forged_clean = dict(finding, outcome="no_findings_observed")
+        self.assertEqual(q0_report.summarize_fuzz_run(1, forged_clean)["status"], "fail")
+        self.assertEqual(q0_report.summarize_fuzz_run(0, finding)["status"], "fail")
+
+    def test_fuzz_smoke_gate_exposes_public_finding_diagnostics(self) -> None:
+        finding = {
+            "schema": "yone.q0-fuzz.report.v1", "kind": "finding", "outcome": "finding_observed",
+            "seed": 1498369605, "round": 1, "rounds_requested": 256, "rounds_completed": 0,
+            "max_bytes": 8192, "timeout_seconds": 2.0, "failure_category": "timeout",
+            "timeout_stage": "startup_readiness_read", "original_length": 116, "minimized_length": 116,
+            "original_sha256": "c" * 64, "minimized_sha256": "d" * 64,
+            "reduction": {"complete": False, "original_reproduced_in_fresh_process": False},
+            "fresh_process_reproduction": {"original_reproduced_in_fresh_process": False},
+            "original_hex": "raw-gate-must-not-leak",
+        }
+        def fake_run(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
+            output_path = Path(argv[argv.index("--output") + 1])
+            output_path.write_text(json.dumps(finding), encoding="utf-8")
+            return 1, "finding timeout at round 1; minimized 116 -> 116 bytes; public report: <private-dir>/smoke.json"
+        with mock.patch.object(q0_report, "run_combined", side_effect=fake_run):
+            gate = q0_report.fuzz_smoke_gate({})
+        self.assertEqual(gate["id"], "bounded-config-fuzz-smoke")
+        self.assertEqual(gate["status"], "fail")
+        self.assertEqual((gate["failure_category"], gate["timeout_stage"]), ("timeout", "startup_readiness_read"))
+        self.assertEqual((gate["original_sha256"], gate["round"]), ("c" * 64, 1))
+        self.assertEqual(gate["fresh_process_reproduction"]["original_reproduced_in_fresh_process"], False)
+        self.assertIn("output_tail", gate)
+        self.assertNotIn("raw-gate-must-not-leak", json.dumps(gate))
+
     def test_semantic_smoke_summary_rejects_malformed_and_overclaiming_reports(self) -> None:
         clean = q0_report.json.loads((SCRIPTS.parent / "reports" / "semantic-fuzz.json").read_text(encoding="utf-8"))
         passed = q0_report.summarize_semantic_run(0, clean)

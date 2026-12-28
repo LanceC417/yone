@@ -243,7 +243,7 @@
     },
     "yone-runtime": {
       "command": "cargo test --offline --locked -p yone-runtime --lib --tests --no-fail-fast",
-      "tests_passed": 302,
+      "tests_passed": 306,
       "tests_failed": 0,
       "harnesses": [
         {
@@ -253,7 +253,7 @@
         },
         {
           "harness": "tests/full_auto_groups.rs",
-          "tests_passed": 26,
+          "tests_passed": 30,
           "tests_failed": 0
         },
         {
@@ -404,7 +404,7 @@
       ],
       "source_binding": {
         "algorithm": "yone.mutation-source.v1",
-        "sha256": "5973265109c445790b6cd116e96261f72931f3ddf92f6152e8c4415ab403ea54",
+        "sha256": "7779cb3c7f68ff9fb1c633236aeae446822daa26c4a8feb08a35bfb4a0ca33b4",
         "files": [
           {
             "path": "crates/yone-runtime/examples/interop_host.rs",
@@ -508,8 +508,8 @@
           },
           {
             "path": "crates/yone-runtime/tests/full_auto_groups.rs",
-            "sha256": "c1cf715edeb7633bc52906ec617398c7909e3e103ff6c030e211ae3ae13c37ba",
-            "bytes": 155269
+            "sha256": "312ad89479804fef36acbb38fe7a9c51395d9fdb7ec1add5bf0eb88233806317",
+            "bytes": 169950
           },
           {
             "path": "crates/yone-runtime/tests/full_boundaries.rs",

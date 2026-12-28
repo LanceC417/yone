@@ -15,8 +15,16 @@ so the tests assert that --sysroot reaches the compiler as one argument with
 its spaces intact. One test drives the real cc-rs from the offline cargo cache
 against the same stub compiler, so the parsing rule is checked against cc-rs
 itself and not only against this stub.
+
+The stubs never touch the directory the test runs in. The stub cargo writes
+its probe source and probe objects inside the test sandbox and runs the
+compilers with that sandbox as their working directory, the stub compiler
+refuses to write outside the sandbox, and every test asserts that the
+working directory and the repository root hold the same files with the same
+bytes before and after the run.
 """
 
+import hashlib
 import json
 import os
 import stat
@@ -31,6 +39,45 @@ TRIPLE = "aarch64-unknown-linux-ohos"
 TRIPLE_ENV = TRIPLE.replace("-", "_")
 SYMBOLS = ("yone_invoke_json", "yone_string_free", "yone_abi_version")
 
+
+def file_digest(path: Path) -> str:
+    """Content digest of a file, so a change of its bytes is visible."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def snapshot_files(directory: Path) -> dict:
+    """Name -> digest for every regular file directly inside a directory."""
+    snapshot: dict = {}
+    try:
+        entries = sorted(directory.iterdir())
+    except OSError:
+        return snapshot
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_file():
+            continue
+        snapshot[entry.name] = file_digest(entry)
+    return snapshot
+
+
+def is_inside(path: Path, root: Path) -> bool:
+    """True when the path is the root itself or lives below it."""
+    try:
+        return os.path.commonpath([str(path), str(root)]) == str(root)
+    except ValueError:
+        return False
+
+
+def output_argument(argv: list) -> str:
+    """The path a compiler was told to write, if any."""
+    for index, item in enumerate(argv):
+        if item == "-o" and index + 1 < len(argv):
+            return argv[index + 1]
+    return ""
+
 STUB_CARGO = '''#!/usr/bin/env python3
 """Stub cargo.
 
@@ -38,6 +85,11 @@ Records the invocation and the target toolchain environment, then replays the
 target C and C++ flags to the stub compilers the way cc-rs does: whitespace
 splitting by default, shell rules when CC_SHELL_ESCAPED_FLAGS is set. The stub
 compiler records the argument vector it actually receives.
+
+Nothing is written outside the sandbox. The probe source, the probe objects and
+the archive live under STUB_WORK_DIR and CARGO_TARGET_DIR, and the compilers
+run with the sandbox as their working directory, so the directory the test was
+started in is never created into, truncated or deleted.
 """
 import os
 import shlex
@@ -56,6 +108,12 @@ NAMES = (
     "CARGO_TARGET_DIR",
 )
 
+WORK_DIR = os.environ.get("STUB_WORK_DIR", "")
+if not WORK_DIR:
+    sys.stderr.write("stub cargo: STUB_WORK_DIR is not set\\n")
+    sys.exit(3)
+os.makedirs(WORK_DIR, exist_ok=True)
+
 with open(os.environ["STUB_RECORD"], "w", encoding="utf-8") as handle:
     handle.write("ARGV: " + " ".join(sys.argv[1:]) + "\\n")
     for name in NAMES:
@@ -71,26 +129,39 @@ def split(value: str) -> list:
     return shlex.split(value) if shell_escaped() else value.split()
 
 
-for compiler_name, flags_name in (
-    ("CC_" + TARGET.replace("-", "_"), "CFLAGS_" + TARGET.replace("-", "_")),
-    ("CXX_" + TARGET.replace("-", "_"), "CXXFLAGS_" + TARGET.replace("-", "_")),
+# The probe source is a sandbox file. It is never looked up in the directory
+# the test was started in.
+with open(os.path.join(WORK_DIR, "probe.c"), "w", encoding="utf-8") as handle:
+    handle.write("int probe_value(void) { return 1; }\\n")
+
+for compiler_name, flags_name, object_name in (
+    ("CC_" + TARGET.replace("-", "_"), "CFLAGS_" + TARGET.replace("-", "_"), "probe.o"),
+    ("CXX_" + TARGET.replace("-", "_"), "CXXFLAGS_" + TARGET.replace("-", "_"), "probe-cxx.o"),
 ):
     compiler = os.environ.get(compiler_name, "")
     if not compiler:
         continue
     flags = split(os.environ.get(flags_name, ""))
-    subprocess.run([compiler] + flags + ["-c", "probe.c", "-o", "probe.o"], check=False)
+    subprocess.run(
+        [compiler] + flags + ["-c", "probe.c", "-o", os.path.join(WORK_DIR, object_name)],
+        cwd=WORK_DIR,
+        check=False,
+    )
 
-archive = os.path.join(
-    os.environ.get("CARGO_TARGET_DIR", ""), TARGET, "release", "libyone_ffi.a"
-)
+target_dir = os.environ.get("CARGO_TARGET_DIR") or WORK_DIR
+archive = os.path.join(target_dir, TARGET, "release", "libyone_ffi.a")
 os.makedirs(os.path.dirname(archive), exist_ok=True)
 with open(archive, "wb") as handle:
     handle.write(b"")
 '''
 
 STUB_COMPILER = '''#!/usr/bin/env python3
-"""Stub compiler: records the argument vector and the flag environment."""
+"""Stub compiler: records the argument vector and the flag environment.
+
+The output file is written exactly where the caller asked, but only inside the
+sandbox root the test provides. A call that would write into the caller's
+working directory fails loudly instead of overwriting data there.
+"""
 import json
 import os
 import sys
@@ -99,6 +170,7 @@ argv = sys.argv[1:]
 record = {
     "program": sys.argv[0],
     "argv": argv,
+    "cwd": os.getcwd(),
     "CC_SHELL_ESCAPED_FLAGS": os.environ.get("CC_SHELL_ESCAPED_FLAGS", ""),
     "CFLAGS_aarch64_unknown_linux_ohos": os.environ.get(
         "CFLAGS_aarch64_unknown_linux_ohos", ""
@@ -115,7 +187,14 @@ for index, item in enumerate(argv):
     if item == "-o" and index + 1 < len(argv):
         out = argv[index + 1]
 if out:
-    with open(out, "wb") as handle:
+    target = os.path.abspath(out)
+    sandbox = os.environ.get("STUB_SANDBOX_ROOT", "")
+    if sandbox and not target.startswith(sandbox.rstrip(os.sep) + os.sep):
+        sys.stderr.write(
+            "stub compiler: refusing to write outside the sandbox: " + target + "\\n"
+        )
+        sys.exit(3)
+    with open(target, "wb") as handle:
         handle.write(b"")
 sys.exit(0)
 '''
@@ -186,10 +265,42 @@ class BuildOhosContractTests(unittest.TestCase):
         self.sysroot = self.sdk / "sysroot"
         self.target_dir = self.root / "target dir"
         self.stubs = self.root / "stubs"
+        # Every stub artefact belongs to this test: the stub cargo writes its
+        # probe source and probe objects here and runs the compilers with this
+        # directory as their working directory.
+        self.work_dir = self.root / "stub work dir"
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        # The link probe of scripts/build-ohos.sh writes into TMPDIR, so the
+        # temporary directory points at the sandbox as well: every artefact of
+        # the run stays inside this test's own directory.
+        self.sandbox_tmp = self.root / "tmp dir"
+        self.sandbox_tmp.mkdir(parents=True, exist_ok=True)
         self.record = self.root / "cargo-record.txt"
         self.clang_log = self.root / "clang-argv.jsonl"
+        # The directories that must stay untouched are watched around the run:
+        # the directory the test was started in and the repository root.
+        self.watched_dir = Path.cwd()
+        self.watched_before = snapshot_files(self.watched_dir)
+        self.repo_before = snapshot_files(ROOT)
+        self.addCleanup(self.assert_watched_unchanged)
         self.make_sdk(self.sdk)
         self.stub_tools()
+
+    def assert_watched_unchanged(self) -> None:
+        """Nothing may be created, rewritten or deleted in a watched directory."""
+        for label, directory, before in (
+            ("the working directory", self.watched_dir, self.watched_before),
+            ("the repository root", ROOT, self.repo_before),
+        ):
+            after = snapshot_files(directory)
+            created = sorted(set(after) - set(before))
+            deleted = sorted(set(before) - set(after))
+            changed = sorted(
+                name for name in set(before) & set(after) if before[name] != after[name]
+            )
+            self.assertEqual(created, [], f"the test created files in {label}: {created}")
+            self.assertEqual(deleted, [], f"the test deleted files in {label}: {deleted}")
+            self.assertEqual(changed, [], f"the test rewrote files in {label}: {changed}")
 
     def make_sdk(self, sdk: Path) -> None:
         bin_dir = sdk / "llvm" / "bin"
@@ -211,6 +322,9 @@ class BuildOhosContractTests(unittest.TestCase):
         env["CARGO_TARGET_DIR"] = str(self.target_dir)
         env["STUB_RECORD"] = str(self.record)
         env["STUB_CLANG_LOG"] = str(self.clang_log)
+        env["STUB_WORK_DIR"] = str(self.work_dir)
+        env["STUB_SANDBOX_ROOT"] = str(self.temporary)
+        env["TMPDIR"] = str(self.sandbox_tmp)
         env["STUB_NEEDED"] = "libace_napi.z.so libc.so"
         env["STUB_SYMBOLS"] = " ".join(SYMBOLS)
         for name in (
@@ -229,7 +343,7 @@ class BuildOhosContractTests(unittest.TestCase):
     def run_script(self, *args: str, **extra: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["sh", str(SCRIPT), *args],
-            cwd=str(ROOT),
+            cwd=str(self.root),
             env=self.environment(**extra),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -458,6 +572,44 @@ class BuildOhosContractTests(unittest.TestCase):
                 [expected],
                 "real cc-rs must hand the sysroot over as one argument",
             )
+
+    def test_the_stub_toolchain_stays_inside_the_sandbox(self) -> None:
+        """The stub compiler runs in, and writes into, the test sandbox only."""
+        result = self.run_script("--offline")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(
+            (self.work_dir / "probe.c").exists(), "the probe source is a sandbox file"
+        )
+        self.assertTrue(
+            (self.work_dir / "probe.o").exists(), "the probe object is a sandbox file"
+        )
+        calls = self.compiler_calls()
+        self.assertTrue(calls, "the stub compiler must have run")
+        sandbox = self.temporary.resolve()
+        for call in calls:
+            self.assertTrue(
+                is_inside(Path(call["cwd"]).resolve(), sandbox),
+                "the stub compiler ran outside the test sandbox",
+            )
+            output = output_argument(call["argv"])
+            if output:
+                self.assertTrue(
+                    is_inside(Path(output).resolve(), sandbox),
+                    "the stub compiler wrote outside the test sandbox",
+                )
+
+    def test_the_working_directory_keeps_its_bytes(self) -> None:
+        """probe.o in the working directory is neither created nor rewritten."""
+        probe = self.watched_dir / "probe.o"
+        before = file_digest(probe) if probe.exists() else None
+        result = self.run_script("--offline")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        if before is None:
+            self.assertFalse(
+                probe.exists(), "the test created probe.o in the working directory"
+            )
+        else:
+            self.assertEqual(file_digest(probe), before, "the test rewrote probe.o")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@
 //! checked-in localhost certificate and explicit test trust anchors; it does
 //! not claim public-WebPKI or external-network interoperability.
 
+use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -2178,6 +2180,7 @@ enum TargetMode {
     Malformed,
     Hang,
     HeadOptionsOrPost,
+    StallBeforeRequest,
 }
 impl TargetMode {
     fn code(self) -> u8 {
@@ -2190,6 +2193,7 @@ impl TargetMode {
             Self::Status404 => 5,
             Self::Status429 => 6,
             Self::HeadOptionsOrPost => 7,
+            Self::StallBeforeRequest => 8,
         }
     }
     fn from_code(code: u8) -> Self {
@@ -2201,6 +2205,7 @@ impl TargetMode {
             5 => Self::Status404,
             6 => Self::Status429,
             7 => Self::HeadOptionsOrPost,
+            8 => Self::StallBeforeRequest,
             _ => Self::Hang,
         }
     }
@@ -2462,11 +2467,72 @@ async fn serve_socks_named(mut stream: TcpStream) {
     let _ = upstream.shutdown().await;
 }
 
+#[derive(Default)]
+struct HangSessionState {
+    entered: BTreeSet<usize>,
+    closed: BTreeSet<usize>,
+}
+
+#[derive(Default)]
+struct HangSessions {
+    next_id: AtomicUsize,
+    state: Mutex<HangSessionState>,
+}
+
+impl HangSessions {
+    fn enter(&self) -> usize {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut state = self.state.lock().expect("hang session state lock");
+        assert!(state.entered.insert(id), "duplicate hang session id {id}");
+        id
+    }
+
+    fn close(&self, id: usize) {
+        let mut state = self.state.lock().expect("hang session state lock");
+        assert!(state.entered.contains(&id), "unknown hang session {id}");
+        assert!(state.closed.insert(id), "hang session {id} closed twice");
+    }
+
+    fn snapshot(&self) -> (BTreeSet<usize>, BTreeSet<usize>) {
+        let state = self.state.lock().expect("hang session state lock");
+        (state.entered.clone(), state.closed.clone())
+    }
+}
+
+/// A hanging peer counts only a real EOF or an expected transport disconnect.
+/// A follow-up data byte is not closure; neither is a timeout or interruption.
+fn is_expected_hang_disconnect(result: &std::io::Result<usize>) -> bool {
+    match result {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => matches!(
+            error.kind(),
+            ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::UnexpectedEof
+                | ErrorKind::NotConnected
+        ),
+    }
+}
+
+struct ActiveHandlerGuard(Arc<AtomicUsize>);
+impl Drop for ActiveHandlerGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 struct HttpTarget {
     addr: SocketAddr,
+    accepted: Arc<AtomicUsize>,
+    active_handlers: Arc<AtomicUsize>,
     requests: Arc<AtomicUsize>,
     methods: Arc<Mutex<Vec<String>>>,
     hang_closed: Arc<AtomicUsize>,
+    hang_extra_bytes: Arc<AtomicUsize>,
+    hang_sessions: Arc<HangSessions>,
+    request_gate: Arc<Gate>,
     mode: Arc<AtomicU8>,
     handle: JoinHandle<()>,
 }
@@ -2482,27 +2548,67 @@ impl Drop for HttpTarget {
 }
 
 async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
+    let request_gate = Arc::new(Gate::new());
+    request_gate.open();
+    spawn_http_target_with_request_gate(initial, request_gate).await
+}
+
+async fn spawn_stalled_before_request_target() -> HttpTarget {
+    spawn_http_target_with_request_gate(TargetMode::StallBeforeRequest, Arc::new(Gate::new())).await
+}
+
+async fn spawn_http_target_with_request_gate(
+    initial: TargetMode,
+    request_gate: Arc<Gate>,
+) -> HttpTarget {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let active_handlers = Arc::new(AtomicUsize::new(0));
     let requests = Arc::new(AtomicUsize::new(0));
     let methods = Arc::new(Mutex::new(Vec::new()));
     let hang_closed = Arc::new(AtomicUsize::new(0));
+    let hang_extra_bytes = Arc::new(AtomicUsize::new(0));
+    let hang_sessions = Arc::new(HangSessions::default());
     let mode = Arc::new(AtomicU8::new(initial.code()));
+    let task_accepted = accepted.clone();
+    let task_active_handlers = active_handlers.clone();
     let task_requests = requests.clone();
     let task_methods = methods.clone();
     let task_hang_closed = hang_closed.clone();
+    let task_hang_extra_bytes = hang_extra_bytes.clone();
+    let task_hang_sessions = hang_sessions.clone();
+    let task_request_gate = request_gate.clone();
     let task_mode = mode.clone();
     let handle = tokio::spawn(async move {
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
                 break;
             };
+            task_accepted.fetch_add(1, Ordering::SeqCst);
+            task_active_handlers.fetch_add(1, Ordering::SeqCst);
+            let active_handlers = task_active_handlers.clone();
             let requests = task_requests.clone();
             let methods = task_methods.clone();
             let hang_closed = task_hang_closed.clone();
+            let hang_extra_bytes = task_hang_extra_bytes.clone();
+            let hang_sessions = task_hang_sessions.clone();
+            let request_gate = task_request_gate.clone();
             let mode = task_mode.clone();
             tokio::spawn(async move {
+                let _active = ActiveHandlerGuard(active_handlers);
                 let _ = timeout(SAFETY, async move {
+                    if TargetMode::from_code(mode.load(Ordering::SeqCst))
+                        == TargetMode::StallBeforeRequest
+                    {
+                        // Controlled pre-request stall: while gated this peer
+                        // neither reads nor counts a request head. On release
+                        // it drops the connection without consuming whatever
+                        // the kernel buffered for an already-timed-out probe.
+                        request_gate.wait().await;
+                        let _ = stream.shutdown().await;
+                        return;
+                    }
                     let Some(head) = read_head_io(&mut stream).await else {
                         return;
                     };
@@ -2564,9 +2670,25 @@ async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
                             let _ = stream.shutdown().await;
                         }
                         TargetMode::Hang => {
-                            let mut byte = [0u8; 1];
-                            let _ = stream.read(&mut byte).await;
-                            hang_closed.fetch_add(1, Ordering::SeqCst);
+                            let session = hang_sessions.enter();
+                            loop {
+                                let mut byte = [0u8; 1];
+                                let result = stream.read(&mut byte).await;
+                                if is_expected_hang_disconnect(&result) {
+                                    hang_sessions.close(session);
+                                    hang_closed.fetch_add(1, Ordering::SeqCst);
+                                    break;
+                                }
+                                match result {
+                                    Ok(n) if n > 0 => {
+                                        // Follow-up data is not closure; keep
+                                        // waiting for the peer to actually go.
+                                        hang_extra_bytes.fetch_add(1, Ordering::SeqCst);
+                                    }
+                                    Ok(_) => break,
+                                    Err(_) => break,
+                                }
+                            }
                         }
                         TargetMode::HeadOptionsOrPost => {
                             let response: &[u8] = if method == "HEAD" {
@@ -2579,6 +2701,9 @@ async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
                             let _ = stream.write_all(response).await;
                             let _ = stream.shutdown().await;
                         }
+                        TargetMode::StallBeforeRequest => {
+                            unreachable!("pre-request stall handled before reading a head")
+                        }
                     }
                 })
                 .await;
@@ -2587,11 +2712,50 @@ async fn spawn_http_target(initial: TargetMode) -> HttpTarget {
     });
     HttpTarget {
         addr,
+        accepted,
+        active_handlers,
         requests,
         methods,
         hang_closed,
+        hang_extra_bytes,
+        hang_sessions,
+        request_gate,
         mode,
         handle,
+    }
+}
+
+async fn wait_target_handlers_idle(target: &HttpTarget, label: &str) {
+    let deadline = tokio::time::Instant::now() + IO;
+    loop {
+        let active = target.active_handlers.load(Ordering::SeqCst);
+        if active == 0 {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{label}: {active} target handler(s) still active"
+        );
+        sleep(Duration::from_millis(5)).await;
+    }
+}
+
+async fn wait_hang_state(
+    target: &HttpTarget,
+    label: &str,
+    predicate: impl Fn(&BTreeSet<usize>, &BTreeSet<usize>) -> bool,
+) -> (BTreeSet<usize>, BTreeSet<usize>) {
+    let deadline = tokio::time::Instant::now() + IO;
+    loop {
+        let (entered, closed) = target.hang_sessions.snapshot();
+        if predicate(&entered, &closed) {
+            return (entered, closed);
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{label}: hang sessions entered={entered:?} closed={closed:?}"
+        );
+        sleep(Duration::from_millis(5)).await;
     }
 }
 
@@ -3799,17 +3963,17 @@ async fn millisecond_timeout_cancels_each_hanging_probe_before_the_legacy_second
     );
     let completed = usize::try_from(group.completed_rounds).unwrap();
     let requests = health.requests.load(Ordering::SeqCst);
+    // Committed timeouts may happen before the loopback peer has read the
+    // request head, so they never imply one observed request each. Only a
+    // session that actually entered Hang may appear in the entered set.
+    let (entered_at_snapshot, closed_at_snapshot) = health.hang_sessions.snapshot();
     assert!(
-        requests >= completed,
-        "observed {requests} requests for {completed} committed rounds"
+        entered_at_snapshot.len() <= requests,
+        "{completed} committed rounds observed {requests} requests but {} hang entries",
+        entered_at_snapshot.len()
     );
+    assert!(closed_at_snapshot.is_subset(&entered_at_snapshot));
     assert!(alpha.hits.load(Ordering::SeqCst) >= 1);
-    wait_at_least(
-        &health.hang_closed,
-        completed,
-        "cancelled hanging probe peers",
-    )
-    .await;
     assert!(health
         .methods
         .lock()
@@ -3817,6 +3981,18 @@ async fn millisecond_timeout_cancels_each_hanging_probe_before_the_legacy_second
         .iter()
         .all(|method| method == "GET"));
     stop_engine(&engine).await;
+    wait_target_handlers_idle(&health, "hanging target handlers after stop").await;
+    let (entered, closed) = health.hang_sessions.snapshot();
+    assert_eq!(
+        entered, closed,
+        "every session that entered the hang phase must observe its real close; entered={entered:?} closed={closed:?}"
+    );
+    assert_eq!(
+        health.hang_closed.load(Ordering::SeqCst),
+        closed.len(),
+        "closure counter must match the exact closed session set"
+    );
+    assert_eq!(health.hang_extra_bytes.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -3866,4 +4042,192 @@ async fn lazy_millisecond_timing_schedules_no_rounds_and_keeps_explicit_on_deman
     assert_eq!(health.requests.load(Ordering::SeqCst), 1);
     assert_eq!(committed.groups["auto"], refreshed);
     stop_engine(&engine).await;
+}
+
+#[test]
+fn hanging_peer_counts_only_real_eof_or_expected_disconnect() {
+    assert!(is_expected_hang_disconnect(&Ok(0)));
+    assert!(!is_expected_hang_disconnect(&Ok(1)));
+    assert!(!is_expected_hang_disconnect(&Ok(1024)));
+    for kind in [
+        ErrorKind::ConnectionReset,
+        ErrorKind::ConnectionAborted,
+        ErrorKind::BrokenPipe,
+        ErrorKind::UnexpectedEof,
+        ErrorKind::NotConnected,
+    ] {
+        assert!(
+            is_expected_hang_disconnect(&Err(std::io::Error::from(kind))),
+            "expected disconnect kind {kind:?}"
+        );
+    }
+    for kind in [
+        ErrorKind::WouldBlock,
+        ErrorKind::TimedOut,
+        ErrorKind::Interrupted,
+        ErrorKind::Other,
+    ] {
+        assert!(
+            !is_expected_hang_disconnect(&Err(std::io::Error::from(kind))),
+            "non-disconnect read result {kind:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hanging_target_does_not_count_extra_data_as_closure_until_real_eof() {
+    let target = spawn_http_target(TargetMode::Hang).await;
+    let mut client = TcpStream::connect(target.addr).await.unwrap();
+    client
+        .write_all(b"GET /hang HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .unwrap();
+    wait_at_least(&target.requests, 1, "head consumed before extra byte").await;
+    let (entered, _) = wait_hang_state(&target, "peer enters hang phase", |entered, _| {
+        entered.len() == 1
+    })
+    .await;
+    let first = *entered.iter().next().unwrap();
+    client.write_all(b"X").await.unwrap();
+    wait_at_least(
+        &target.hang_extra_bytes,
+        1,
+        "follow-up data byte consumed by hanging peer",
+    )
+    .await;
+    let (entered, closed) = target.hang_sessions.snapshot();
+    assert_eq!(entered.len(), 1);
+    assert!(entered.contains(&first));
+    assert!(
+        closed.is_empty(),
+        "data byte before EOF must not count as closure: {closed:?}"
+    );
+    assert_eq!(target.hang_closed.load(Ordering::SeqCst), 0);
+
+    client.shutdown().await.unwrap();
+    wait_at_least(&target.hang_closed, 1, "real client EOF observed").await;
+    wait_target_handlers_idle(&target, "hanging target handler after EOF").await;
+    let (entered, closed) = target.hang_sessions.snapshot();
+    assert_eq!(entered, BTreeSet::from([first]));
+    assert_eq!(closed, BTreeSet::from([first]));
+    assert_eq!(target.hang_extra_bytes.load(Ordering::SeqCst), 1);
+    drop(client);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn millisecond_timeouts_before_request_arrival_commit_failures_without_fabricating_arrivals()
+{
+    let health = spawn_stalled_before_request_target().await;
+    let alpha = spawn_http_named(false, 0, None).await;
+    let url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let groups = format!(
+        "  - {{name: auto, type: url-test, proxies: [alpha], url: \"{url}\", interval-ms: 75, timeout-ms: 25, tolerance: 0, lazy: false}}\n"
+    );
+    let source = yaml_config(
+        &http_node("alpha", alpha.addr.port(), ""),
+        &groups,
+        "  - MATCH,auto\n",
+    );
+    let begin = tokio::time::Instant::now();
+    let (engine, _) = started(&source, None).await;
+    let snapshot = wait_health(&engine, "five pre-arrival millisecond timeouts", |h| {
+        h.generation == 1 && h.groups["auto"].completed_rounds >= 5
+    })
+    .await;
+    let elapsed = begin.elapsed();
+    let group = &snapshot.groups["auto"];
+    let node = &group.nodes["alpha"];
+    assert_eq!(node.outcome, "HEALTH_TIMEOUT", "{group:?}");
+    assert!(!node.alive, "{group:?}");
+    assert_eq!(node.latency_ms, None, "{group:?}");
+    assert!(node.attempts >= group.completed_rounds, "{group:?}");
+    assert!(node.consecutive_failures >= 1, "{group:?}");
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "five pre-arrival millisecond timeouts took {elapsed:?}"
+    );
+    let completed = usize::try_from(group.completed_rounds).unwrap();
+    wait_at_least(
+        &health.accepted,
+        completed,
+        "connections accepted while peer stalls before reading the request",
+    )
+    .await;
+    assert_eq!(
+        health.requests.load(Ordering::SeqCst),
+        0,
+        "the peer never read a request head; timeouts must not fabricate arrivals"
+    );
+    assert_eq!(health.hang_extra_bytes.load(Ordering::SeqCst), 0);
+    assert_eq!(health.hang_closed.load(Ordering::SeqCst), 0);
+    let (entered, closed) = health.hang_sessions.snapshot();
+    assert!(entered.is_empty() && closed.is_empty());
+    assert!(alpha.hits.load(Ordering::SeqCst) >= 1);
+
+    stop_engine(&engine).await;
+    health.request_gate.open();
+    wait_target_handlers_idle(&health, "stalled peers after stop and gate release").await;
+    assert_eq!(health.requests.load(Ordering::SeqCst), 0);
+    let (entered, closed) = health.hang_sessions.snapshot();
+    assert!(entered.is_empty() && closed.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn timeout_after_request_reaches_hanging_target_closes_that_exact_session_before_next_interval(
+) {
+    let health = spawn_http_target(TargetMode::Hang).await;
+    let alpha = spawn_http_named(false, 0, None).await;
+    let url = format!("http://127.0.0.1:{}/health", health.addr.port());
+    let groups = format!(
+        "  - {{name: auto, type: url-test, proxies: [alpha], url: \"{url}\", interval-ms: 5000, timeout-ms: 600, tolerance: 0, lazy: false}}\n"
+    );
+    let source = yaml_config(
+        &http_node("alpha", alpha.addr.port(), ""),
+        &groups,
+        "  - MATCH,auto\n",
+    );
+    let begin = tokio::time::Instant::now();
+    let (engine, _) = started(&source, None).await;
+    let (entered, _) = wait_hang_state(
+        &health,
+        "probe request reached hanging peer",
+        |entered, _| entered.len() == 1,
+    )
+    .await;
+    let first = *entered.iter().next().unwrap();
+    assert_eq!(health.requests.load(Ordering::SeqCst), 1);
+    let (entered, closed) = wait_hang_state(
+        &health,
+        "timed-out hanging probe observed as a real disconnect",
+        |entered, closed| entered.len() == 1 && entered == closed,
+    )
+    .await;
+    let elapsed = begin.elapsed();
+    assert_eq!(entered, BTreeSet::from([first]));
+    assert_eq!(closed, BTreeSet::from([first]));
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "600ms timeout must close the entered hang session well before the 5000ms next interval; took {elapsed:?}"
+    );
+    assert_eq!(health.hang_closed.load(Ordering::SeqCst), 1);
+    assert_eq!(health.hang_extra_bytes.load(Ordering::SeqCst), 0);
+    let snapshot = wait_health(&engine, "first committed health timeout", |h| {
+        h.generation == 1 && h.groups["auto"].completed_rounds >= 1
+    })
+    .await;
+    let group = &snapshot.groups["auto"];
+    let node = &group.nodes["alpha"];
+    assert_eq!(group.completed_rounds, 1, "{group:?}");
+    assert_eq!(node.outcome, "HEALTH_TIMEOUT", "{group:?}");
+    assert!(!node.alive, "{group:?}");
+    assert_eq!(node.latency_ms, None, "{group:?}");
+    assert_eq!(node.attempts, 1, "{group:?}");
+    assert!(node.consecutive_failures >= 1, "{group:?}");
+    assert!(alpha.hits.load(Ordering::SeqCst) >= 1);
+
+    stop_engine(&engine).await;
+    wait_target_handlers_idle(&health, "hanging target after controlled close").await;
+    let (entered, closed) = health.hang_sessions.snapshot();
+    assert_eq!(entered, BTreeSet::from([first]));
+    assert_eq!(closed, BTreeSet::from([first]));
 }

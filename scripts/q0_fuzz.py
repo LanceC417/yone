@@ -458,6 +458,7 @@ class Observation:
     category: str | None = None
     detail: str = ""
     response_kind: str | None = None
+    timeout_stage: str | None = None
 
 
 @dataclass(frozen=True)
@@ -467,6 +468,24 @@ class Reproduction:
     observed_category: str | None
     detail: str
     minimized_hex: str
+    timeout_stage: str | None = None
+    expected_timeout_stage: str | None = None
+    category_match: bool = False
+    timeout_stage_match: bool | None = None
+    match_scope: str = "category_only"
+
+
+# Fixed, high request id for a protocol-level readiness exchange sent once per
+# started probe process. It is not a fuzz case, is never counted in campaign
+# statistics and is not derived from input bytes. The response validates only
+# that the child has started serving the documented line protocol, so startup
+# time gets its own bounded budget instead of consuming a real request's 2s.
+_READINESS_REQUEST_ID = 1 << 63
+_READINESS_PAYLOAD = b"\n"
+_TIMEOUT_STAGES = frozenset((
+    "startup_readiness_write", "startup_readiness_read",
+    "request_write", "request_read",
+))
 
 
 _ERROR_CODE_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
@@ -527,6 +546,8 @@ class ProbeSession:
         self.command = list(command)
         self.timeout = float(timeout)
         self._proc: subprocess.Popen[bytes] | None = None
+        self._ready = False
+        self._writer_thread: threading.Thread | None = None
         self._stdout_q: queue.Queue[bytes | None] = queue.Queue()
         self._write_q: queue.Queue[BaseException | None] = queue.Queue()
         self._stdout_thread: threading.Thread | None = None
@@ -547,6 +568,8 @@ class ProbeSession:
         except OSError as exc:
             raise ProbeLaunchError(f"cannot launch probe {self.command!r}: {exc}") from exc
         self._proc = proc
+        self._ready = False
+        self._writer_thread = None
         self._stdout_q = queue.Queue()
         self._write_q = queue.Queue()
         self._stderr_buf = bytearray()
@@ -616,6 +639,7 @@ class ProbeSession:
     def _terminate_and_join(self) -> None:
         proc = self._proc
         if proc is None:
+            self._ready = False
             return
         if proc.poll() is None:
             try:
@@ -635,7 +659,17 @@ class ProbeSession:
                     pipe.close()
                 except (OSError, ValueError):
                     pass
+        # The writer thread can be blocked on a full stdin pipe while a stalled
+        # child never reads. Closing the pipe after killing the child releases
+        # it, so join it as well instead of leaving a blocked daemon behind.
+        writer = self._writer_thread
+        if writer is not None and writer is not threading.current_thread():
+            writer.join(timeout=0.5)
         self._proc = None
+        self._ready = False
+        self._writer_thread = None
+        self._stdout_thread = None
+        self._stderr_thread = None
 
     def reset(self) -> None:
         """Kill the persistent process; the next request starts a fresh one."""
@@ -669,6 +703,58 @@ class ProbeSession:
             view = view[written:]
         pipe.flush()
 
+    def _exchange(self, request_id: int, data: bytes, *, purpose: str) -> Observation:
+        assert self._proc is not None and self._proc.stdin is not None
+        payload = f"{request_id} {data.hex()}\n".encode("ascii")
+        write_q = self._write_q
+        pipe = self._proc.stdin
+
+        def writer() -> None:
+            try:
+                self._write_all(pipe, payload)
+            except BaseException as exc:  # surfaced on the request thread (incl. BrokenPipe)
+                write_q.put(exc)
+            else:
+                write_q.put(None)
+
+        thread = threading.Thread(target=writer, daemon=True)
+        self._writer_thread = thread
+        thread.start()
+        deadline = time.monotonic() + self.timeout
+        try:
+            written = write_q.get(timeout=max(0.0, deadline - time.monotonic()))
+        except queue.Empty:
+            self.reset()
+            return Observation(
+                "timeout",
+                f"timed out writing {purpose.replace('_', ' ')} after {self.timeout:g}s",
+                timeout_stage=f"{purpose}_write",
+            )
+        if written is not None:
+            code = self._wait_exit(0.5)
+            observation = self._exit_observation(code, f"write failed ({type(written).__name__})")
+            self.reset()
+            return observation
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            raw = self._stdout_q.get(timeout=remaining)
+        except queue.Empty:
+            self.reset()
+            return Observation(
+                "timeout",
+                f"no complete {purpose.replace('_', ' ')} response within {self.timeout:g}s",
+                timeout_stage=f"{purpose}_read",
+            )
+        if raw is None:
+            code = self._wait_exit(0.5)
+            observation = self._exit_observation(code, "stdout EOF before response")
+            self.reset()
+            return observation
+        observation = validate_response_line(raw, request_id)
+        if observation.category is not None:
+            self.reset()
+        return observation
+
     def request(self, request_id: int, data: bytes) -> Observation:
         if request_id <= 0:
             raise ValueError("request_id must be positive")
@@ -684,46 +770,17 @@ class ProbeSession:
                         _clip(stderr or f"probe exited with code {code} between requests"),
                     )
             self._start()
-        assert self._proc is not None and self._proc.stdin is not None
-        payload = f"{request_id} {data.hex()}\n".encode("ascii")
-        write_q = self._write_q
-        pipe = self._proc.stdin
-
-        def writer() -> None:
-            try:
-                self._write_all(pipe, payload)
-            except BaseException as exc:  # surfaced on the request thread (incl. BrokenPipe)
-                write_q.put(exc)
-            else:
-                write_q.put(None)
-
-        threading.Thread(target=writer, daemon=True).start()
-        deadline = time.monotonic() + self.timeout
-        try:
-            written = write_q.get(timeout=max(0.0, deadline - time.monotonic()))
-        except queue.Empty:
-            self.reset()
-            return Observation("timeout", f"timed out writing request after {self.timeout:g}s")
-        if written is not None:
-            code = self._wait_exit(0.5)
-            observation = self._exit_observation(code, f"write failed ({type(written).__name__})")
-            self.reset()
-            return observation
-        remaining = max(0.0, deadline - time.monotonic())
-        try:
-            raw = self._stdout_q.get(timeout=remaining)
-        except queue.Empty:
-            self.reset()
-            return Observation("timeout", f"no complete response within {self.timeout:g}s")
-        if raw is None:
-            code = self._wait_exit(0.5)
-            observation = self._exit_observation(code, "stdout EOF before response")
-            self.reset()
-            return observation
-        observation = validate_response_line(raw, request_id)
-        if observation.category is not None:
-            self.reset()
-        return observation
+        if not self._ready:
+            # Readiness is its own bounded phase. A child that delays before
+            # serving the protocol fails here as a startup timeout, distinct
+            # from a request that was written and then stalled. The actual
+            # fuzz request below still receives its full unchanged timeout.
+            ready = self._exchange(_READINESS_REQUEST_ID, _READINESS_PAYLOAD, purpose="startup_readiness")
+            if ready.category is not None:
+                self.reset()
+                return ready
+            self._ready = True
+        return self._exchange(request_id, data, purpose="request")
 
 
 def observe_once(command: Sequence[str], data: bytes, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Observation:
@@ -775,11 +832,43 @@ def ddmin_units(
     return current, not budget_exhausted()
 
 
+def _failure_match(
+    observation: Observation,
+    expected_category: str,
+    expected_timeout_stage: str | None = None,
+    *,
+    match_scope: str | None = None,
+) -> tuple[bool, bool, bool | None, str]:
+    """Compare one observation using category plus available stage evidence.
+
+    A non-null expected timeout stage requires the same category *and* the same
+    timeout stage. A timeout observation lacking stage information (legacy
+    replay artifacts without timeout_stage) stays category-only, explicitly
+    labelled as such rather than being presented as same-stage reproduction.
+    """
+    category_match = observation.category == expected_category
+    if expected_timeout_stage is not None:
+        stage_match: bool | None = observation.timeout_stage == expected_timeout_stage
+        scope = "category_and_timeout_stage"
+    else:
+        stage_match = None
+        scope = match_scope or "category_only"
+    reproduced = bool(category_match and stage_match is not False)
+    return reproduced, category_match, stage_match, scope
+
+
 class _DeletionOracle:
-    def __init__(self, command: Sequence[str], timeout: float, target_category: str):
+    def __init__(
+        self,
+        command: Sequence[str],
+        timeout: float,
+        target_category: str,
+        target_timeout_stage: str | None = None,
+    ):
         self.command = list(command)
         self.timeout = float(timeout)
         self.target_category = target_category
+        self.target_timeout_stage = target_timeout_stage
         self.cache: dict[bytes, bool] = {}
         self.attempts = 0
         self.cache_hits = 0
@@ -798,7 +887,11 @@ class _DeletionOracle:
             return False
         self.attempts += 1
         observation = observe_once(self.command, candidate, self.timeout)
-        failed = observation.category == self.target_category
+        failed = _failure_match(
+            observation,
+            self.target_category,
+            self.target_timeout_stage,
+        )[0]
         self.cache[candidate] = failed
         return failed
 
@@ -825,10 +918,16 @@ def minimize_failure(
     """Re-verify and reduce one finding; return the self-contained replay JSON."""
     assert observation.category is not None
     target = observation.category
+    target_stage = observation.timeout_stage
     original = case.data
-    oracle = _DeletionOracle(command, timeout, target)
+    oracle = _DeletionOracle(command, timeout, target, target_stage)
     original_check = observe_once(command, original, timeout)
-    original_reproduced = original_check.category == target
+    (
+        original_reproduced,
+        original_category_match,
+        original_stage_match,
+        match_scope,
+    ) = _failure_match(original_check, target, target_stage)
     oracle.seed_observation(original, original_reproduced)
     reduced = original
     line_complete = True
@@ -847,14 +946,24 @@ def minimize_failure(
         )
         reduced = bytes(byte_units)
     final_check = observe_once(command, reduced, timeout) if original_reproduced else original_check
-    minimized_reproduced = final_check.category == target
+    (
+        minimized_reproduced,
+        minimized_category_match,
+        minimized_stage_match,
+        _final_scope,
+    ) = _failure_match(final_check, target, target_stage)
     complete = bool(original_reproduced and line_complete and byte_complete and minimized_reproduced)
     if not original_reproduced:
-        reason = "original_failure_not_reproduced_in_fresh_process"
+        if original_category_match and original_stage_match is False:
+            reason = "original_fresh_timeout_stage_mismatch"
+        else:
+            reason = "original_failure_not_reproduced_in_fresh_process"
     elif complete:
         reason = "fixed_point_reached"
     elif oracle.exhausted:
         reason = "reduction_attempt_budget_exhausted"
+    elif minimized_category_match and minimized_stage_match is False:
+        reason = "minimized_fresh_timeout_stage_mismatch"
     else:
         reason = "minimized_input_not_reproduced"
     return {
@@ -868,6 +977,7 @@ def minimize_failure(
         "reducer_detail": REDUCER_DESCRIPTION,
         "failure_category": target,
         "failure_detail": observation.detail,
+        "timeout_stage": observation.timeout_stage,
         "original_hex": original.hex(),
         "minimized_hex": reduced.hex(),
         "original_length": len(original),
@@ -884,15 +994,23 @@ def minimize_failure(
             "attempt_budget": MAX_REDUCE_ATTEMPTS,
             "fresh_predicate_evaluations": oracle.attempts,
             "cache_hits": oracle.cache_hits,
+            "reproduction_match_scope": match_scope,
             "original_reproduced_in_fresh_process": original_reproduced,
             "minimized_reproduced_in_fresh_process": minimized_reproduced,
+            "original_fresh_category_match": original_category_match,
+            "original_fresh_timeout_stage_match": original_stage_match,
+            "minimized_fresh_category_match": minimized_category_match,
+            "minimized_fresh_timeout_stage_match": minimized_stage_match,
             "original_fresh_category": original_check.category,
+            "original_fresh_timeout_stage": original_check.timeout_stage,
             "minimized_fresh_category": final_check.category,
+            "minimized_fresh_timeout_stage": final_check.timeout_stage,
             "minimized_fresh_detail": final_check.detail,
         },
         "disclaimer": (
             "This replay proves only that the named command exhibited the recorded "
-            "failure category on the original input in this environment. The "
+            "failure category (and matching timeout stage when recorded) on the "
+            "original input in this environment. The "
             "minimized input is 1-minimal-ish under deterministic deletion, not "
             "globally minimal; no security severity or production-bug claim is implied."
         ),
@@ -1018,9 +1136,12 @@ def _public_finding_report(
     safe_reduction_keys = (
         "complete", "one_minimal_byte_deletion", "reason", "line_phase_complete",
         "byte_phase_complete", "attempt_budget", "fresh_predicate_evaluations",
-        "cache_hits", "original_reproduced_in_fresh_process",
-        "minimized_reproduced_in_fresh_process", "original_fresh_category",
-        "minimized_fresh_category",
+        "cache_hits", "reproduction_match_scope", "original_reproduced_in_fresh_process",
+        "minimized_reproduced_in_fresh_process", "original_fresh_category_match",
+        "original_fresh_timeout_stage_match", "minimized_fresh_category_match",
+        "minimized_fresh_timeout_stage_match", "original_fresh_category",
+        "minimized_fresh_category", "original_fresh_timeout_stage",
+        "minimized_fresh_timeout_stage",
     )
     minimized = bytes.fromhex(replay["minimized_hex"])
     original = bytes.fromhex(replay["original_hex"])
@@ -1042,12 +1163,24 @@ def _public_finding_report(
         "timeout_seconds": timeout,
         "mutations": list(replay.get("mutations", [])),
         "failure_category": replay["failure_category"],
+        "timeout_stage": replay.get("timeout_stage"),
         "reducer": replay.get("reducer"),
         "original_length": len(original),
         "minimized_length": len(minimized),
         "original_sha256": hashlib.sha256(original).hexdigest(),
         "minimized_sha256": hashlib.sha256(minimized).hexdigest(),
         "reduction": {key: reduction[key] for key in safe_reduction_keys if key in reduction},
+        "fresh_process_reproduction": {
+            key: reduction[key] for key in (
+                "original_reproduced_in_fresh_process",
+                "minimized_reproduced_in_fresh_process",
+                "original_fresh_category_match", "original_fresh_timeout_stage_match",
+                "minimized_fresh_category_match", "minimized_fresh_timeout_stage_match",
+                "original_fresh_category", "minimized_fresh_category",
+                "original_fresh_timeout_stage", "minimized_fresh_timeout_stage",
+                "reproduction_match_scope",
+            ) if key in reduction
+        },
         "statistics": statistics,
         "limits": replay.get("limits"),
         "disclaimer": replay.get("disclaimer", CLEAN_DISCLAIMER),
@@ -1096,6 +1229,21 @@ def reproduce_failure(
         raise ValueError(f"malformed replay artifact: {exc}") from exc
     if not isinstance(expected, str) or expected not in FAILURE_CATEGORIES:
         raise ValueError("replay artifact has no valid failure category")
+    expected_stage: str | None = None
+    match_scope = "category_only"
+    if "timeout_stage" in data:
+        raw_stage = data["timeout_stage"]
+        if raw_stage is not None:
+            if not isinstance(raw_stage, str) or raw_stage not in _TIMEOUT_STAGES:
+                raise ValueError("replay timeout_stage must be a known timeout stage or null")
+            if expected != "timeout":
+                raise ValueError("only a timeout replay may require a timeout_stage")
+            expected_stage = raw_stage
+            match_scope = "category_and_timeout_stage"
+    elif expected == "timeout":
+        # Backward compatibility for legacy artifacts predating timeout_stage:
+        # these can only make a category-level judgement.
+        match_scope = "category_only_legacy"
     if command is None:
         probe, _build_command = build_probe()
         argv = [str(probe)]
@@ -1110,12 +1258,23 @@ def reproduce_failure(
     if not math.isfinite(limit) or not 0 < limit <= MAX_TIMEOUT_SECONDS:
         raise ValueError(f"replay timeout must be in (0, {MAX_TIMEOUT_SECONDS}] seconds")
     observation = observe_once(argv, minimized, limit)
+    reproduced, category_match, stage_match, match_scope = _failure_match(
+        observation,
+        expected,
+        expected_stage,
+        match_scope=match_scope,
+    )
     return Reproduction(
-        reproduced=observation.category == expected,
+        reproduced=reproduced,
         expected_category=expected,
         observed_category=observation.category,
         detail=observation.detail,
         minimized_hex=minimized.hex(),
+        timeout_stage=observation.timeout_stage,
+        expected_timeout_stage=expected_stage,
+        category_match=category_match,
+        timeout_stage_match=stage_match,
+        match_scope=match_scope,
     )
 
 

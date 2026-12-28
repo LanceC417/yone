@@ -9,10 +9,10 @@
   "toolchain_isolation": "exact 1.88.0 installed as a separate rustup toolchain and selected only for this run via RUSTUP_TOOLCHAIN; dedicated cargo target directory with logical label 'isolated-msrv-record-target' outside the repository; the local path is deliberately not recorded",
   "status": "passed",
   "exit_code": 0,
-  "suites": 105,
-  "doc_test_suites": 8,
+  "suites": 107,
+  "doc_test_suites": 9,
   "totals": {
-    "passed": 843,
+    "passed": 857,
     "failed": 0,
     "ignored": 0
   },
@@ -22,23 +22,24 @@
     "yone-dns": 39,
     "yone-ffi": 59,
     "yone-import": 33,
-    "yone-runtime": 302,
+    "yone-packet": 10,
+    "yone-runtime": 306,
     "yone-testkit": 119,
     "yone-transport": 77
   },
   "source_binding": {
     "algorithm": "yone.workspace-source.v1",
-    "sha256": "33d7c529dc16fa2689ac210c2ff3ada3e6ccacdb3df96a5333c1887f667974d3",
+    "sha256": "e174e592f54075d3813c753c59b27e84dd2315a851034e3179a513f92f3e1a2a",
     "files": [
       {
         "path": "Cargo.lock",
-        "sha256": "0c1b89489f0cdc17fa6652215a28c041623a23cea2d660920a1a4b9fc3538cb1",
-        "bytes": 32527
+        "sha256": "9db1f1916582b334256018fa860cbd8af9b0f4fbd9d9da4dea19062990e97f23",
+        "bytes": 32579
       },
       {
         "path": "Cargo.toml",
-        "sha256": "66fcff344acd0ceed3f0f7973be4949232583e265f41d30623cf56ec303a7b34",
-        "bytes": 737
+        "sha256": "27fee7d7f9aa8cb3a1bba938c56b7140ebb58f9388dbb320e14056c263a23d1e",
+        "bytes": 759
       },
       {
         "path": "crates/yone-cli/Cargo.toml",
@@ -516,6 +517,21 @@
         "bytes": 17091
       },
       {
+        "path": "crates/yone-packet/Cargo.toml",
+        "sha256": "0854d2f82aa85e85fd84309f6315a575dbcfd64b1b0d5bae62d5ced1e9710e00",
+        "bytes": 257
+      },
+      {
+        "path": "crates/yone-packet/src/lib.rs",
+        "sha256": "73cce59ac73ee64fdeb656c50f63fe5b839a9eac67be17902e1f54aa68baeee0",
+        "bytes": 24754
+      },
+      {
+        "path": "crates/yone-packet/tests/packet_contract.rs",
+        "sha256": "a6e14860077864a5e778190b957592002ccf13c263e9efa366a170eea6e4e283",
+        "bytes": 18370
+      },
+      {
         "path": "crates/yone-runtime/Cargo.toml",
         "sha256": "c6dab3e1c943126e555be95dd3891d970ba1b69b7db9c02e86f654498705dcab",
         "bytes": 985
@@ -622,8 +638,8 @@
       },
       {
         "path": "crates/yone-runtime/tests/full_auto_groups.rs",
-        "sha256": "c1cf715edeb7633bc52906ec617398c7909e3e103ff6c030e211ae3ae13c37ba",
-        "bytes": 155269
+        "sha256": "312ad89479804fef36acbb38fe7a9c51395d9fdb7ec1add5bf0eb88233806317",
+        "bytes": 169950
       },
       {
         "path": "crates/yone-runtime/tests/full_boundaries.rs",

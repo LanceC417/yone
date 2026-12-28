@@ -122,7 +122,7 @@ UNVERIFIED = [
     ("qf08-wrapper-logs-panic-crash-output", "Randomized core sentinels, a runtime observation Debug/JSON rejection scenario, two Engine wrapper Debug tests using fresh OS-random 48-character secrets (development and default production environments, before/after start, only control/resource metadata admitted) and a 24-round randomized real C ABI error/success response audit exclude tested secrets; three real C ABI nested-Tokio-host calls exercise generic panic containment and destroy restore. The latest real C ABI request-shape handling (ADR-0013) no longer reflects unknown methods, malformed envelopes or invalid typed parameters through serde or error text; a 24-round real-export OS-random sentinel regression and a control test preserving ordinary business names passed 30 consecutive full runs. Separately, two ADR-0014 runtime regressions verify strict pre-dial HTTP request validation and rejection diagnostics, not logging/tracing, raw panic/stderr payloads, OS crash dumps or the host native bridge; those remain unverified. The two later ADR-0016 absolute-form Host-forwarding regressions and two ADR-0017 Connection-option forwarding/rejection regressions do not change the FFI messages, logging, tracing or redaction boundaries."),
     ("qf09-remote-interop-and-persistent-fuzz", "Bounded offline parser, persistent-corpus recipe replay, and independent semantic configuration/decision campaigns plus testkit-only faults run locally. Six earlier actual-runtime tests exercise malformed HTTP/SOCKS input and bind failures; two later real-TokioEnv regressions reject eleven malformed or ambiguous plain-HTTP forms with exact 400 before origin dial, refuse three unsupported body forms without dialing and forward one ordinary GET once, with failed/direct byte accounting. Two later real-TokioEnv regressions (ADR-0016) verify absolute-form forwarding derives and replaces or inserts Host from the dialed target authority without transmitting a conflicting client Host. Two later real-TokioEnv regressions (ADR-0017) remove Connection-nominated custom fields across multiple headers, including case-insensitive ordinary names, before forwarding; five invalid or routing-sensitive Connection option cases return exact 400 before dialing. The live loopback smoke drives the production runtime via the standalone example with independently implemented Python origin/raw-echo/HTTP-proxy/SOCKS5 clients (four cases); no independent remote HTTP/SOCKS/SS/VMess/VLESS/Trojan/WireGuard/TLS peer, broad interoperability matrix or continuous fuzzing exists."),
     ("coverage-line-branch", "The checked-in reports/q0-coverage.json is a fresh local raw-src coverage baseline for the current eight-crate workspace, measured with Rust/Cargo 1.88.0 and matching LLVM 20.1.5 tools: 68 workspace src files across core, runtime, ffi, cli, dns, import, transport and dev-only testkit; production aggregate 28408/35976 lines (78.96%), 78.11% functions and 79.74% regions; dev-only testkit 1466/1729 lines (84.79%). Each file's counters come from one test executable's view (the largest instrumented view) and are never mixed across executables, so the percentages are a lower bound on union coverage and are not comparable with an all-objects union; raw profiles from child processes are dropped and source files with no instrumented code are recorded with zero counters. reports/q0-coverage.json SHA-256 9736c626d0b4a69680318a9c18b19c2410bf134878842c675405d406f63c09c5. q0_report.py audits the stored digest, self-consistency, exact current source inventory and recomputed metrics only; it does not rerun coverage. Branch coverage remains unmeasured, the raw crates/*/src baseline includes inline #[cfg(test)] modules and makes no production-only subtraction, and no line/critical-path/trajectory threshold, mutation detection or clean-host CI is claimed, so this stays an explicit non-claim rather than a passed coverage claim."),
-    ("mutation-fault-detection", "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (122 core, 138 runtime and 45 FFI baseline tests; 305 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."),
+    ("mutation-fault-detection", "A local bounded campaign is recorded in reports/mutation-smoke.json: all 51/51 selected semantic mutations across production sources in yone-core, yone-runtime and yone-ffi (34 core, 9 runtime, 8 FFI) were killed by each package's existing offline tests (122 core, 138 runtime and 45 FFI baseline tests; 305 total) in an owned temporary workspace, with 0 survived, 0 invalid compile failures and 14 tool self-tests. Both baseline figures are kept as record and are stated side by side rather than rewritten: the 305-item figure above (122 core, 138 runtime and 45 FFI) belongs to the earlier recorded run, while the current measured baseline recorded in the same checked-in artifact is 188 core, 306 runtime and 59 FFI (553 total) from the workspace's present offline test inventory; the two figures are not comparable and neither is a threshold. An earlier 17-mutant core-only/57-test campaign is superseded historical evidence. This is a selected-source sensitivity smoke only, not a whole-program mutation score, equivalent-mutant analysis, enforced threshold or continuous CI measurement."),
     ("release-ci-and-clean-host", "This report records commands on one local host; no project release CI, clean-host build matrix or external real-device rerun is claimed."),
     ("real-device-external-host", "The earlier HarmonyOS device checks belong to a temporary external host integration and are historical evidence, not rerun or generalized by this local Rust workspace."),
 ]
@@ -130,6 +130,16 @@ UNVERIFIED = [
 
 MUTATION_REPORT_SCHEMA = "yone.q0.mutation-campaign.v2"
 MUTATION_GATE_ID = "bounded-selected-workspace-mutation-smoke"
+MUTATION_REFERENCE_RELPATH = "reports/mutation-smoke.json"
+# The verification entry writes this marker next to the artifact it produces.
+# An artifact that predates the marker is a leftover from an earlier round.
+MUTATION_RUN_MARKER_NAME = "run-start"
+# A local absolute path never belongs in a committable report. The pattern
+# matches POSIX absolute paths and Windows drive paths, but not repository
+# relative paths, URLs or bare fractions such as 51/51.
+LOCAL_ABSOLUTE_PATH_RE = re.compile(
+    r"(?<![\w:./\\])(?:/(?=[^\s/])|[A-Za-z]:[\\/])"
+)
 
 
 def command_env() -> dict[str, str]:
@@ -447,44 +457,407 @@ def summarize_mutation_run(returncode: int, report: object) -> dict:
         )
     return gate
 
-def mutation_smoke_gate(env: dict[str, str]) -> dict:
+MUTATION_VOLATILE_MUTANT_FIELDS = frozenset({"elapsed_seconds"})
+
+
+def normalize_mutation_report(value: object, *, inside_mutants: bool = False) -> object:
+    """Strip only the measured duration of a mutant; keep everything else."""
+    if isinstance(value, dict):
+        return {
+            key: normalize_mutation_report(item, inside_mutants=(key == "mutants"))
+            for key, item in value.items()
+            if not (inside_mutants and key in MUTATION_VOLATILE_MUTANT_FIELDS)
+        }
+    if isinstance(value, list):
+        return [normalize_mutation_report(item, inside_mutants=inside_mutants) for item in value]
+    return value
+
+
+def compare_mutation_reports(fresh: object, reference: object) -> tuple[bool, list[str]]:
+    """Compare a fresh campaign with the checked-in reference.
+
+    Only the per-mutant duration is volatile. Every id, outcome, phase,
+    baseline count and total is compared verbatim, so a materially different
+    campaign can never pass by being compared with itself.
+    """
+    differences = report_differences(
+        normalize_mutation_report(fresh), normalize_mutation_report(reference)
+    )
+    return not differences, differences
+
+
+def internal_log(message: str) -> None:
+    """Write an internal diagnostic to stderr.
+
+    Internal diagnostics may carry local absolute paths; the committable
+    report never does. The two channels are kept apart on purpose.
+    """
+    sys.stderr.write(f"[q0-report internal] {message}\n")
+
+
+def redact_local_paths(text: str) -> str:
+    """Replace local absolute paths with a placeholder for committable output.
+
+    A path is not a single whitespace-delimited token: quoted paths and
+    unquoted paths whose components contain spaces must be removed as a whole,
+    otherwise the tail of the path (which can itself identify a private
+    directory or fixture) leaks into the report. Only path spans are replaced;
+    surrounding diagnostics, relative paths, counts and error types are kept.
+    """
+    pieces: list[str] = []
+    position = 0
+    for match in LOCAL_ABSOLUTE_PATH_RE.finditer(text):
+        start = match.start()
+        if start < position:
+            continue
+        quote = text[start - 1] if start > 0 and text[start - 1] in "\"'\x60" else ""
+        if quote:
+            closing = text.find(quote, start)
+            end = closing if closing != -1 else len(text)
+        else:
+            end = start
+            while end < len(text):
+                char = text[end]
+                if char in "\r\n\"'\x60;,()[]{}<>|:":
+                    break
+                if char == "\t":
+                    break
+                if char == " ":
+                    rest = text[end + 1:]
+                    # A single space may belong to the path (for example
+                    # "/private/tmp/test run/NESTED/x.rs"). Stop when the next
+                    # word begins ordinary diagnostic prose instead.
+                    word = rest.split(None, 1)[0].rstrip(":,;.()[]").lower() if rest.strip() else ""
+                    if not word or word in {
+                        "at", "in", "on", "for", "from", "with", "during", "while",
+                        "after", "before", "because", "line", "column", "expected",
+                        "found", "error", "warning", "failed", "panicked", "cannot",
+                        "see", "exit", "status", "when", "try", "and", "or",
+                    }:
+                        break
+                end += 1
+            while end > start and text[end - 1].isspace():
+                end -= 1
+        pieces.append(text[position:start])
+        pieces.append("<local-path>")
+        position = end
+    pieces.append(text[position:])
+    return "".join(pieces)
+
+
+def redact_local_paths_in(value: object) -> object:
+    """Return a copy of a structure with every local absolute path redacted."""
+    if isinstance(value, dict):
+        return {key: redact_local_paths_in(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact_local_paths_in(item) for item in value]
+    if isinstance(value, str):
+        return redact_local_paths(value)
+    return value
+
+
+def redact_report_paths(report: dict) -> dict:
+    """Return the report with every local absolute path redacted."""
+    redacted = redact_local_paths_in(report)
+    return redacted if isinstance(redacted, dict) else report
+
+
+def logical_artifact_path(path: Path) -> str:
+    """Return the committable logical path of a local artifact.
+
+    A path inside the repository is recorded relative to the repository root;
+    anything outside is recorded by file name only. A local absolute path is
+    never written into the committable report.
+    """
+    candidate = Path(path)
+    try:
+        resolved = candidate.resolve()
+    except OSError:
+        resolved = candidate
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return candidate.name or "artifact"
+
+
+def logical_given_path(path: Path) -> str:
+    """Return the path as it was handed in, without resolving symlinks.
+
+    A rejection message must name the artifact the caller actually passed,
+    not only the file it points at.
+    """
+    candidate = Path(path)
+    absolute = candidate if candidate.is_absolute() else (ROOT / candidate)
+    try:
+        return absolute.relative_to(ROOT).as_posix()
+    except ValueError:
+        return candidate.name or "artifact"
+
+
+def same_file(left: Path, right: Path) -> bool:
+    """True when two paths denote one file, symlink and hardlink aliases included."""
+    try:
+        if Path(left).resolve() == Path(right).resolve():
+            return True
+    except OSError:
+        pass
+    try:
+        left_stat = Path(left).stat()
+        right_stat = Path(right).stat()
+    except OSError:
+        return False
+    return (left_stat.st_dev, left_stat.st_ino) == (right_stat.st_dev, right_stat.st_ino)
+
+
+def mutation_reference_alias_reason(reference: Path, candidate: Path) -> str | None:
+    """Explain why the candidate artifact is the reference itself, else None.
+
+    A report compared with itself always matches, so an alias of the reference
+    (the same path, a symlink, a hardlink or an identical realpath) can never
+    be accepted as this round's fresh evidence.
+    """
+    kinds: list[str] = []
+    try:
+        if Path(reference).resolve() == Path(candidate).resolve():
+            kinds.append("identical realpath")
+    except OSError:
+        pass
+    try:
+        reference_stat = Path(reference).stat()
+        candidate_stat = Path(candidate).stat()
+        if (reference_stat.st_dev, reference_stat.st_ino) == (candidate_stat.st_dev, candidate_stat.st_ino):
+            kinds.append("identical inode")
+    except OSError:
+        pass
+    if not kinds:
+        return None
+    return (
+        "the fresh mutation report must not be the checked-in reference itself: "
+        f"{logical_given_path(candidate)} and {logical_artifact_path(reference)} "
+        "are the same file (alias: " + ", ".join(kinds) + ")"
+    )
+
+
+def mutation_run_marker_for(artifact: Path) -> Path | None:
+    """Locate the marker that records when this round started, if there is one.
+
+    The verification entry writes the marker next to the artifact it produces;
+    an explicit marker may also be named in the environment.
+    """
+    explicit = os.environ.get("YONE_MUTATION_RUN_MARKER")
+    if explicit:
+        marker = Path(explicit)
+        return marker if marker.is_file() else None
+    sibling = Path(artifact).parent / MUTATION_RUN_MARKER_NAME
+    return sibling if sibling.is_file() else None
+
+
+def stale_artifact_reason(artifact: Path) -> str | None:
+    """Explain why the artifact is a leftover from an earlier round, else None."""
+    marker = mutation_run_marker_for(artifact)
+    if marker is None:
+        return None
+    try:
+        produced = Path(artifact).stat().st_mtime
+        started = marker.stat().st_mtime
+    except OSError:
+        return None
+    if produced >= started:
+        return None
+    return (
+        "the fresh mutation report predates this round's run marker and is a leftover "
+        "from an earlier run, not this round's result"
+    )
+
+
+MUTATION_HANDOFF_NAME = "mutation-handoff.json"
+MUTATION_HANDOFF_SCHEMA = "yone.q0.mutation-handoff.v1"
+
+
+def mutation_handoff_for(artifact: Path) -> Path | None:
+    """Locate the handoff credential explicitly supplied for this invocation.
+
+    A credential merely sitting next to an artifact is part of the same old
+    directory and is never an explicit handoff for the current run.
+    """
+    explicit = os.environ.get("YONE_MUTATION_HANDOFF")
+    if explicit:
+        path = Path(explicit)
+        return path if path.is_file() else None
+    return None
+
+
+def mutation_handoff_reason(artifact: Path, raw: bytes) -> str | None:
+    """Explain why an artifact is not this round's evidence, else None.
+
+    Only a handoff credential written by the current strict entry can turn an
+    artifact into this round's result. A file that merely exists, sits next to
+    an old marker, has a plausible timestamp or happens to equal the checked-in
+    reference is an external review, never this round's evidence.
+    """
+    handoff = mutation_handoff_for(artifact)
+    if handoff is None:
+        return (
+            "no handoff credential accompanies the artifact; an externally supplied file "
+            "is an external review, not this round's result"
+        )
+    try:
+        record = json.loads(handoff.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return f"the handoff credential could not be read: {exc}"
+    if not isinstance(record, dict) or record.get("schema") != MUTATION_HANDOFF_SCHEMA:
+        return "the handoff credential has an unexpected schema"
+    if record.get("campaign_status") != "passed":
+        return "the handoff credential does not report a passed campaign"
+    credential_artifact = record.get("artifact")
+    if not isinstance(credential_artifact, str) or not credential_artifact or credential_artifact != Path(artifact).name:
+        return "the handoff credential does not describe this artifact"
+    if record.get("artifact_sha256") != hashlib.sha256(raw).hexdigest():
+        return "the handoff credential does not describe this artifact"
+    run_id = os.environ.get("YONE_MUTATION_RUN_ID")
+    if not isinstance(run_id, str) or not run_id.strip():
+        return "no current run identity is present; the handoff cannot credit this artifact to this invocation"
+    credential_run_id = record.get("run_id")
+    if not isinstance(credential_run_id, str) or not credential_run_id.strip():
+        return "the handoff credential has no run identity"
+    if credential_run_id != run_id:
+        return "the handoff credential belongs to a different run"
+    return None
+
+
+def mutation_smoke_gate(
+    env: dict[str, str], new_report_path: str | os.PathLike[str] | None = None
+) -> dict:
+    """Audit the selected mutation campaign against the checked-in reference.
+
+    The fresh artifact and the reference are always two different files: the
+    fresh artifact is produced by this round, the reference is the version
+    controlled baseline. A missing fresh artifact fails the gate instead of
+    silently reusing the reference, and an artifact that turns out to be an
+    alias of the reference (the same path, a symlink, a hardlink or an
+    identical realpath) is rejected before it is read or generated.
+    """
     script = ROOT / "scripts" / "q0_mutation.py"
-    checked_in = ROOT / "reports" / "mutation-smoke.json"
-    # A campaign that was already executed for this snapshot is reused instead
-    # of being run twice: the strict entry runs it once and this gate audits
-    # that exact report instead of repeating hours of work.
-    reuse = os.environ.get("YONE_MUTATION_REPORT_PATH")
-    if reuse:
-        path = Path(reuse)
+    checked_in = ROOT / MUTATION_REFERENCE_RELPATH
+    if new_report_path is None:
+        new_report_path = os.environ.get("YONE_MUTATION_REPORT_PATH")
+    source = "campaign_run" if not new_report_path else "fresh_artifact"
+    path: Path | None = None
+
+    def rejected(reason: str, **extra: object) -> dict:
+        """Build a failed gate that records no local absolute path."""
+        external = new_report_path is not None
+        gate: dict = {
+            "id": MUTATION_GATE_ID, "status": "fail", "exit_code": 0,
+            "reason": reason,
+            "new_report_source": "rejected_artifact" if external else "campaign_run",
+            "evidence_origin": "rejected_artifact" if external else "failed_this_invocation",
+            "reference_path": logical_artifact_path(checked_in),
+        }
+        if path is not None:
+            gate["new_report_logical_path"] = logical_artifact_path(path)
+        gate.update(extra)
+        return redact_local_paths_in(gate)
+
+    if new_report_path:
+        path = Path(new_report_path)
+        if not path.is_absolute():
+            path = ROOT / path
+        # An alias of the reference is refused before the artifact is read:
+        # a report compared with itself always matches and is never evidence.
+        alias = mutation_reference_alias_reason(checked_in, path)
+        if alias is not None:
+            internal_log(alias)
+            return rejected(alias)
+        stale = stale_artifact_reason(path)
+        if stale is not None:
+            internal_log(stale)
+            return rejected(stale)
         rc, output = 0, ""
         try:
-            report = json.loads(path.read_text(encoding="utf-8"))
-            checked_in_report = json.loads(checked_in.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            return {"id": MUTATION_GATE_ID, "status": "fail", "exit_code": rc, "reason": f"missing or invalid mutation report: {exc}", "output_tail": output[-4000:]}
+            raw = path.read_bytes()
+            report = json.loads(raw.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            internal_log(f"the fresh mutation report could not be read: {exc}")
+            return rejected(
+                "the fresh mutation report is missing or invalid "
+                f"({type(exc).__name__}); this round produced no usable artifact"
+            )
+        fresh_sha256 = hashlib.sha256(raw).hexdigest()
+        handoff_problem = mutation_handoff_reason(path, raw)
+        if handoff_problem is not None:
+            internal_log(handoff_problem)
+            gate = {
+                "id": MUTATION_GATE_ID, "status": "unverified", "exit_code": 0,
+                "reason": handoff_problem,
+                "new_report_source": "external_review",
+                "evidence_origin": "external_review",
+                "new_report_logical_path": logical_artifact_path(path),
+                "new_report_sha256": fresh_sha256,
+                "reference_path": logical_artifact_path(checked_in),
+            }
+            return redact_local_paths_in(gate)
     else:
         with tempfile.TemporaryDirectory(prefix="yone-q0-mutation-") as temporary:
             path = Path(temporary) / "smoke.json"
+            # The alias check runs before the campaign generates anything.
+            alias = mutation_reference_alias_reason(checked_in, path)
+            if alias is not None:
+                internal_log(alias)
+                return rejected(alias)
             # The nested campaign stages its own workspace and target. Never inherit
             # an outer test target: that would falsify its owned-target provenance.
             nested_env = dict(env)
             nested_env.pop("CARGO_TARGET_DIR", None)
             rc, output = run_combined([sys.executable, "-B", str(script), "--output", str(path)], nested_env)
             try:
-                report = json.loads(path.read_text(encoding="utf-8"))
-                checked_in_report = json.loads(checked_in.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                return {"id": MUTATION_GATE_ID, "status": "fail", "exit_code": rc, "reason": f"missing or invalid mutation report: {exc}", "output_tail": output[-4000:]}
+                raw = path.read_bytes()
+                report = json.loads(raw.decode("utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                internal_log(f"the mutation campaign produced no usable report: {exc}")
+                internal_log(output[-4000:])
+                return rejected(
+                    "the mutation campaign produced no usable report "
+                    f"({type(exc).__name__}); this round produced no artifact",
+                    exit_code=rc, output_tail=redact_local_paths(output[-4000:]),
+                )
+            fresh_sha256 = hashlib.sha256(raw).hexdigest()
+    try:
+        reference_raw = checked_in.read_bytes()
+        reference = json.loads(reference_raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        internal_log(f"the checked-in mutation reference could not be read: {exc}")
+        return rejected(
+            "the checked-in mutation reference is missing or invalid "
+            f"({type(exc).__name__})", exit_code=rc,
+        )
     gate = summarize_mutation_run(rc, report)
+    # Only logical paths, the source and the artifact digests are recorded: a
+    # local absolute path never belongs in the committable report.
+    gate["new_report_logical_path"] = logical_artifact_path(path)
+    gate["new_report_source"] = source
+    gate["new_report_status"] = report.get("status") if isinstance(report, dict) else None
+    gate["new_report_sha256"] = fresh_sha256
+    gate["reference_path"] = logical_artifact_path(checked_in)
+    gate["reference_sha256"] = hashlib.sha256(reference_raw).hexdigest()
+    gate["reference_status"] = reference.get("status") if isinstance(reference, dict) else None
     if gate["status"] == "pass":
-        equal, differences = compare_reports(report, checked_in_report)
+        equal, differences = compare_mutation_reports(report, reference)
         gate["matches_checked_in_report"] = equal
         if not equal:
             gate["status"] = "fail"
-            gate["reason"] = "fresh selected mutation report differs from checked-in reports/mutation-smoke.json at " + ", ".join(differences[:8])
+            gate["evidence_origin"] = "rejected_artifact" if new_report_path is not None else "failed_this_invocation"
+            gate["reason"] = (
+                "the fresh mutation report differs from the unchanged checked-in reference at "
+                + ", ".join(differences[:8])
+            )
+        else:
+            gate["evidence_origin"] = "current_run"
     else:
-        gate["output_tail"] = output[-4000:]
-    return gate
+        gate["evidence_origin"] = "rejected_artifact" if new_report_path is not None else "failed_this_invocation"
+        gate["output_tail"] = redact_local_paths(output[-4000:])
+        internal_log(output[-4000:])
+    return redact_local_paths_in(gate)
 
 
 FUZZ_PUBLIC_LIMITS = {
@@ -517,10 +890,165 @@ def _contains_absolute_path(value: object) -> bool:
     return isinstance(value, str) and bool(PUBLIC_ABSOLUTE_PATH_RE.search(value))
 
 
+FUZZ_FAILURE_CATEGORIES = frozenset(("rust_panic", "nonzero_exit", "timeout", "protocol_anomaly"))
+FUZZ_TIMEOUT_STAGES = frozenset((
+    "startup_readiness_write", "startup_readiness_read", "request_write", "request_read",
+))
+FUZZ_FINDING_REDUCTION_KEYS = frozenset((
+    "complete", "one_minimal_byte_deletion", "reason", "line_phase_complete",
+    "byte_phase_complete", "attempt_budget", "fresh_predicate_evaluations", "cache_hits",
+    "reproduction_match_scope",
+    "original_reproduced_in_fresh_process", "minimized_reproduced_in_fresh_process",
+    "original_fresh_category_match", "original_fresh_timeout_stage_match",
+    "minimized_fresh_category_match", "minimized_fresh_timeout_stage_match",
+    "original_fresh_category", "minimized_fresh_category",
+    "original_fresh_timeout_stage", "minimized_fresh_timeout_stage",
+))
+FUZZ_REPRODUCTION_MATCH_SCOPES = frozenset((
+    "category_and_timeout_stage", "category_only", "category_only_legacy",
+))
+
+
+def _summarize_fuzz_finding_failure(returncode: int, report: dict) -> dict:
+    """Retain only sanitized, checkable finding facts when the fuzz gate is red."""
+    issues: list[str] = []
+    if report.get("outcome") != "finding_observed":
+        issues.append("outcome")
+    category = report.get("failure_category")
+    if not isinstance(category, str) or category not in FUZZ_FAILURE_CATEGORIES:
+        category = None
+        issues.append("failure_category")
+    def bounded_int(name: str, low: int, high: int) -> int | None:
+        value = report.get(name)
+        if type(value) is not int or not low <= value <= high:
+            issues.append(name)
+            return None
+        return value
+    round_number = bounded_int("round", 1, 4096)
+    rounds_requested = bounded_int("rounds_requested", 1, 4096)
+    rounds_completed = bounded_int("rounds_completed", 0, 4096)
+    seed = bounded_int("seed", 0, 0xFFFF_FFFF_FFFF_FFFF)
+    max_bytes = bounded_int("max_bytes", 1, 65536)
+    original_length = bounded_int("original_length", 0, 65536)
+    minimized_length = bounded_int("minimized_length", 0, 65536)
+    if None not in (round_number, rounds_requested, rounds_completed) and not (
+        round_number <= rounds_requested and rounds_completed == round_number - 1
+    ):
+        issues.append("round_counts")
+    if None not in (original_length, minimized_length) and minimized_length > original_length:
+        issues.append("minimized_length")
+    timeout_seconds = report.get("timeout_seconds")
+    if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not isinstance(timeout_seconds, (int, float)) or timeout_seconds != timeout_seconds
+            or not 0 < float(timeout_seconds) <= 30.0):
+        issues.append("timeout_seconds")
+        timeout_seconds = None
+    else:
+        timeout_seconds = float(timeout_seconds)
+    digest_pattern = re.compile(r"[0-9a-f]{64}")
+    digests: dict[str, str | None] = {}
+    for name in ("original_sha256", "minimized_sha256"):
+        value = report.get(name)
+        if not isinstance(value, str) or digest_pattern.fullmatch(value) is None:
+            issues.append(name)
+            digests[name] = None
+        else:
+            digests[name] = value
+    timeout_stage = report.get("timeout_stage")
+    if category == "timeout":
+        if not isinstance(timeout_stage, str) or timeout_stage not in FUZZ_TIMEOUT_STAGES:
+            issues.append("timeout_stage")
+            timeout_stage = timeout_stage if isinstance(timeout_stage, str) and timeout_stage in FUZZ_TIMEOUT_STAGES else None
+    elif timeout_stage is not None:
+        issues.append("timeout_stage")
+        timeout_stage = None
+    reduction: dict[str, object] = {}
+    raw_reduction = report.get("reduction")
+    if isinstance(raw_reduction, dict):
+        for key, value in raw_reduction.items():
+            if key not in FUZZ_FINDING_REDUCTION_KEYS:
+                continue
+            if key in {"complete", "one_minimal_byte_deletion", "line_phase_complete",
+                       "byte_phase_complete", "original_reproduced_in_fresh_process",
+                       "minimized_reproduced_in_fresh_process"}:
+                if type(value) is bool:
+                    reduction[key] = value
+            elif key in {"attempt_budget", "fresh_predicate_evaluations", "cache_hits"}:
+                if type(value) is int and 0 <= value <= 4096:
+                    reduction[key] = value
+            elif key in {"original_fresh_category", "minimized_fresh_category"}:
+                if value is None or (isinstance(value, str) and value in FUZZ_FAILURE_CATEGORIES):
+                    reduction[key] = value
+            elif key in {"original_fresh_timeout_stage", "minimized_fresh_timeout_stage"}:
+                if value is None or (isinstance(value, str) and value in FUZZ_TIMEOUT_STAGES):
+                    reduction[key] = value
+            elif key in {"original_fresh_category_match", "minimized_fresh_category_match"}:
+                if type(value) is bool:
+                    reduction[key] = value
+            elif key in {"original_fresh_timeout_stage_match", "minimized_fresh_timeout_stage_match"}:
+                if value is None or type(value) is bool:
+                    reduction[key] = value
+            elif key == "reproduction_match_scope":
+                if isinstance(value, str) and value in FUZZ_REPRODUCTION_MATCH_SCOPES:
+                    reduction[key] = value
+            elif key == "reason" and isinstance(value, str) and len(value) <= 128 and re.fullmatch(r"[a-z0-9_]+", value):
+                reduction[key] = value
+    fresh: dict[str, object] = {}
+    raw_fresh = report.get("fresh_process_reproduction")
+    if isinstance(raw_fresh, dict):
+        for key in ("original_reproduced_in_fresh_process", "minimized_reproduced_in_fresh_process"):
+            value = raw_fresh.get(key)
+            if type(value) is bool:
+                fresh[key] = value
+        for key in ("original_fresh_category", "minimized_fresh_category"):
+            value = raw_fresh.get(key)
+            if value is None or (isinstance(value, str) and value in FUZZ_FAILURE_CATEGORIES):
+                fresh[key] = value
+        for key in ("original_fresh_timeout_stage", "minimized_fresh_timeout_stage"):
+            value = raw_fresh.get(key)
+            if value is None or (isinstance(value, str) and value in FUZZ_TIMEOUT_STAGES):
+                fresh[key] = value
+        for key in ("original_fresh_category_match", "minimized_fresh_category_match"):
+            value = raw_fresh.get(key)
+            if type(value) is bool:
+                fresh[key] = value
+        for key in ("original_fresh_timeout_stage_match", "minimized_fresh_timeout_stage_match"):
+            value = raw_fresh.get(key)
+            if value is None or type(value) is bool:
+                fresh[key] = value
+        value = raw_fresh.get("reproduction_match_scope")
+        if isinstance(value, str) and value in FUZZ_REPRODUCTION_MATCH_SCOPES:
+            fresh["reproduction_match_scope"] = value
+    reason = "bounded fuzz run reported a finding; sanitized diagnostics retained from the public report"
+    if issues:
+        reason += "; malformed or missing public fields: " + ", ".join(sorted(set(issues)))
+    return {
+        "status": "fail",
+        "exit_code": returncode,
+        "outcome": "finding_observed" if report.get("outcome") == "finding_observed" else "unknown",
+        "reason": reason,
+        "failure_category": category,
+        "round": round_number,
+        "rounds_requested": rounds_requested,
+        "rounds_completed": rounds_completed,
+        "seed": seed,
+        "max_bytes": max_bytes,
+        "timeout_seconds": timeout_seconds,
+        "timeout_stage": timeout_stage,
+        "original_length": original_length,
+        "minimized_length": minimized_length,
+        **digests,
+        "reduction": reduction,
+        "fresh_process_reproduction": fresh,
+    }
+
+
 def summarize_fuzz_run(returncode: int, report: object) -> dict:
     if not isinstance(report, dict):
         return {"status": "fail", "exit_code": returncode, "reason": "fuzz report is not a JSON object"}
     if returncode != 0:
+        if report.get("kind") == "finding" and report.get("schema") == FUZZ_REPORT_SCHEMA:
+            return _summarize_fuzz_finding_failure(returncode, report)
         return {
             "status": "fail",
             "exit_code": returncode,
@@ -1189,11 +1717,13 @@ def overall_status(gates: list[dict], unverified: list[dict]) -> str:
 def build_report() -> dict:
     manifest = ROOT / "Cargo.toml"
     env = command_env()
-    gates = [format_gate(manifest, env), tests_gate(manifest, env), docs_gate(env), selftests_gate(env), fuzz_selftests_gate(env), coverage_selftests_gate(env), mutation_selftests_gate(env), semantic_selftests_gate(env), interop_selftests_gate(env), corpus_selftests_gate(env), fuzz_smoke_gate(env), semantic_smoke_gate(env), interop_smoke_gate(env), corpus_smoke_gate(env), mutation_smoke_gate(env), coverage_audit_gate()]
+    fresh_mutation_report = os.environ.get("YONE_MUTATION_REPORT_PATH")
+    gates = [format_gate(manifest, env), tests_gate(manifest, env), docs_gate(env), selftests_gate(env), fuzz_selftests_gate(env), coverage_selftests_gate(env), mutation_selftests_gate(env), semantic_selftests_gate(env), interop_selftests_gate(env), corpus_selftests_gate(env), fuzz_smoke_gate(env), semantic_smoke_gate(env), interop_smoke_gate(env), corpus_smoke_gate(env), mutation_smoke_gate(env, fresh_mutation_report), coverage_audit_gate()]
     for gate in gates:
-        gate.setdefault("evidence_origin", "current_run")
+        if "evidence_origin" not in gate:
+            gate["evidence_origin"] = "current_run" if gate.get("status") == "pass" else "failed_this_invocation"
     unverified = [{"id": item_id, "status": "unverified", "reason": reason} for item_id, reason in UNVERIFIED]
-    return {
+    report = {
         "schema": SCHEMA,
         "generated_by": "scripts/q0_report.py",
         "status": overall_status(gates, unverified),
@@ -1208,7 +1738,7 @@ def build_report() -> dict:
         "evidence_model": {
             "fresh_this_invocation": [gate["id"] for gate in gates if gate["evidence_origin"] == "current_run"],
             "checked_in_local_measurement_only": [gate["id"] for gate in gates if gate["evidence_origin"] == "checked_in_local_measurement"],
-            "note": "Gates in fresh_this_invocation were executed by this invocation. coverage-baseline-audit has fresh_measurement=false: it audits the checked-in locally measured raw-src record's digest, self-consistent toolchain provenance, exact current source inventory and recomputed metrics; it does not run coverage or turn it into production-only coverage. A mismatched recorded toolchain, changed limitations or source inventory drift makes that gate unverified, not a fresh pass; drift lists recorded-versus-disk paths only. Unverified entries remain explicit non-claims.",
+            "note": "Gates in fresh_this_invocation were executed and passed in this invocation. coverage-baseline-audit has fresh_measurement=false: it audits the checked-in locally measured raw-src record's digest, self-consistent toolchain provenance, exact current source inventory and recomputed metrics; it does not run coverage or turn it into production-only coverage. A mismatched recorded toolchain, changed limitations or source inventory drift makes that gate unverified, not a fresh pass; drift lists recorded-versus-disk paths only. Unverified entries remain explicit non-claims.",
         },
         "skipped": [],
         "unverified": unverified,
@@ -1218,6 +1748,9 @@ def build_report() -> dict:
             "The report is a point-in-time local record and must be regenerated after changes.",
         ],
     }
+    # The committable report never carries a local absolute path; such paths
+    # stay in the internal diagnostics on stderr.
+    return redact_report_paths(report)
 
 
 def write_atomic(path: Path, text: str) -> None:

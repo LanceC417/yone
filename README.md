@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 Yone is an independently developed Rust-native network proxy kernel. It aims to support mainstream platforms and diverse device classes through a shared, testable core. It is not a Rust port of mihomo: public specifications, observable behavior, and ecosystem test vectors inform an independent implementation.
 
-The workspace contains eight crates, the C ABI v1 header, the local `yone` CLI, demonstration configuration, verification scripts, and bilingual documentation. It does not contain a GUI, operating-system VPN/TUN service, mobile adapter, or production deployment package.
+The workspace contains eight runtime and library crates plus one optional, unwired experimental packet-contract crate, the C ABI v1 header, the local `yone` CLI, demonstration configuration, verification scripts, and bilingual documentation. It does not contain a GUI, operating-system VPN/TUN service, mobile adapter, or production deployment package.
 
 ## Current status
 
@@ -79,7 +79,7 @@ The annotated tag `v0.1.0` identifies a limited functional loopback kernel froze
 
 | Path | Contents |
 | --- | --- |
-| `crates/` | Eight workspace crates: core, runtime, FFI, testkit, CLI, DNS, import, and transport. |
+| `crates/` | Eight runtime/library crates (core, runtime, FFI, testkit, CLI, DNS, import, transport) plus the optional, unwired experimental `yone-packet` contract crate (ADR-0095 Proposed; not a production adapter). |
 | [`configs/demo.yaml`](configs/demo.yaml) | Synthetic legacy loopback demonstration configuration; no real nodes or credentials. |
 | `scripts/` | Formatting, documentation, toolchain, release policy, and local verification tools. |
 | `.github/` | Pinned read-only CI, manual artifact-only release draft workflow, and [release policy](.github/RELEASING.md). |

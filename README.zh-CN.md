@@ -6,7 +6,7 @@
 
 Yone 是独立开发的 Rust 原生网络代理内核，目标是通过共享且可测试的核心支持主流平台和多种设备形态。它不是 mihomo 的 Rust 移植版：项目参考公开规范、可观察行为与生态测试向量，进行独立实现。
 
-本 workspace 包含八个 crate、C ABI v1 头文件、本地 `yone` CLI、演示配置、验证脚本和双语文档；不包含 GUI、操作系统 VPN/TUN 服务、移动端适配器或生产部署包。
+本 workspace 包含八个运行时与库 crate、一个可选且尚未接线的实验性逐包契约 crate、C ABI v1 头文件、本地 `yone` CLI、演示配置、验证脚本和双语文档；不包含 GUI、操作系统 VPN/TUN 服务、移动端适配器或生产部署包。
 
 ## 当前状态
 
@@ -79,7 +79,7 @@ Yone 仍是早期软件。不声称已独立安全审计、取得外部合规认
 
 | 路径 | 内容 |
 | --- | --- |
-| `crates/` | 八个 workspace crate：core、runtime、FFI、testkit、CLI、DNS、import 与 transport。 |
+| `crates/` | 八个运行时/库 crate（core、runtime、FFI、testkit、CLI、DNS、import、transport）及可选且尚未接线的实验性 `yone-packet` 契约 crate（ADR-0095 提议；不是生产适配器）。 |
 | [`configs/demo.yaml`](configs/demo.yaml) | 合成旧版回环演示配置；无真实节点或凭据。 |
 | `scripts/` | 格式、文档、工具链、发布政策与本地校验工具。 |
 | `.github/` | 固定版本只读 CI、人工触发且只生成制品的发布草案工作流，以及[发布政策](.github/RELEASING.md)。 |

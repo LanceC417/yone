@@ -18,7 +18,7 @@
     "note": "no timestamp or temporary path is recorded; each package baseline and each mutant is compiled and tested once without retries; the elapsed seconds of every mutant are recorded per phase so a slow build is never confused with a slow test"
   },
   "baseline": {
-    "tests_passed": 549,
+    "tests_passed": 553,
     "tests_failed": 0,
     "suites": [
       {
@@ -30,7 +30,7 @@
       {
         "crate": "yone-runtime",
         "path": "crates/yone-runtime/src/outbound.rs",
-        "tests_passed": 302,
+        "tests_passed": 306,
         "tests_failed": 0
       },
       {
@@ -51,7 +51,7 @@
     {
       "crate": "yone-runtime",
       "path": "crates/yone-runtime/src/outbound.rs",
-      "baseline_tests": 302,
+      "baseline_tests": 306,
       "selected_mutants": 9
     },
     {
@@ -67,217 +67,217 @@
       "outcome": "killed",
       "description": "Accept destination port zero instead of refusing it.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 5.7
     },
     {
       "id": "direct-mode-bypass",
       "outcome": "killed",
       "description": "Stop taking the explicit direct-mode decision path.",
       "phase": "test",
-      "elapsed_seconds": 5.9
+      "elapsed_seconds": 5.4
     },
     {
       "id": "domain-exact-boundary",
       "outcome": "killed",
       "description": "Turn exact DOMAIN matching into a suffix match.",
       "phase": "test",
-      "elapsed_seconds": 6.0
+      "elapsed_seconds": 5.4
     },
     {
       "id": "suffix-label-boundary",
       "outcome": "killed",
       "description": "Drop the label-boundary dot from DOMAIN-SUFFIX matching.",
       "phase": "test",
-      "elapsed_seconds": 6.4
+      "elapsed_seconds": 5.4
     },
     {
       "id": "keyword-contains",
       "outcome": "killed",
       "description": "Replace DOMAIN-KEYWORD substring matching with a prefix test.",
       "phase": "test",
-      "elapsed_seconds": 5.7
+      "elapsed_seconds": 4.0
     },
     {
       "id": "ipv4-cidr-mask",
       "outcome": "killed",
       "description": "Ignore the IPv4 network mask during membership comparison.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 5.8
     },
     {
       "id": "cidr-literal-only",
       "outcome": "killed",
       "description": "Let non-literal hostnames match IP-CIDR rules without resolution.",
       "phase": "test",
-      "elapsed_seconds": 6.3
+      "elapsed_seconds": 4.1
     },
     {
       "id": "terminal-match-safe",
       "outcome": "killed",
       "description": "Make the terminal catch-all matcher never match.",
       "phase": "test",
-      "elapsed_seconds": 5.5
+      "elapsed_seconds": 4.3
     },
     {
       "id": "non-loopback-bind",
       "outcome": "killed",
       "description": "Stop refusing non-loopback bind addresses.",
       "phase": "test",
-      "elapsed_seconds": 6.3
+      "elapsed_seconds": 6.1
     },
     {
       "id": "terminal-match-required",
       "outcome": "killed",
       "description": "Accept rule-mode configurations without a final MATCH rule.",
       "phase": "test",
-      "elapsed_seconds": 5.9
+      "elapsed_seconds": 6.0
     },
     {
       "id": "early-match-unreachable",
       "outcome": "killed",
       "description": "Stop diagnosing rules placed after an early MATCH.",
       "phase": "test",
-      "elapsed_seconds": 6.2
+      "elapsed_seconds": 6.1
     },
     {
       "id": "duplicate-outbound",
       "outcome": "killed",
       "description": "Stop rejecting duplicate proxy/group names.",
       "phase": "test",
-      "elapsed_seconds": 6.2
+      "elapsed_seconds": 5.6
     },
     {
       "id": "named-target-explicit",
       "outcome": "killed",
       "description": "Turn a named outbound target into direct execution.",
       "phase": "test",
-      "elapsed_seconds": 6.2
+      "elapsed_seconds": 5.5
     },
     {
       "id": "ip-no-resolve-required",
       "outcome": "killed",
       "description": "Accept IP rules without their explicit no-resolve option.",
       "phase": "test",
-      "elapsed_seconds": 6.3
+      "elapsed_seconds": 5.6
     },
     {
       "id": "invalid-host-characters",
       "outcome": "killed",
       "description": "Accept invalid host characters and empty labels.",
       "phase": "test",
-      "elapsed_seconds": 6.2
+      "elapsed_seconds": 5.2
     },
     {
       "id": "host-root-dot",
       "outcome": "killed",
       "description": "Stop stripping one trailing root dot from domain hosts.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 5.3
     },
     {
       "id": "cidr-leading-zero-prefix",
       "outcome": "killed",
       "description": "Accept non-canonical CIDR prefixes with leading zeros.",
       "phase": "test",
-      "elapsed_seconds": 6.4
+      "elapsed_seconds": 5.5
     },
     {
       "id": "named-duplicate-outbound",
       "outcome": "killed",
       "description": "Accept duplicate names in the enabled named outbound array.",
       "phase": "test",
-      "elapsed_seconds": 6.3
+      "elapsed_seconds": 5.5
     },
     {
       "id": "named-reserved-outbound-name",
       "outcome": "killed",
       "description": "Accept built-in-reserved names for enabled named outbounds.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 5.5
     },
     {
       "id": "named-profile-prefix-accepted",
       "outcome": "killed",
       "description": "Accept a profile spelling that merely starts with named-tcp-v1.",
       "phase": "test",
-      "elapsed_seconds": 6.2
+      "elapsed_seconds": 5.5
     },
     {
       "id": "named-unknown-top-level-accepted",
       "outcome": "killed",
       "description": "Stop rejecting unknown top-level sections in the enabled profile.",
       "phase": "test",
-      "elapsed_seconds": 6.0
+      "elapsed_seconds": 5.5
     },
     {
       "id": "named-nonempty-proxy-groups-accepted",
       "outcome": "killed",
       "description": "Accept non-empty proxy-groups in the enabled named profile.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 5.7
     },
     {
       "id": "named-unknown-field-accepted",
       "outcome": "killed",
       "description": "Stop rejecting unknown fields in enabled named outbound maps.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 5.6
     },
     {
       "id": "named-outbound-cap-off-by-one",
       "outcome": "killed",
       "description": "Raise the enabled named outbound count cap by one entry.",
       "phase": "test",
-      "elapsed_seconds": 6.0
+      "elapsed_seconds": 5.5
     },
     {
       "id": "named-type-case-insensitive",
       "outcome": "killed",
       "description": "Accept case-insensitive HTTP spellings for the enabled outbound type.",
       "phase": "test",
-      "elapsed_seconds": 6.3
+      "elapsed_seconds": 5.6
     },
     {
       "id": "named-protocol-crosswire",
       "outcome": "killed",
       "description": "Map the enabled socks5 type to the HTTP CONNECT protocol.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 5.7
     },
     {
       "id": "named-credential-pair-optional",
       "outcome": "killed",
       "description": "Accept a lone or malformed credential field as unauthenticated.",
       "phase": "test",
-      "elapsed_seconds": 6.2
+      "elapsed_seconds": 5.4
     },
     {
       "id": "named-credential-oversize-accepted",
       "outcome": "killed",
       "description": "Drop the 255-byte limit on enabled named credentials.",
       "phase": "test",
-      "elapsed_seconds": 6.3
+      "elapsed_seconds": 5.6
     },
     {
       "id": "named-credential-controls-accepted",
       "outcome": "killed",
       "description": "Accept ASCII control characters in enabled named credentials.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 5.8
     },
     {
       "id": "named-credential-debug-leak",
       "outcome": "killed",
       "description": "Expose configured credential bytes in OutboundCredentials Debug output.",
       "phase": "test",
-      "elapsed_seconds": 6.1
+      "elapsed_seconds": 6.0
     },
     {
       "id": "named-port-zero-accepted",
       "outcome": "killed",
       "description": "Accept YAML port zero for an enabled named outbound.",
       "phase": "test",
-      "elapsed_seconds": 5.6
+      "elapsed_seconds": 6.1
     },
     {
       "id": "named-reference-case-insensitive",
@@ -291,133 +291,133 @@
       "outcome": "killed",
       "description": "Resolve any unknown enabled target to the first configured node.",
       "phase": "test",
-      "elapsed_seconds": 5.7
+      "elapsed_seconds": 5.9
     },
     {
       "id": "named-server-empty-label-accepted",
       "outcome": "killed",
       "description": "Accept empty labels such as a trailing dot in enabled named server names.",
       "phase": "test",
-      "elapsed_seconds": 5.7
+      "elapsed_seconds": 5.6
     },
     {
       "id": "runtime-http-interim-accepted",
       "outcome": "killed",
       "description": "Accept a 1xx interim HTTP CONNECT response as an established tunnel.",
       "phase": "test",
-      "elapsed_seconds": 47.4
+      "elapsed_seconds": 46.7
     },
     {
       "id": "runtime-http-redirect-accepted",
       "outcome": "killed",
       "description": "Accept a 3xx HTTP CONNECT redirect as an established tunnel.",
       "phase": "test",
-      "elapsed_seconds": 46.9
+      "elapsed_seconds": 44.1
     },
     {
       "id": "runtime-http-prefetch-dropped",
       "outcome": "killed",
       "description": "Drop business bytes coalesced with a validated HTTP CONNECT reply.",
       "phase": "test",
-      "elapsed_seconds": 67.7
+      "elapsed_seconds": 65.4
     },
     {
       "id": "runtime-http-response-head-not-counted",
       "outcome": "killed",
       "description": "Lose account of HTTP response head bytes during handshake download metering.",
       "phase": "test",
-      "elapsed_seconds": 46.9
+      "elapsed_seconds": 44.2
     },
     {
       "id": "runtime-http-upload-bytes-not-counted",
       "outcome": "killed",
       "description": "Lose account of HTTP CONNECT upload bytes during partial write metering.",
       "phase": "test",
-      "elapsed_seconds": 46.5
+      "elapsed_seconds": 44.6
     },
     {
       "id": "runtime-http-head-cap-boundary-shifted",
       "outcome": "killed",
       "description": "Shift the HTTP response head cap check past the exact maximum buffer size.",
       "phase": "test",
-      "elapsed_seconds": 48.2
+      "elapsed_seconds": 47.9
     },
     {
       "id": "runtime-socks-auth-downgrade-accepted",
       "outcome": "killed",
       "description": "Allow a SOCKS upstream to select unauthenticated no-auth when credentials were configured.",
       "phase": "test",
-      "elapsed_seconds": 47.1
+      "elapsed_seconds": 44.7
     },
     {
       "id": "runtime-socks-reserved-byte-ignored",
       "outcome": "killed",
       "description": "Ignore a nonzero reserved byte in a SOCKS5 CONNECT reply.",
       "phase": "test",
-      "elapsed_seconds": 47.2
+      "elapsed_seconds": 44.7
     },
     {
       "id": "runtime-socks-unknown-reply-generalized",
       "outcome": "killed",
       "description": "Report an unassigned SOCKS5 reply code as a known general failure.",
       "phase": "test",
-      "elapsed_seconds": 47.1
+      "elapsed_seconds": 44.4
     },
     {
       "id": "ffi-duplicate-method-last-wins",
       "outcome": "killed",
       "description": "Accept a duplicate JSON envelope method instead of rejecting ambiguous requests.",
       "phase": "test",
-      "elapsed_seconds": 7.4
+      "elapsed_seconds": 7.9
     },
     {
       "id": "ffi-duplicate-params-last-wins",
       "outcome": "killed",
       "description": "Accept a duplicate JSON envelope params field instead of rejecting ambiguity.",
       "phase": "test",
-      "elapsed_seconds": 7.4
+      "elapsed_seconds": 7.7
     },
     {
       "id": "ffi-unknown-request-field-ignored",
       "outcome": "killed",
       "description": "Consume and ignore unknown top-level JSON envelope fields.",
       "phase": "test",
-      "elapsed_seconds": 7.5
+      "elapsed_seconds": 7.7
     },
     {
       "id": "ffi-duplicate-param-key-last-wins",
       "outcome": "killed",
       "description": "Accept duplicate keys inside params by overwriting instead of marking the object ambiguous.",
       "phase": "test",
-      "elapsed_seconds": 7.5
+      "elapsed_seconds": 7.8
     },
     {
       "id": "ffi-create-unknown-fields-ignored",
       "outcome": "killed",
       "description": "Drop strict extra-field rejection from runtime.create params.",
       "phase": "test",
-      "elapsed_seconds": 7.4
+      "elapsed_seconds": 7.8
     },
     {
       "id": "ffi-request-size-cap-disabled",
       "outcome": "killed",
       "description": "Stop enforcing the 2 MiB JSON request size limit at dispatch.",
       "phase": "test",
-      "elapsed_seconds": 7.3
+      "elapsed_seconds": 7.6
     },
     {
       "id": "ffi-plain-error-invents-rule-index",
       "outcome": "killed",
       "description": "Attach a fabricated zero rule_index to plain API errors.",
       "phase": "test",
-      "elapsed_seconds": 7.0
+      "elapsed_seconds": 7.5
     },
     {
       "id": "ffi-invalid-param-message-leaks-serde-detail",
       "outcome": "killed",
       "description": "Expose raw Serde diagnostics in the public INVALID_PARAMS message.",
       "phase": "test",
-      "elapsed_seconds": 7.3
+      "elapsed_seconds": 8.2
     }
   ],
   "summary": {

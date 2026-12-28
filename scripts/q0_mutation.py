@@ -6,6 +6,11 @@ each affected package after applying each reviewed semantic source mutation,
 and runs that package's existing suite without retries. It measures only the
 selected mutants; it is not a whole-program mutation score and does not replace
 independent oracles, coverage thresholds, or clean-host CI.
+
+Every crate group is measured on a pristine copy of the inputs and every
+mutation is built from the pristine text, so no baseline and no mutant can
+inherit another mutant's edit. The campaign never inherits the caller's Cargo
+target directory, so a cargo clean can never delete the caller's artifacts.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = "yone.q0.mutation-campaign.v2"
 GENERATED_BY = "scripts/q0_mutation.py"
+TRACE_SCHEMA = "yone.q0.mutation-trace.v1"
 SOURCE_PATH = Path("crates/yone-core/src/lib.rs")
 TEST_TIMEOUT_SECONDS = 120
 BASELINE_REPORT_PATH = (
@@ -38,6 +44,15 @@ MUTATED_CRATES = ("yone-core", "yone-runtime", "yone-ffi")
 BUILD_TIMEOUT_SECONDS = 1800
 TEST_TIMEOUT_SECONDS = 600
 ALLOWED_OUTCOMES = ("killed", "survived", "invalid_compile", "error")
+BASELINE_SCHEMA = "yone.q0.mutation-baseline.v1"
+BASELINE_GENERATED_BY = "scripts/q0_mutation_baseline.py"
+BASELINE_STATUS = "measured_unmutated_baseline"
+SOURCE_ALGORITHM = "yone.mutation-source.v1"
+CAMPAIGN_COMMAND = "cargo test --offline --locked -p {crate} --lib --tests --no-fail-fast"
+RUSTC_VERSION_RE = re.compile(r"^rustc\s+(\d+)\.(\d+)\.(\d+)(?:\s|$)")
+CARGO_VERSION_RE = re.compile(r"^cargo\s+(\d+)\.(\d+)\.(\d+)(?:\s|$)")
+WORKSPACE_RUST_VERSION_RE = re.compile(r'^\s*rust-version\s*=\s*"([^"]+)"', re.M)
+FAILED_TEST_RE = re.compile(r"^\s{4}(?P<name>[A-Za-z0-9_:]+)\s*$")
 
 
 class MutationError(RuntimeError):
@@ -479,12 +494,106 @@ def baseline_path(root: Path = ROOT) -> Path:
     return root / BASELINE_REPORT_PATH
 
 
-def load_baseline(root: Path = ROOT) -> dict:
-    """Load the measured unmutated baseline and refuse a stale one.
+def workspace_rust_floor(root: Path) -> tuple[int, int, int]:
+    """The minimum rust version the workspace under test declares."""
+    try:
+        text = (root / "Cargo.toml").read_text(encoding="utf-8")
+    except OSError:
+        return (0, 0, 0)
+    match = WORKSPACE_RUST_VERSION_RE.search(text)
+    if match is None:
+        return (0, 0, 0)
+    parts = match.group(1).split(".")
+    try:
+        return (int(parts[0]), int(parts[1]), int(parts[2]) if len(parts) > 2 else 0)
+    except ValueError:
+        return (0, 0, 0)
 
-    The baseline artifact carries the per-file content binding of the crate
-    sources it measured. If any of those bytes changed, the recorded counts
-    describe an older source and the campaign must not continue with them.
+
+def toolchain_versions(cargo: str = "cargo") -> dict[str, str]:
+    """The rustc and cargo versions this host actually runs."""
+    versions: dict[str, str] = {}
+    for tool, command in (("rustc", "rustc"), ("cargo", cargo)):
+        try:
+            proc = subprocess.run(
+                [command, "--version"], cwd=str(ROOT), stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, check=False,
+            )
+        except OSError:
+            versions[tool] = "unknown"
+            continue
+        output = proc.stdout.strip()
+        versions[tool] = output.splitlines()[0] if output else "unknown"
+    return versions
+
+
+def crate_harness_names(root: Path, crate: str) -> list[str]:
+    """The cargo test targets a crate really has: its lib unittests and every integration test file."""
+    base = root / "crates" / crate
+    if not (base / "src" / "lib.rs").is_file():
+        raise MutationError(f"crate {crate} has no library target to measure")
+    manifest = base / "Cargo.toml"
+    if manifest.is_file():
+        text = manifest.read_text(encoding="utf-8")
+        if "[[test]]" in text:
+            raise MutationError(
+                f"crate {crate} declares explicit test targets; the recorded harness identity rule "
+                "must cover them before the baseline can be accepted"
+            )
+    names = ["unittests"]
+    tests = base / "tests"
+    if tests.is_dir():
+        names.extend(f"tests/{path.name}" for path in sorted(tests.glob("*.rs")))
+    return names
+
+
+def source_manifest_digest(files: list[dict]) -> str:
+    """Digest of a recorded per-file source manifest."""
+    digest = hashlib.sha256()
+    for entry in files:
+        digest.update((entry["path"] + "\0" + entry["sha256"] + "\n").encode("utf-8"))
+    return digest.hexdigest()
+
+
+def validate_baseline_toolchain(record: dict, root: Path = ROOT) -> dict[str, str]:
+    """Require exactly one well formed rustc and cargo pair the workspace floor allows."""
+    environment = record.get("environment")
+    if not isinstance(environment, dict) or set(environment) != {"rustc", "cargo"}:
+        raise MutationError(
+            "measured mutation baseline does not bind exactly one rustc and cargo toolchain"
+        )
+    versions: dict[str, str] = {}
+    for tool, pattern in (("rustc", RUSTC_VERSION_RE), ("cargo", CARGO_VERSION_RE)):
+        value = environment[tool]
+        if not isinstance(value, str) or pattern.match(value) is None:
+            raise MutationError(
+                f"measured mutation baseline does not record a usable {tool} version: {value!r}"
+            )
+        versions[tool] = value
+    rustc_release = tuple(int(part) for part in RUSTC_VERSION_RE.match(versions["rustc"]).groups())
+    cargo_release = tuple(int(part) for part in CARGO_VERSION_RE.match(versions["cargo"]).groups())
+    if rustc_release != cargo_release:
+        raise MutationError(
+            "measured mutation baseline binds mismatched rustc and cargo versions: "
+            f"{versions['rustc']!r} and {versions['cargo']!r}"
+        )
+    floor = workspace_rust_floor(root)
+    if floor != (0, 0, 0) and rustc_release < floor:
+        raise MutationError(
+            "measured mutation baseline was measured below the workspace rust-version floor "
+            f"{'.'.join(str(part) for part in floor)}: {versions['rustc']!r}"
+        )
+    return versions
+
+
+def load_baseline(root: Path = ROOT) -> dict:
+    """Load the measured unmutated baseline and refuse an untrustworthy one.
+
+    The baseline artifact carries the toolchain, the command, the harness
+    inventory and the per-file content binding of the crate sources it
+    measured. If any of those parts is missing, doctored or no longer matches
+    the sources, the recorded counts describe an older source and the campaign
+    must not continue with them.
     """
     path = baseline_path(root)
     if not path.is_file():
@@ -496,8 +605,13 @@ def load_baseline(root: Path = ROOT) -> dict:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise MutationError(f"invalid measured mutation baseline: {exc}") from exc
-    if not isinstance(record, dict) or record.get("schema") != "yone.q0.mutation-baseline.v1":
+    if not isinstance(record, dict) or record.get("schema") != BASELINE_SCHEMA:
         raise MutationError("measured mutation baseline has an unexpected schema")
+    if record.get("generated_by") != BASELINE_GENERATED_BY:
+        raise MutationError("measured mutation baseline was not produced by the baseline generator")
+    if record.get("status") != BASELINE_STATUS:
+        raise MutationError("measured mutation baseline does not carry the measured unmutated status")
+    validate_baseline_toolchain(record, root)
     crates = record.get("crates")
     if not isinstance(crates, dict) or not crates:
         raise MutationError("measured mutation baseline carries no crate baselines")
@@ -508,15 +622,81 @@ def load_baseline(root: Path = ROOT) -> dict:
         passed = entry.get("tests_passed")
         if type(passed) is not int or passed <= 0 or entry.get("tests_failed") != 0:
             raise MutationError(f"measured mutation baseline for {crate} is not a clean nonzero pass")
+        command = entry.get("command")
+        if command != CAMPAIGN_COMMAND.format(crate=crate):
+            raise MutationError(
+                f"measured mutation baseline for {crate} does not record the campaign command "
+                f"{CAMPAIGN_COMMAND.format(crate=crate)!r}"
+            )
+        harnesses = entry.get("harnesses")
+        if not isinstance(harnesses, list) or not harnesses:
+            raise MutationError(f"measured mutation baseline for {crate} carries no harness inventory")
+        recorded_names: list[str] = []
+        total_passed = 0
+        for harness in harnesses:
+            if not isinstance(harness, dict) or set(harness) != {"harness", "tests_passed", "tests_failed"}:
+                raise MutationError(f"measured mutation baseline for {crate} has a malformed harness entry")
+            name = harness["harness"]
+            if not isinstance(name, str) or not name:
+                raise MutationError(f"measured mutation baseline for {crate} has an unnamed harness")
+            count = harness["tests_passed"]
+            if type(count) is not int or count < 0 or harness["tests_failed"] != 0:
+                raise MutationError(
+                    f"measured mutation baseline for {crate} has a harness that is not a clean pass"
+                )
+            recorded_names.append(name)
+            total_passed += count
+        if len(set(recorded_names)) != len(recorded_names):
+            raise MutationError(f"measured mutation baseline for {crate} repeats a harness")
+        expected_names = crate_harness_names(root, crate)
+        if set(recorded_names) != set(expected_names):
+            raise MutationError(
+                f"measured mutation baseline for {crate} does not match the crate's test targets: "
+                f"recorded {sorted(recorded_names)}, expected {sorted(expected_names)}"
+            )
+        if total_passed != passed:
+            raise MutationError(
+                f"measured mutation baseline for {crate} totals do not match its harness inventory: "
+                f"{total_passed} != {passed}"
+            )
         binding = entry.get("source_binding")
         if not isinstance(binding, dict) or not isinstance(binding.get("files"), list):
             raise MutationError(f"measured mutation baseline for {crate} lacks a source binding")
+        if binding.get("algorithm") != SOURCE_ALGORITHM:
+            raise MutationError(f"measured mutation baseline for {crate} uses an unknown source binding algorithm")
+        files = binding["files"]
+        if not files:
+            raise MutationError(f"measured mutation baseline for {crate} binds no source files")
+        for item in files:
+            if not isinstance(item, dict) or set(item) != {"path", "sha256", "bytes"}:
+                raise MutationError(f"measured mutation baseline for {crate} has a malformed source file entry")
+            path_value = item["path"]
+            if not isinstance(path_value, str) or not path_value.startswith(f"crates/{crate}/"):
+                raise MutationError(
+                    f"measured mutation baseline for {crate} binds a file outside the crate: {path_value!r}"
+                )
+            if not isinstance(item["sha256"], str) or re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) is None:
+                raise MutationError(
+                    f"measured mutation baseline for {crate} has a malformed source digest for {path_value!r}"
+                )
+            if type(item["bytes"]) is not int or item["bytes"] < 0:
+                raise MutationError(
+                    f"measured mutation baseline for {crate} has a malformed source size for {path_value!r}"
+                )
+        if source_manifest_digest(files) != binding.get("sha256"):
+            raise MutationError(
+                f"measured mutation baseline for {crate} does not match its own source manifest; "
+                "the recorded file details were rewritten"
+            )
         current = crate_source_digest(root, crate)
         if binding.get("sha256") != current:
             raise MutationError(
                 f"measured mutation baseline for {crate} is stale: the crate sources changed since the "
                 "baseline was measured; regenerate it with scripts/q0_mutation_baseline.py"
             )
+    extra = set(crates) - set(MUTATED_CRATES)
+    if extra:
+        raise MutationError(f"measured mutation baseline carries unexpected crate baselines: {sorted(extra)}")
     return record
 
 
@@ -542,26 +722,31 @@ def classify_outcome(
     timed_out: bool = False,
     expected_tests: int = 0,
 ) -> str:
-    """Classify one fresh run using its exit code and complete harness totals."""
+    """Classify one fresh run using its exit code and complete harness totals.
+
+    Only a test phase can report a detection. A compile failure, a timeout, an
+    environment failure, a run that executed fewer tests than the measured
+    baseline and a run with ignored tests are never counted as a kill.
+    """
     if not isinstance(expected_tests, int) or isinstance(expected_tests, bool) or expected_tests <= 0:
         raise ValueError("expected test count must be a positive integer")
     if timed_out:
         return "error"
     if returncode == 0:
         try:
-            passed, failed = parse_test_results(output)
+            passed, failed, ignored = parse_test_totals(output)
         except MutationError:
             return "error"
-        if passed + failed != expected_tests or failed != 0:
+        if ignored != 0 or failed != 0 or passed + failed != expected_tests:
             return "error"
         return "survived"
     if re.search(r"could not compile `yone-(?:core|runtime|ffi)`", output) or re.search(r"error\[E\d+\]", output):
         return "invalid_compile"
     try:
-        passed, failed = parse_test_results(output)
+        passed, failed, ignored = parse_test_totals(output)
     except MutationError:
         return "error"
-    if passed + failed == expected_tests and failed > 0:
+    if ignored == 0 and passed + failed == expected_tests and failed > 0:
         return "killed"
     return "error"
 
@@ -590,13 +775,48 @@ def parse_test_results(output: str) -> tuple[int, int]:
     return passed, failed
 
 
-def command_env(workspace: Path) -> dict[str, str]:
+def parse_test_totals(output: str) -> tuple[int, int, int]:
+    """Read the complete passed, failed and ignored totals of every harness summary."""
+    matches = re.findall(r"test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;?", output)
+    if not matches:
+        raise MutationError("cargo test output contains no complete test result summary")
+    passed = sum(int(item[1]) for item in matches)
+    failed = sum(int(item[2]) for item in matches)
+    ignored = sum(int(item[3]) for item in matches)
+    return passed, failed, ignored
+
+
+def parse_failed_tests(output: str) -> list[str]:
+    """The names of the tests cargo listed as failed, kept for attribution."""
+    names: list[str] = []
+    collecting = False
+    for line in output.splitlines():
+        if line.strip() == "failures:":
+            collecting = True
+            continue
+        if not collecting:
+            continue
+        if not line.strip():
+            collecting = False
+            continue
+        match = FAILED_TEST_RE.match(line)
+        if match is not None:
+            names.append(match.group("name"))
+    return names
+
+
+def command_env(workspace: Path, target_dir: Path | None = None) -> dict[str, str]:
+    """The environment every cargo child process of this campaign runs with.
+
+    The Cargo target directory is always this run's own directory: a caller's
+    CARGO_TARGET_DIR is never inherited, so a cargo clean can never delete the
+    caller's artifacts. The dependency cache (CARGO_HOME) may be shared.
+    """
     env = os.environ.copy()
     cache = ROOT.parent / ".cargo-home"
     if not env.get("CARGO_HOME") and cache.is_dir():
         env["CARGO_HOME"] = str(cache)
-    if not env.get("CARGO_TARGET_DIR"):
-        env["CARGO_TARGET_DIR"] = str(workspace / "target")
+    env["CARGO_TARGET_DIR"] = str(target_dir if target_dir is not None else workspace / "target")
     env["CARGO_INCREMENTAL"] = "0"
     env["CARGO_TERM_COLOR"] = "never"
     env.pop("CARGO_ENCODED_RUSTFLAGS", None)
@@ -641,6 +861,80 @@ def stage_workspace(workspace: Path, root: Path | None = None) -> None:
     shutil.copytree(root / "configs", workspace / "configs")
 
 
+def staged_input_map(base: Path) -> dict[str, Path]:
+    """Every source, config and manifest input the campaign compiles from."""
+    mapping: dict[str, Path] = {}
+    for name in ("Cargo.toml", "Cargo.lock"):
+        path = base / name
+        if path.is_file():
+            mapping[name] = path
+    for name in ("crates", "configs"):
+        directory = base / name
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob("*")):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(directory)
+            if any(part == "target" for part in relative.parts):
+                continue
+            mapping[f"{name}/{relative.as_posix()}"] = path
+    return mapping
+
+
+def staged_input_diff(workspace: Path, root: Path) -> list[dict[str, str]]:
+    """Every staged input that differs from the pristine source, with the reason."""
+    staged = staged_input_map(workspace)
+    pristine = staged_input_map(root)
+    differences: list[dict[str, str]] = []
+    for name in sorted(set(staged) | set(pristine)):
+        if name not in staged:
+            differences.append({"path": name, "reason": "missing_from_staged"})
+        elif name not in pristine:
+            differences.append({"path": name, "reason": "unexpected_in_staged"})
+        else:
+            staged_digest = hashlib.sha256(staged[name].read_bytes()).hexdigest()
+            pristine_digest = hashlib.sha256(pristine[name].read_bytes()).hexdigest()
+            if staged_digest != pristine_digest:
+                differences.append({
+                    "path": name,
+                    "reason": "modified",
+                    "staged_sha256": staged_digest,
+                    "pristine_sha256": pristine_digest,
+                })
+    return differences
+
+
+def restore_pristine_sources(workspace: Path, root: Path) -> None:
+    """Re-stage the pristine crate and config inputs so a crate group starts clean."""
+    for name in ("crates", "configs"):
+        destination = workspace / name
+        if destination.exists():
+            shutil.rmtree(destination)
+        shutil.copytree(root / name, workspace / name, ignore=shutil.ignore_patterns("target"))
+    for name in ("Cargo.toml", "Cargo.lock"):
+        shutil.copy2(root / name, workspace / name)
+
+
+def restore_staged_sources(workspace: Path, root: Path) -> dict[str, Any]:
+    """Put every staged input back to the pristine bytes and verify the result."""
+    restored: list[str] = []
+    for name, staged in staged_input_map(workspace).items():
+        pristine = root / name
+        if not pristine.is_file():
+            continue
+        original = pristine.read_bytes()
+        if staged.read_bytes() != original:
+            staged.write_bytes(original)
+            restored.append(name)
+    differences = staged_input_diff(workspace, root)
+    return {
+        "restored_paths": sorted(restored),
+        "verified_pristine": not differences,
+        "unexpected_changes": differences,
+    }
+
+
 def environment_note() -> str:
     return (
         "no timestamp or temporary path is recorded; each package baseline and each mutant is compiled and tested "
@@ -678,10 +972,23 @@ def manifest_targets(root: Path = ROOT) -> list[dict[str, Any]]:
     ]
 
 
-def build_report(root: Path | None = None) -> dict[str, Any]:
+def build_report(
+    root: Path | None = None,
+    *,
+    trace_sink: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run the campaign and return its report.
+
+    Every crate group is measured on a pristine copy of the inputs, every
+    mutation is built from the pristine text and every staged input is checked
+    against the pristine source before the run, so no baseline and no mutant can
+    inherit another mutant's edit. The per-mutant traceability trace is filled
+    into trace_sink when one is given.
+    """
     root = ROOT if root is None else root
     groups = validate_manifest(root)
-    counts = baseline_counts(load_baseline(root))
+    record = load_baseline(root)
+    counts = baseline_counts(record)
     targets = manifest_targets(root)
     suites = [
         {"crate": crate, "path": path.as_posix(), "tests_passed": counts[crate], "tests_failed": 0}
@@ -692,20 +999,53 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
         for target in targets
     ]
     cargo = os.environ.get("CARGO", "cargo")
-    target_origin = "caller_selected_CARGO_TARGET_DIR" if os.environ.get("CARGO_TARGET_DIR") else "owned_workspace_target"
+    live_toolchain = toolchain_versions(cargo)
+    recorded_toolchain = record.get("environment")
+    if live_toolchain != recorded_toolchain:
+        raise MutationError(
+            "the measured mutation baseline was measured with a different toolchain "
+            f"({recorded_toolchain}) than this host runs ({live_toolchain}); "
+            "regenerate it with scripts/q0_mutation_baseline.py"
+        )
+    trace: dict[str, Any] = trace_sink if trace_sink is not None else {}
+    trace.update({
+        "schema": TRACE_SCHEMA,
+        "generated_by": GENERATED_BY,
+        "status": "recorded",
+        "isolation": {
+            "workspace": "workspace",
+            "target_dir": "workspace/target",
+            "caller_target_dir_present": bool(os.environ.get("CARGO_TARGET_DIR")),
+            "caller_target_dir_inherited": False,
+            "caller_cargo_home_shared": bool(os.environ.get("CARGO_HOME"))
+            or (ROOT.parent / ".cargo-home").is_dir(),
+            "toolchain": live_toolchain,
+        },
+        "baselines": [],
+        "mutants": [],
+        "restore_audit": {"restored_paths": [], "verified_pristine": False, "unexpected_changes": []},
+    })
     with tempfile.TemporaryDirectory(prefix="yone-q0-mutation-") as temporary:
         workspace = Path(temporary) / "workspace"
         workspace.mkdir()
         stage_workspace(workspace, root)
-        env = command_env(workspace)
+        env = command_env(workspace, workspace / "target")
         results: list[dict[str, str]] = []
-        restored: dict[Path, str] = {}
+        failure: BaseException | None = None
         try:
             for crate, source_path, items in groups:
+                # Every crate group starts from a pristine copy of the inputs,
+                # so no group can inherit the previous group's mutation.
+                restore_pristine_sources(workspace, root)
+                differences = staged_input_diff(workspace, root)
+                if differences:
+                    raise MutationError(
+                        f"the {crate} group workspace is not pristine before its baseline: "
+                        f"{json.dumps(differences[:5], ensure_ascii=False)}"
+                    )
                 baseline = counts[crate]
-                original = (root / source_path).read_text(encoding="utf-8")
-                source = workspace / source_path
-                restored[source] = original
+                original = (workspace / source_path).read_text(encoding="utf-8")
+                declared = source_path.as_posix()
                 clean_code, clean_output, clean_timeout = run_process(
                     [cargo, "clean", "-p", crate], workspace, env, BUILD_TIMEOUT_SECONDS,
                 )
@@ -720,8 +1060,27 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
                         f"the measured baseline for {crate} no longer matches the campaign: passed={passed}, "
                         f"failed={failed}, expected {baseline}/0; regenerate scripts/q0_mutation_baseline.py"
                     )
+                trace["baselines"].append({
+                    "crate": crate,
+                    "path": declared,
+                    "tests_passed": passed,
+                    "tests_failed": failed,
+                    "unexpected_changes": [],
+                })
                 for mutant in items:
-                    source.write_text(apply_mutation(original, mutant), encoding="utf-8")
+                    # The mutation is always built from the pristine text, never
+                    # from the text of the previous mutation.
+                    mutated = apply_mutation(original, mutant)
+                    source = workspace / source_path
+                    source.write_text(mutated, encoding="utf-8")
+                    differences = staged_input_diff(workspace, root)
+                    if [item["path"] for item in differences] != [declared]:
+                        raise MutationError(
+                            f"mutant {mutant.id} changed {len(differences)} staged inputs instead of exactly "
+                            f"{declared}: {json.dumps(differences[:5], ensure_ascii=False)}"
+                        )
+                    pristine_digest = hashlib.sha256((root / source_path).read_bytes()).hexdigest()
+                    mutated_digest = hashlib.sha256(source.read_bytes()).hexdigest()
                     clean_code, clean_output, clean_timeout = run_process(
                         [cargo, "clean", "-p", crate], workspace, env, BUILD_TIMEOUT_SECONDS,
                     )
@@ -737,6 +1096,10 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
                         )
                     if build_code != 0:
                         outcome = classify_outcome(build_code, build_output, False, expected_tests=baseline)
+                        if outcome != "invalid_compile":
+                            raise MutationError(
+                                f"mutant {mutant.id} produced an unclassified build failure:\n{build_output[-3000:]}"
+                            )
                         results.append({
                             "id": mutant.id,
                             "outcome": outcome,
@@ -744,10 +1107,22 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
                             "phase": "build",
                             "elapsed_seconds": round(build_elapsed, 1),
                         })
-                        if outcome == "error":
-                            raise MutationError(
-                                f"mutant {mutant.id} produced an unclassified build failure:\n{build_output[-3000:]}"
-                            )
+                        trace["mutants"].append({
+                            "id": mutant.id,
+                            "crate": crate,
+                            "path": declared,
+                            "phase": "build",
+                            "outcome": outcome,
+                            "elapsed_seconds": round(build_elapsed, 1),
+                            "input_diff": {
+                                "changed_files": [declared],
+                                "pristine_sha256": pristine_digest,
+                                "mutated_sha256": mutated_digest,
+                                "replacements": 1,
+                                "unexpected_changes": [],
+                            },
+                            "failing_tests": [],
+                        })
                         continue
                     started = time.monotonic()
                     code, output, timed_out = run_tests(cargo, workspace, env, crate)
@@ -764,9 +1139,38 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
                         "phase": "test",
                         "elapsed_seconds": round(test_elapsed, 1),
                     })
+                    trace["mutants"].append({
+                        "id": mutant.id,
+                        "crate": crate,
+                        "path": declared,
+                        "phase": "test",
+                        "outcome": outcome,
+                        "elapsed_seconds": round(test_elapsed, 1),
+                        "input_diff": {
+                            "changed_files": [declared],
+                            "pristine_sha256": pristine_digest,
+                            "mutated_sha256": mutated_digest,
+                            "replacements": 1,
+                            "unexpected_changes": [],
+                        },
+                        "failing_tests": parse_failed_tests(output) if outcome == "killed" else [],
+                    })
+        except BaseException as error:
+            failure = error
+            raise
         finally:
-            for source, original in restored.items():
-                source.write_text(original, encoding="utf-8")
+            audit = restore_staged_sources(workspace, root)
+            trace["restore_audit"] = audit
+            if not audit["verified_pristine"]:
+                if failure is None:
+                    raise MutationError(
+                        "the staged sources could not be restored to pristine: "
+                        f"{json.dumps(audit, ensure_ascii=False)}"
+                    )
+            elif failure is not None and hasattr(failure, "add_note"):
+                failure.add_note(
+                    "staged inputs restored to pristine: " + ", ".join(audit["restored_paths"])
+                )
     outcomes = [item["outcome"] for item in results]
     summary = summarize_outcomes(outcomes)
     status = "all_selected_mutants_killed" if summary["all_selected_killed"] else "selected_mutants_not_all_killed"
@@ -776,7 +1180,7 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
         "status": status,
         "environment": {
             "commands": commands,
-            "target_origin": target_origin,
+            "target_origin": "owned_workspace_target",
             "isolation": "owned temporary source workspace and independent Cargo target; original source restored by temporary-directory cleanup",
             "timeouts": {"build_seconds": BUILD_TIMEOUT_SECONDS, "test_seconds": TEST_TIMEOUT_SECONDS},
             "baseline_artifact": BASELINE_REPORT_PATH,
@@ -793,6 +1197,13 @@ def build_report(root: Path | None = None) -> dict[str, Any]:
         "unverified": report_unverified(),
         "limitations": report_limitations(),
     }
+
+
+def build_campaign(root: Path | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run the campaign and return its report plus its per-mutant trace."""
+    trace: dict[str, Any] = {}
+    report = build_report(root, trace_sink=trace)
+    return report, trace
 
 
 def validate_report(report: Any) -> None:
@@ -827,6 +1238,15 @@ def validate_report(report: Any) -> None:
         raise ValueError("mutation report results do not follow the reviewed manifest")
     if any(outcome not in ALLOWED_OUTCOMES for outcome in outcomes):
         raise ValueError("mutation report contains an unknown outcome")
+    # A detection is a test observation. A build phase can only report a
+    # compile failure, so a build phase that claims a kill or a survival is a
+    # forged result and is refused.
+    for item in mutants:
+        if item["outcome"] in {"killed", "survived"} and item["phase"] != "test":
+            raise ValueError(
+                f"mutation {item['id']!r} reports {item['outcome']!r} in the {item['phase']!r} phase; "
+                "only the test phase can report a detection"
+            )
     computed = summarize_outcomes(outcomes)
     if set(summary) != set(computed) or any(summary.get(key) != value for key, value in computed.items()):
         raise ValueError("mutation summary does not match the complete outcome list")
@@ -863,7 +1283,7 @@ def validate_report(report: Any) -> None:
         raise ValueError("mutation environment timeouts mismatch")
     if environment.get("baseline_artifact") != BASELINE_REPORT_PATH:
         raise ValueError("mutation environment baseline artifact mismatch")
-    if environment.get("commands") != commands or environment.get("target_origin") not in {"owned_workspace_target", "caller_selected_CARGO_TARGET_DIR"}:
+    if environment.get("commands") != commands or environment.get("target_origin") != "owned_workspace_target":
         raise ValueError("mutation environment commands or target origin mismatch")
     if environment.get("isolation") != "owned temporary source workspace and independent Cargo target; original source restored by temporary-directory cleanup" or environment.get("note") != environment_note():
         raise ValueError("mutation environment isolation or note mismatch")
@@ -890,9 +1310,14 @@ def write_atomic(path: Path, text: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="write the bounded campaign report atomically instead of stdout")
+    parser.add_argument(
+        "--trace-output", type=Path,
+        help="write the per-mutant traceability trace (default: <output>.trace.json)",
+    )
     args = parser.parse_args()
+    trace: dict[str, Any] = {}
     try:
-        report = build_report()
+        report = build_report(trace_sink=trace)
         validate_report(report)
     except (MutationError, ValueError, OSError) as error:
         print(f"Q0 mutation campaign failed: {error}", file=sys.stderr)
@@ -913,6 +1338,12 @@ def main() -> int:
     else:
         destination = args.output if args.output.is_absolute() else ROOT / args.output
         write_atomic(destination, rendered)
+        trace_destination = args.trace_output
+        if trace_destination is None:
+            trace_destination = destination.with_suffix(".trace.json")
+        elif not trace_destination.is_absolute():
+            trace_destination = ROOT / trace_destination
+        write_atomic(trace_destination, json.dumps(trace, indent=2, ensure_ascii=False) + "\n")
         print(message)
     return 0 if summary["all_selected_killed"] else 1
 

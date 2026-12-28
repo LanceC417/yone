@@ -21,6 +21,8 @@ import random
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -53,10 +55,22 @@ SYNTHETIC_TIMEOUT = 0.5
 # A deliberately faulty oracle used only to exercise the harness. It speaks the
 # probe's line framing but is NOT the Rust probe and has no configuration parser.
 SYNTHETIC_ORACLE_SOURCE = """import sys
+import os
 import time
 
 MODE = sys.argv[1]
 MARKER = b"FUZZ_FAULT_MARKER"
+
+if MODE == "startup_delay_once":
+    # Delay only the first process (O_EXCL marker); later fresh processes serve normally.
+    try:
+        fd = os.open(sys.argv[2], os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        pass
+    else:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+        os.close(fd)
+        time.sleep(30)
 
 for line in sys.stdin.buffer:
     parts = line.rstrip(b"\\n").split(b" ")
@@ -64,7 +78,7 @@ for line in sys.stdin.buffer:
         raise SystemExit(2)
     request_id, hex_payload = parts
     raw = bytes.fromhex(hex_payload.decode("ascii"))
-    if MARKER in raw:
+    if MARKER in raw and MODE != "startup_delay_once":
         if MODE == "rust_panic":
             sys.stderr.write("thread 'main' panicked at synthetic test oracle: injected panic\\n")
             sys.stderr.flush()
@@ -74,6 +88,9 @@ for line in sys.stdin.buffer:
             sys.stderr.flush()
             raise SystemExit(7)
         if MODE == "timeout":
+            if len(sys.argv) > 2:
+                with open(sys.argv[2], "w", encoding="ascii") as handle:
+                    handle.write(str(os.getpid()))
             time.sleep(30)
             continue
         if MODE == "protocol_anomaly":
@@ -470,8 +487,136 @@ class SyntheticOracleTests(unittest.TestCase):
     def tearDownClass(cls):
         cls._tmp.cleanup()
 
-    def oracle_command(self, mode: str) -> list[str]:
-        return [self.python, str(self.oracle), mode]
+    def oracle_command(self, mode: str, *extra: str) -> list[str]:
+        return [self.python, str(self.oracle), mode, *extra]
+
+    def _assert_pid_reaped(self, pid: int) -> None:
+        if os.name != "posix":
+            return
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.01)
+        self.fail(f"probe process {pid} is still alive after timeout cleanup")
+
+    def _assert_no_new_threads(self, baseline: set[threading.Thread]) -> None:
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            extra = [thread for thread in threading.enumerate() if thread not in baseline and thread.is_alive()]
+            if not extra:
+                return
+            time.sleep(0.01)
+        self.fail(f"probe threads leaked after timeout cleanup: {extra!r}")
+
+    def test_normal_first_round_control_completes_one_request(self):
+        healthy_fixture = SYNTHETIC_FIXTURE.replace(SYNTHETIC_MARKER, b"noise: benign")
+        self.assertNotIn(SYNTHETIC_MARKER, healthy_fixture)
+        report = fuzz.run_campaign(
+            self.oracle_command("rust_panic"), seed=1, rounds=1,
+            seeds=[healthy_fixture], timeout=SYNTHETIC_TIMEOUT,
+            probe_origin="synthetic_test_oracle",
+        )
+        self.assertEqual(report["kind"], "bounded_run")
+        self.assertEqual(report["outcome"], "no_findings_observed")
+        self.assertEqual(report["rounds_completed"], 1)
+        self.assertEqual(report["failures"], [])
+        self.assertEqual(sum(report["statistics"]["responses"].values()), 1)
+
+    def test_startup_delay_times_out_before_first_request_and_recovers(self):
+        baseline = set(threading.enumerate())
+        with tempfile.TemporaryDirectory(prefix="q0-fuzz-startup-") as tmp:
+            marker = Path(tmp) / "started-once"
+            command = self.oracle_command("startup_delay_once", str(marker))
+            session = fuzz.ProbeSession(command, timeout=0.3)
+            try:
+                started = time.monotonic()
+                observation = session.request(1, SYNTHETIC_MARKER + b"\n")
+                elapsed = time.monotonic() - started
+            finally:
+                session.close()
+            self.assertEqual(observation.category, "timeout")
+            self.assertEqual(observation.timeout_stage, "startup_readiness_read")
+            self.assertIn("startup readiness", observation.detail)
+            self.assertGreaterEqual(elapsed, 0.25)
+            self.assertLess(elapsed, 2.0, "startup readiness timeout must stay bounded")
+            self.assertIsNone(session._proc)
+            self.assertFalse(session._ready)
+            first_pid = int(marker.read_text(encoding="ascii"))
+            self._assert_pid_reaped(first_pid)
+            self._assert_no_new_threads(baseline)
+
+            # The next request starts a new process; the exclusive marker makes
+            # that fresh process healthy, proving recovery without retrying the timed-out round.
+            session = fuzz.ProbeSession(command, timeout=0.5)
+            try:
+                recovered = session.request(2, b"mode: rule\n")
+                self.assertIsNone(recovered.category)
+                self.assertEqual(recovered.response_kind, "err")
+                self.assertTrue(session._ready)
+                self.assertIsNotNone(session._proc)
+            finally:
+                session.close()
+            self.assertEqual(int(marker.read_text(encoding="ascii")), first_pid)
+            self._assert_no_new_threads(baseline)
+
+    def test_request_stall_after_arrival_times_out_in_read_and_reclaims_child(self):
+        baseline = set(threading.enumerate())
+        with tempfile.TemporaryDirectory(prefix="q0-fuzz-stall-") as tmp:
+            pid_file = Path(tmp) / "request-arrived-pid"
+            session = fuzz.ProbeSession(self.oracle_command("timeout", str(pid_file)), timeout=0.3)
+            try:
+                started = time.monotonic()
+                observation = session.request(1, SYNTHETIC_MARKER + b"\n")
+                elapsed = time.monotonic() - started
+            finally:
+                session.close()
+            self.assertEqual(observation.category, "timeout")
+            self.assertEqual(observation.timeout_stage, "request_read")
+            self.assertIn("request response", observation.detail)
+            self.assertGreaterEqual(elapsed, 0.25)
+            self.assertLess(elapsed, 2.0, "request read timeout must stay bounded")
+            # The child wrote its pid only after reading the full fuzz request,
+            # so arrival is observed and the hang is strictly post-arrival.
+            child_pid = int(pid_file.read_text(encoding="ascii"))
+            self.assertIsNone(session._proc)
+            self._assert_pid_reaped(child_pid)
+            self._assert_no_new_threads(baseline)
+
+    def test_startup_timeout_is_reported_publicly_without_flaky_fresh_reproduction(self):
+        expected_original = fuzz.generate_cases(
+            seed=1, rounds=8, max_bytes=fuzz.DEFAULT_MAX_BYTES, seeds=[SYNTHETIC_FIXTURE]
+        )[0]
+        with tempfile.TemporaryDirectory(prefix="q0-fuzz-startup-public-") as tmp:
+            marker = Path(tmp) / "started-once"
+            public_path = Path(tmp) / "public" / "finding.json"
+            replay_path = Path(tmp) / "private" / "replay.json"
+            report = fuzz.run_campaign(
+                self.oracle_command("startup_delay_once", str(marker)), seed=1, rounds=8,
+                seeds=[SYNTHETIC_FIXTURE], timeout=0.3,
+                build_command=["synthetic-test-oracle", "--not-produced-by-cargo"],
+                output_path=public_path, replay_path=replay_path,
+                probe_origin="synthetic_test_oracle",
+            )
+            text = public_path.read_text(encoding="utf-8")
+            self.assertEqual(json.loads(text), report)
+            self.assertEqual(report["kind"], "finding")
+            self.assertEqual(report["failure_category"], "timeout")
+            self.assertEqual(report["timeout_stage"], "startup_readiness_read")
+            self.assertEqual(report["round"], 1)
+            self.assertEqual(report["original_sha256"], hashlib.sha256(expected_original.data).hexdigest())
+            fresh = report["fresh_process_reproduction"]
+            self.assertFalse(fresh["original_reproduced_in_fresh_process"])
+            self.assertIsNone(fresh["original_fresh_category"])
+            self.assertIsNone(fresh["original_fresh_timeout_stage"])
+            self.assertNotIn(str(marker), text)
+            self.assertNotIn(tmp, text)
+            self.assertNotIn(SYNTHETIC_MARKER.hex(), text)
+            self.assertNotIn("--not-produced-by-cargo", text)
+            for leaked_key in ("command", "build_command", "original_hex", "minimized_hex", "failure_detail", "reducer_detail"):
+                self.assertNotIn(leaked_key, report)
 
     def test_control_faulty_oracle_is_healthy_without_marker(self):
         for mode in ("rust_panic", "nonzero_exit", "timeout", "protocol_anomaly"):
@@ -526,6 +671,20 @@ class SyntheticOracleTests(unittest.TestCase):
                 self.assertEqual(report["reducer"], fuzz.REDUCER_NAME)
                 self.assertEqual(report["reducer"], "ddmin-lines-then-bytes-v1")
                 self.assertEqual(report["failure_category"], mode)
+                expected_stage = "request_read" if mode == "timeout" else None
+                self.assertEqual(report["timeout_stage"], expected_stage)
+                self.assertEqual(report["fresh_process_reproduction"]["original_reproduced_in_fresh_process"], True)
+                self.assertEqual(report["fresh_process_reproduction"]["original_fresh_category"], mode)
+                self.assertEqual(report["fresh_process_reproduction"]["original_fresh_timeout_stage"], expected_stage)
+                self.assertEqual(report["fresh_process_reproduction"]["minimized_fresh_timeout_stage"], expected_stage)
+                self.assertEqual(report["fresh_process_reproduction"]["original_fresh_category_match"], True)
+                self.assertEqual(report["fresh_process_reproduction"]["original_fresh_timeout_stage_match"],
+                                 True if mode == "timeout" else None)
+                self.assertEqual(report["fresh_process_reproduction"]["minimized_fresh_category_match"], True)
+                self.assertEqual(report["fresh_process_reproduction"]["minimized_fresh_timeout_stage_match"],
+                                 True if mode == "timeout" else None)
+                self.assertEqual(report["fresh_process_reproduction"]["reproduction_match_scope"],
+                                 "category_and_timeout_stage" if mode == "timeout" else "category_only")
                 self.assertEqual(report["statistics"]["responses"], {})
                 for leaked_key in ("command", "build_command", "original_hex", "minimized_hex", "failure_detail", "reducer_detail"):
                     self.assertNotIn(leaked_key, report)
@@ -533,6 +692,7 @@ class SyntheticOracleTests(unittest.TestCase):
                 self.assertEqual(loaded["schema"], fuzz.REPLAY_SCHEMA)
                 self.assertEqual(loaded["kind"], "replay")
                 self.assertEqual(loaded["outcome"], "finding")
+                self.assertEqual(loaded["timeout_stage"], expected_stage)
                 self.assertEqual(loaded["command"], command)
                 self.assertEqual(loaded["build_command"], ["synthetic-test-oracle", "--not-produced-by-cargo"])
                 self.assertEqual(loaded["probe_origin"], "synthetic_test_oracle")
@@ -563,6 +723,16 @@ class SyntheticOracleTests(unittest.TestCase):
                 self.assertTrue(reduction["minimized_reproduced_in_fresh_process"])
                 self.assertEqual(reduction["original_fresh_category"], mode)
                 self.assertEqual(reduction["minimized_fresh_category"], mode)
+                self.assertEqual(reduction["original_fresh_timeout_stage"], expected_stage)
+                self.assertEqual(reduction["minimized_fresh_timeout_stage"], expected_stage)
+                self.assertEqual(reduction["reproduction_match_scope"],
+                                 "category_and_timeout_stage" if mode == "timeout" else "category_only")
+                self.assertEqual(reduction["original_fresh_category_match"], True)
+                self.assertEqual(reduction["minimized_fresh_category_match"], True)
+                self.assertEqual(reduction["original_fresh_timeout_stage_match"],
+                                 True if mode == "timeout" else None)
+                self.assertEqual(reduction["minimized_fresh_timeout_stage_match"],
+                                 True if mode == "timeout" else None)
                 self.assertTrue(reduction["minimized_fresh_detail"])
                 self.assertEqual(reduction["attempt_budget"], fuzz.MAX_REDUCE_ATTEMPTS)
                 self.assertGreater(reduction["fresh_predicate_evaluations"], 1)
@@ -574,6 +744,13 @@ class SyntheticOracleTests(unittest.TestCase):
                 self.assertTrue(reproduction.reproduced)
                 self.assertEqual(reproduction.expected_category, mode)
                 self.assertEqual(reproduction.observed_category, mode)
+                self.assertEqual(reproduction.timeout_stage, expected_stage)
+                self.assertEqual(reproduction.expected_timeout_stage, expected_stage)
+                self.assertTrue(reproduction.category_match)
+                self.assertEqual(reproduction.timeout_stage_match,
+                                 True if mode == "timeout" else None)
+                self.assertEqual(reproduction.match_scope,
+                                 "category_and_timeout_stage" if mode == "timeout" else "category_only")
                 self.assertEqual(reproduction.minimized_hex, SYNTHETIC_MARKER.hex())
                 self.assertTrue(reproduction.detail)
                 # Byte-deletion fixed point: removing any one remaining byte
@@ -628,6 +805,9 @@ class SyntheticOracleTests(unittest.TestCase):
             dict(replay, timeout_seconds=0),
             dict(replay, timeout_seconds=fuzz.MAX_TIMEOUT_SECONDS + 1),
             dict(replay, timeout_seconds=True),
+            dict(replay, timeout_stage="not_a_stage"),
+            dict(replay, timeout_stage=True),
+            dict(replay, failure_category="nonzero_exit", timeout_stage="request_read"),
         ):
             with self.subTest(malformed=malformed), self.assertRaises(ValueError):
                 fuzz.reproduce_failure(malformed, command=self.oracle_command("rust_panic"))
@@ -640,6 +820,98 @@ class SyntheticOracleTests(unittest.TestCase):
             oversized.write_bytes(b"{" + b" " * fuzz.MAX_REPLAY_FILE_BYTES + b"}")
             with self.subTest(malformed="oversized file"), self.assertRaisesRegex(ValueError, "exceeds"):
                 fuzz.reproduce_failure(oversized, command=self.oracle_command("rust_panic"))
+
+    def test_reproduction_distinguishes_timeout_stages_and_legacy_records(self):
+        replay = {
+            "schema": fuzz.REPLAY_SCHEMA,
+            "kind": "replay",
+            "failure_category": "timeout",
+            "timeout_stage": "request_read",
+            "minimized_hex": SYNTHETIC_MARKER.hex(),
+            "command": self.oracle_command("timeout"),
+            "timeout_seconds": 0.3,
+        }
+        same_stage = fuzz.reproduce_failure(replay, command=self.oracle_command("timeout"))
+        self.assertTrue(same_stage.reproduced)
+        self.assertTrue(same_stage.category_match)
+        self.assertTrue(same_stage.timeout_stage_match)
+        self.assertEqual(same_stage.expected_timeout_stage, "request_read")
+        self.assertEqual(same_stage.timeout_stage, "request_read")
+        self.assertEqual(same_stage.match_scope, "category_and_timeout_stage")
+
+        with tempfile.TemporaryDirectory(prefix="q0-fuzz-stage-") as tmp:
+            delayed = self.oracle_command("startup_delay_once", str(Path(tmp) / "first"))
+            cross_stage = fuzz.reproduce_failure(replay, command=delayed)
+            self.assertFalse(cross_stage.reproduced,
+                             "same category at a different timeout stage is not same-stage reproduction")
+            self.assertTrue(cross_stage.category_match)
+            self.assertFalse(cross_stage.timeout_stage_match)
+            self.assertEqual(cross_stage.observed_category, "timeout")
+            self.assertEqual(cross_stage.timeout_stage, "startup_readiness_read")
+            self.assertEqual(cross_stage.match_scope, "category_and_timeout_stage")
+
+            legacy = dict(replay)
+            del legacy["timeout_stage"]
+            legacy_delayed = self.oracle_command("startup_delay_once", str(Path(tmp) / "legacy"))
+            legacy_result = fuzz.reproduce_failure(legacy, command=legacy_delayed)
+            self.assertTrue(legacy_result.reproduced, "legacy records keep category-level compatibility")
+            self.assertTrue(legacy_result.category_match)
+            self.assertIsNone(legacy_result.expected_timeout_stage)
+            self.assertIsNone(legacy_result.timeout_stage_match)
+            self.assertEqual(legacy_result.observed_category, "timeout")
+            self.assertEqual(legacy_result.timeout_stage, "startup_readiness_read")
+            self.assertEqual(legacy_result.match_scope, "category_only_legacy")
+
+    def test_minimization_checks_matching_timeout_stage_at_each_fresh_check(self):
+        case = fuzz.GeneratedCase(0, 0, (), b"x")
+        observed = fuzz.Observation(category="timeout", timeout_stage="request_read")
+
+        with mock.patch.object(
+            fuzz, "observe_once",
+            return_value=fuzz.Observation(category="timeout", timeout_stage="startup_readiness_read"),
+        ):
+            initial = fuzz.minimize_failure(
+                case, observed, ["probe"], 2.0, seed=1, round_number=1,
+            )
+        initial_reduction = initial["reduction"]
+        self.assertFalse(initial_reduction["original_reproduced_in_fresh_process"])
+        self.assertTrue(initial_reduction["original_fresh_category_match"])
+        self.assertFalse(initial_reduction["original_fresh_timeout_stage_match"])
+        self.assertEqual(initial_reduction["reproduction_match_scope"], "category_and_timeout_stage")
+        self.assertEqual(initial_reduction["reason"], "original_fresh_timeout_stage_mismatch")
+        self.assertFalse(initial_reduction["complete"])
+
+        calls: list[bytes] = []
+
+        def check(command, data, timeout):
+            calls.append(data)
+            if data == b"":
+                return fuzz.Observation(response_kind="err")
+            if len(calls) == 1:
+                return fuzz.Observation(category="timeout", timeout_stage="request_read")
+            return fuzz.Observation(category="timeout", timeout_stage="startup_readiness_read")
+
+        with mock.patch.object(fuzz, "observe_once", side_effect=check):
+            final = fuzz.minimize_failure(
+                case, observed, ["probe"], 2.0, seed=1, round_number=1,
+            )
+        final_reduction = final["reduction"]
+        self.assertTrue(final_reduction["original_reproduced_in_fresh_process"])
+        self.assertTrue(final_reduction["original_fresh_timeout_stage_match"])
+        self.assertFalse(final_reduction["minimized_reproduced_in_fresh_process"])
+        self.assertTrue(final_reduction["minimized_fresh_category_match"])
+        self.assertFalse(final_reduction["minimized_fresh_timeout_stage_match"])
+        self.assertEqual(final_reduction["reason"], "minimized_fresh_timeout_stage_mismatch")
+        self.assertFalse(final_reduction["complete"])
+
+        decisions = iter((
+            fuzz.Observation(category="timeout", timeout_stage="startup_readiness_read"),
+            fuzz.Observation(category="timeout", timeout_stage="request_read"),
+        ))
+        with mock.patch.object(fuzz, "observe_once", side_effect=lambda *args: next(decisions)):
+            oracle = fuzz._DeletionOracle(["probe"], 2.0, "timeout", "request_read")
+            self.assertFalse(oracle.fails(b"a"))
+            self.assertTrue(oracle.fails(b"b"))
 
 
 if __name__ == "__main__":
