@@ -7,3 +7,6 @@ license.workspace = true
 description = "Experimental raw packet-device contract and deterministic in-memory validation adapter."
 publish = false
 
+[features]
+controlled-nonblocking = []
+

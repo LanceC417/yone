@@ -52,6 +52,13 @@ A declared named proxy/group target is not an error during configuration or expl
 | `RUNTIME_LIMIT` | `runtime.create` could not allocate another runtime identifier because the identifier space is exhausted. No handle is created. |
 | `RUNTIME_NOT_FOUND` | The requested runtime id is unknown, was already destroyed, or belongs to a handle retired by a concurrent destroy. Also returned to lifecycle calls already associated with a retired handle. The message names the numeric id. |
 | `RUNTIME_UNAVAILABLE` | The embedded host runtime's I/O threads could not be initialized. The message begins `unable to start Yone I/O threads:`. |
+| `INVALID_PAGINATION` | A `runtime.snapshot` or `runtime.connections` page limit is outside `1..=64`. Fixed message: `page limit must be between 1 and 64`. Offsets are any non-negative integer; an offset past the total returns an empty page and null `next_offset`. |
+| `INVALID_CURSOR` | A continuation cursor is malformed/wrong-kind, combined with a raw offset, or a raw non-zero offset was supplied without a cursor. Use the returned `next_cursor`/group `members_next_cursor`. |
+| `STALE_CURSOR` | A well-formed cursor no longer matches the owning runtime instance, configuration generation, selection revision, health/round-robin view or connection view. |
+| `CONNECTION_ID_EXHAUSTED` | Per-process monotonic connection identifier space reached its limit; no identifier wraps or is reused. |
+| `CONNECTION_NOT_FOUND` | The `connection_id` of `runtime.close_connection` does not exist in this runtime instance, including an ID from another instance. Fixed message: `no connection with this identifier exists in this runtime`. |
+| `CONNECTION_NOT_ACTIVE` | The `connection_id` of `runtime.close_connection` is already in this instance's retained terminal history and cannot be cancelled again. Fixed message: `connection is no longer active`. |
+| `UNSUPPORTED_PROFILE_FEATURE` | `runtime.snapshot`, `runtime.connections` and `runtime.close_connection` are explicit full-v2 only; a legacy handle returns the corresponding `runtime.<method> requires yone-profile: full-v2` message. |
 | `INTERNAL_ERROR` | The C boundary contained a Rust panic, or the final response could not be encoded. Panic responses use the fixed message `a Rust panic was contained at the FFI boundary`; encoding failure uses `response encoding failed`. A contained panic is not a success and should not be retried blindly; see the lifecycle containment notes in the [C ABI reference](ffi.md). |
 
 ## Offline import review findings (unreleased)

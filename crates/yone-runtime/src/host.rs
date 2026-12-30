@@ -4,8 +4,9 @@
 //! to the full engine. No configuration is rewritten or upgraded implicitly.
 
 use crate::{
-    Engine, FullDnsCacheSnapshot, FullEngine, FullGroupHealthSnapshot, FullHealthSnapshot,
-    FullStatus, GroupSelectionReceipt, ReloadReceipt, RuntimeError, Status, TokioEnv,
+    ConnectionPage, ConnectionSnapshot, Engine, FullDnsCacheSnapshot, FullEngine,
+    FullGroupHealthSnapshot, FullHealthSnapshot, FullStatus, GroupSelectionReceipt, HostSnapshot,
+    ReloadReceipt, RuntimeError, Status, TokioEnv,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -94,6 +95,89 @@ impl RuntimeEngine {
             Self::Full(engine) => engine
                 .explain(host, port)
                 .map_err(|error| RuntimeError::new(&error.code, error.message)),
+        }
+    }
+
+    /// Bounded, read-only host snapshot for the explicit full-v2 backend.
+    /// Legacy runtimes keep their frozen methods and reject this additive
+    /// host-control snapshot with UNSUPPORTED_PROFILE_FEATURE.
+    pub fn host_snapshot(
+        &self,
+        group_offset: usize,
+        group_limit: usize,
+        member_offset: usize,
+        member_limit: usize,
+    ) -> Result<HostSnapshot, RuntimeError> {
+        match self {
+            Self::Legacy(_) => Err(RuntimeError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.snapshot requires yone-profile: full-v2",
+            )),
+            Self::Full(engine) => {
+                engine.host_snapshot(group_offset, group_limit, member_offset, member_limit)
+            }
+        }
+    }
+
+    /// Cursor-aware bounded host snapshot for the explicit full-v2 backend.
+    #[allow(clippy::too_many_arguments)]
+    pub fn host_snapshot_page(
+        &self,
+        group_offset: usize,
+        group_limit: usize,
+        member_offset: usize,
+        member_limit: usize,
+        group_cursor: Option<&str>,
+        member_cursor: Option<&str>,
+    ) -> Result<HostSnapshot, RuntimeError> {
+        match self {
+            Self::Legacy(_) => Err(RuntimeError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.snapshot requires yone-profile: full-v2",
+            )),
+            Self::Full(engine) => engine.host_snapshot_page(
+                group_offset,
+                group_limit,
+                member_offset,
+                member_limit,
+                group_cursor,
+                member_cursor,
+            ),
+        }
+    }
+
+    /// Bounded connection observation for the explicit full-v2 backend.
+    pub fn connection_page(
+        &self,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ConnectionPage, RuntimeError> {
+        self.connection_page_cursor(offset, limit, None)
+    }
+
+    pub fn connection_page_cursor(
+        &self,
+        offset: usize,
+        limit: usize,
+        cursor: Option<&str>,
+    ) -> Result<ConnectionPage, RuntimeError> {
+        match self {
+            Self::Legacy(_) => Err(RuntimeError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.connections requires yone-profile: full-v2",
+            )),
+            Self::Full(engine) => engine.connection_page_cursor(offset, limit, cursor),
+        }
+    }
+
+    /// Per-instance cancellation of one active full-v2 connection.
+    pub fn close_connection(&self, connection_id: u64) -> Result<ConnectionSnapshot, RuntimeError> {
+        match self {
+            Self::Legacy(_) => Err(RuntimeError::new(
+                "UNSUPPORTED_PROFILE_FEATURE",
+                "runtime.close_connection requires yone-profile: full-v2",
+            )),
+            Self::Full(engine) => engine.close_connection(connection_id),
         }
     }
 

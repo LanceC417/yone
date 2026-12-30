@@ -257,6 +257,40 @@ struct SelectGroupParams {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SnapshotParams {
+    runtime: u64,
+    #[serde(default)]
+    group_offset: usize,
+    #[serde(default)]
+    group_limit: Option<usize>,
+    #[serde(default)]
+    member_offset: usize,
+    #[serde(default)]
+    member_limit: Option<usize>,
+    #[serde(default)]
+    group_cursor: Option<String>,
+    #[serde(default)]
+    member_cursor: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectionPageParams {
+    runtime: u64,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default)]
+    limit: Option<usize>,
+    #[serde(default)]
+    cursor: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CloseConnectionParams {
+    runtime: u64,
+    connection_id: u64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ProbeGroupParams {
     runtime: u64,
     group: String,
@@ -315,6 +349,9 @@ impl From<RouteError> for ApiError {
 struct RuntimeHandle {
     id: u64,
     engine: Arc<RuntimeEngine>,
+    // Raw declaration names retained only for the output-layer display
+    // projection of legacy decisions. Routing never reads this copy.
+    config_summary: Mutex<yone_core::ConfigSummary>,
     // Serializes start, stop, and destroy for this handle. A destroy retires
     // the handle under the registry lock; checks after taking this gate keep
     // a previously looked-up handle from starting after it was retired.
@@ -323,10 +360,15 @@ struct RuntimeHandle {
 }
 
 impl RuntimeHandle {
-    fn new(id: u64, engine: Arc<RuntimeEngine>) -> Arc<Self> {
+    fn new(
+        id: u64,
+        engine: Arc<RuntimeEngine>,
+        config_summary: yone_core::ConfigSummary,
+    ) -> Arc<Self> {
         Arc::new(Self {
             id,
             engine,
+            config_summary: Mutex::new(config_summary),
             lifecycle: tokio::sync::Mutex::new(()),
             available: AtomicBool::new(true),
         })
@@ -375,7 +417,14 @@ impl RuntimeHandle {
     async fn reload(&self, source: &str) -> Result<yone_runtime::ReloadReceipt, ApiError> {
         let _lifecycle = self.lifecycle.lock().await;
         self.ensure_available()?;
-        self.engine.reload_config(source).map_err(ApiError::from)
+        let receipt = self.engine.reload_config(source).map_err(ApiError::from)?;
+        if let Ok(config) = yone_core::parse_config(source) {
+            *self
+                .config_summary
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = config.summary();
+        }
+        Ok(receipt)
     }
 
     // Manual group reads and selections share the lifecycle gate with
@@ -521,6 +570,53 @@ impl RuntimeHandle {
         self.ensure_available()?;
         self.engine
             .set_group_selection(group, member)
+            .map_err(ApiError::from)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn host_snapshot(
+        &self,
+        group_offset: usize,
+        group_limit: usize,
+        member_offset: usize,
+        member_limit: usize,
+        group_cursor: Option<&str>,
+        member_cursor: Option<&str>,
+    ) -> Result<yone_runtime::HostSnapshot, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        self.engine
+            .host_snapshot_page(
+                group_offset,
+                group_limit,
+                member_offset,
+                member_limit,
+                group_cursor,
+                member_cursor,
+            )
+            .map_err(ApiError::from)
+    }
+
+    fn connection_page(
+        &self,
+        offset: usize,
+        limit: usize,
+        cursor: Option<&str>,
+    ) -> Result<yone_runtime::ConnectionPage, ApiError> {
+        self.ensure_available()?;
+        self.engine
+            .connection_page_cursor(offset, limit, cursor)
+            .map_err(ApiError::from)
+    }
+
+    async fn close_connection(
+        &self,
+        connection_id: u64,
+    ) -> Result<yone_runtime::ConnectionSnapshot, ApiError> {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.ensure_available()?;
+        self.engine
+            .close_connection(connection_id)
             .map_err(ApiError::from)
     }
 }
@@ -846,6 +942,10 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                     ],
                     "manual_group_selection": true,
                     "group_selection_methods": ["runtime.groups", "runtime.select_group"],
+                    "host_snapshot_version": 1,
+                    "host_snapshot_methods": ["runtime.snapshot"],
+                    "connection_observation_methods": ["runtime.connections"],
+                    "connection_close_methods": ["runtime.close_connection"],
                     "health_observation_methods": ["runtime.health"],
                     "health_probe_methods": health_probe_methods,
                     "dns_cache_observation_methods": ["runtime.dns_cache_stats"],
@@ -981,7 +1081,11 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                 ));
             }
             let config = yone_core::parse_config(&request.config).map_err(ApiError::from)?;
-            let summary = config.summary();
+            // Legacy field names and types are frozen, but display values from
+            // the configuration summary share the host control safe namespace.
+            // Routing and selection keep the original parsed identities.
+            let raw_summary = config.summary();
+            let summary = yone_runtime::FullEngine::safe_config_summary(&raw_summary, 1);
             let engine = RuntimeEngine::from_config(config);
             let mut registry = registry();
             let id = registry.next_id;
@@ -991,7 +1095,7 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                 .ok_or_else(|| ApiError::new("RUNTIME_LIMIT", "runtime id space exhausted"))?;
             registry
                 .runtimes
-                .insert(id, RuntimeHandle::new(id, Arc::new(engine)));
+                .insert(id, RuntimeHandle::new(id, Arc::new(engine), raw_summary));
             Ok(json!({ "runtime": id, "summary": summary }))
         }
         "runtime.explain" => {
@@ -1002,7 +1106,16 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
                 .engine
                 .explain(&request.host, request.port)
                 .map_err(ApiError::from)?;
-            Ok(json!(decision))
+            let summary = handle
+                .config_summary
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            Ok(yone_runtime::FullEngine::safe_explain_output(
+                &summary,
+                handle.engine.config_generation(),
+                json!(decision),
+            ))
         }
         "runtime.reload" => {
             let request: ReloadParams = params(envelope.params)?;
@@ -1094,6 +1207,42 @@ fn dispatch(input: &str) -> Result<Value, ApiError> {
             let rt = tokio_runtime()?;
             let receipt = rt.block_on(handle.select_group(&request.group, &request.member))?;
             Ok(json!(receipt))
+        }
+        "runtime.snapshot" => {
+            let request: SnapshotParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let group_limit = request
+                .group_limit
+                .unwrap_or(yone_runtime::DEFAULT_HOST_PAGE);
+            let member_limit = request
+                .member_limit
+                .unwrap_or(yone_runtime::DEFAULT_HOST_PAGE);
+            let rt = tokio_runtime()?;
+            let snapshot = rt.block_on(handle.host_snapshot(
+                request.group_offset,
+                group_limit,
+                request.member_offset,
+                member_limit,
+                request.group_cursor.as_deref(),
+                request.member_cursor.as_deref(),
+            ))?;
+            Ok(json!(snapshot))
+        }
+        "runtime.connections" => {
+            let request: ConnectionPageParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let limit = request
+                .limit
+                .unwrap_or(yone_runtime::DEFAULT_CONNECTION_PAGE);
+            let page = handle.connection_page(request.offset, limit, request.cursor.as_deref())?;
+            Ok(json!(page))
+        }
+        "runtime.close_connection" => {
+            let request: CloseConnectionParams = params(envelope.params)?;
+            let handle = handle(request.runtime)?;
+            let rt = tokio_runtime()?;
+            let closed = rt.block_on(handle.close_connection(request.connection_id))?;
+            Ok(json!(closed))
         }
         "runtime.status" => {
             let request: RuntimeParams = params(envelope.params)?;
@@ -1611,6 +1760,10 @@ mod tests {
                 },
                 "dns_enabled": true,
                 "group_selection_methods": ["runtime.groups", "runtime.select_group"],
+                "host_snapshot_version": 1,
+                "host_snapshot_methods": ["runtime.snapshot"],
+                "connection_observation_methods": ["runtime.connections"],
+                "connection_close_methods": ["runtime.close_connection"],
                 "health_observation_methods": ["runtime.health"],
                 "health_probe_methods": health_probe_methods,
                     "dns_cache_observation_methods": ["runtime.dns_cache_stats"],
@@ -1872,7 +2025,12 @@ mod tests {
 
         let config = yone_core::parse_config("mixed-port: 0\nrules:\n  - MATCH,DIRECT\n")
             .expect("test config");
-        let handle = RuntimeHandle::new(u64::MAX, Arc::new(RuntimeEngine::from_config(config)));
+        let summary = config.summary();
+        let handle = RuntimeHandle::new(
+            u64::MAX,
+            Arc::new(RuntimeEngine::from_config(config)),
+            summary,
+        );
         let rt = tokio_runtime().expect("host runtime");
         rt.block_on(async {
             let gate = handle.lifecycle.lock().await;
@@ -2044,10 +2202,20 @@ mod tests {
             "yone-profile: full-v2\nmode: rule\nmixed-port: 0\nbind-address: 127.0.0.1\nproxies:\n  - {name: node-a, type: http, server: 127.0.0.1, port: 8080}\nproxy-groups:\n  - {name: Manual, type: select, proxies: [node-a]}\nrules:\n  - MATCH,DIRECT\n",
         )
         .expect("full-v2 config");
-        let full = RuntimeHandle::new(1, Arc::new(RuntimeEngine::from_config(full_config)));
+        let full_summary = full_config.summary();
+        let full = RuntimeHandle::new(
+            1,
+            Arc::new(RuntimeEngine::from_config(full_config)),
+            full_summary,
+        );
         let legacy_config = yone_core::parse_config("mixed-port: 0\nrules:\n  - MATCH,DIRECT\n")
             .expect("legacy config");
-        let legacy = RuntimeHandle::new(2, Arc::new(RuntimeEngine::from_config(legacy_config)));
+        let legacy_summary = legacy_config.summary();
+        let legacy = RuntimeHandle::new(
+            2,
+            Arc::new(RuntimeEngine::from_config(legacy_config)),
+            legacy_summary,
+        );
         let rt = tokio_runtime().expect("host runtime");
         rt.block_on(async {
             for handle in [&full, &legacy] {

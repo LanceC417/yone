@@ -1173,6 +1173,7 @@ dependencies = [
  "tokio-rustls",
  "url",
  "webpki-roots",
+ "yone-transport",
 ]
 
 [[package]]
@@ -1215,6 +1216,7 @@ dependencies = [
  "yone-core",
  "yone-dns",
  "yone-import",
+ "yone-packet",
  "yone-transport",
 ]
 

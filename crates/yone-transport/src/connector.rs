@@ -18,10 +18,12 @@
 
 use std::fmt;
 
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::address::TargetAddr;
+#[cfg(feature = "controlled-egress")]
+use crate::egress::EgressPolicy;
 use crate::error::{ConfigError, Result, TransportError};
 use crate::shadowsocks::{ShadowsocksConfig, ShadowsocksStream};
 use crate::stream::{box_stream, BoxStream};
@@ -230,11 +232,14 @@ impl TransportConfig {
     }
 }
 
-async fn connect_base(
-    tcp: TcpStream,
+async fn connect_base<S>(
+    tcp: S,
     tls: &Option<TlsClient>,
     websocket: &Option<WebSocketConfig>,
-) -> Result<BoxStream> {
+) -> Result<BoxStream>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     match (tls, websocket) {
         (Some(tls), Some(ws)) => {
             let secure = tls.connect(tcp).await?;
@@ -254,6 +259,43 @@ async fn connect_base(
 }
 
 impl TransportConfig {
+    async fn establish<S>(&self, tcp: S, initial_payload: &[u8]) -> Result<BoxStream>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        let base = connect_base(tcp, &self.tls, &self.websocket).await?;
+        match &self.protocol {
+            OutboundProtocol::Shadowsocks { config, target } => {
+                let mut stream = ShadowsocksStream::new(base, config.clone(), target.clone());
+                if !initial_payload.is_empty() {
+                    stream.write_all(initial_payload).await?;
+                    stream.flush().await?;
+                }
+                Ok(box_stream(stream))
+            }
+            OutboundProtocol::Trojan { config, target } => {
+                let stream = trojan::establish(base, config, target, initial_payload).await?;
+                Ok(box_stream(stream))
+            }
+            OutboundProtocol::Vless { config, target } => {
+                let stream = vless::establish(base, config, target, initial_payload).await?;
+                Ok(box_stream(stream))
+            }
+        }
+    }
+
+    #[cfg(feature = "controlled-egress")]
+    fn default_controlled_purpose(&self) -> crate::controlled_egress::EgressPurpose {
+        use crate::controlled_egress::EgressPurpose;
+        if self.tls.is_some() {
+            EgressPurpose::NamedTls
+        } else if self.websocket.is_some() {
+            EgressPurpose::WebSocket
+        } else {
+            EgressPurpose::NamedTcp
+        }
+    }
+
     /// Connect to the configured server and establish the selected protocol.
     ///
     /// Order of operations: TCP connect, optional strict TLS handshake, optional
@@ -277,23 +319,38 @@ impl TransportConfig {
     pub async fn connect_with_payload(&self, initial_payload: &[u8]) -> Result<BoxStream> {
         self.validate()?;
         let tcp = TcpStream::connect((self.server_host.as_str(), self.server_port)).await?;
-        let base = connect_base(tcp, &self.tls, &self.websocket).await?;
-        match &self.protocol {
-            OutboundProtocol::Shadowsocks { config, target } => {
-                let mut stream = ShadowsocksStream::new(base, config.clone(), target.clone());
-                if !initial_payload.is_empty() {
-                    stream.write_all(initial_payload).await?;
-                    stream.flush().await?;
-                }
-                Ok(box_stream(stream))
-            }
-            OutboundProtocol::Trojan { config, target } => {
-                let stream = trojan::establish(base, config, target, initial_payload).await?;
-                Ok(box_stream(stream))
-            }
-            OutboundProtocol::Vless { config, target } => {
-                let stream = vless::establish(base, config, target, initial_payload).await?;
-                Ok(box_stream(stream))
+        self.establish(tcp, initial_payload).await
+    }
+
+    /// Explicit-policy connect. Ordinary always uses the original OS dial
+    /// path; Controlled dials only under the pinned epoch.
+    #[cfg(feature = "controlled-egress")]
+    pub async fn connect_with_policy(&self, policy: &EgressPolicy) -> Result<BoxStream> {
+        self.connect_with_policy_purpose(policy, None, &[]).await
+    }
+
+    /// Explicit-policy connect with an optional purpose override (for example
+    /// HealthProbe) and optional payload sent with the protocol handshake.
+    #[cfg(feature = "controlled-egress")]
+    pub async fn connect_with_policy_purpose(
+        &self,
+        policy: &EgressPolicy,
+        purpose: Option<crate::controlled_egress::EgressPurpose>,
+        initial_payload: &[u8],
+    ) -> Result<BoxStream> {
+        self.validate()?;
+        match policy {
+            EgressPolicy::Ordinary => self.connect_with_payload(initial_payload).await,
+            EgressPolicy::Controlled(context) => {
+                let purpose = purpose.unwrap_or_else(|| self.default_controlled_purpose());
+                let tcp = crate::controlled_egress::connect_tcp_host_with_context(
+                    context,
+                    &self.server_host,
+                    self.server_port,
+                    purpose,
+                )
+                .await?;
+                self.establish(tcp, initial_payload).await
             }
         }
     }

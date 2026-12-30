@@ -18,8 +18,8 @@
 # usage: scripts/verify-all.sh [--dev] [--only <layer-substring>] [log-directory]
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-CACHE=$(CDPATH= cd -- "$ROOT/.." && pwd)/.cargo-home
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+CACHE=$(CDPATH= cd -- "$ROOT/.." && pwd -P)/.cargo-home
 if [ -d "$CACHE" ]; then export CARGO_HOME="$CACHE"; fi
 
 DEV=0
@@ -84,6 +84,17 @@ DEV_TOOLCHAIN=${YONE_DEV_TOOLCHAIN:-1.95.0}
 MSRV_TOOLCHAIN=${YONE_MSRV_TOOLCHAIN:-1.88.0}
 TARGET_DIR=${CARGO_TARGET_DIR:-"$ROOT/target"}
 export CARGO_TARGET_DIR="$TARGET_DIR"
+# Controlled R2 features are default-off. Their verification uses a fresh target
+# directory per pinned toolchain so it cannot reuse or overwrite the default
+# strict build, and both packages' features are exercised together below.
+CONTROLLED_FEATURES="yone-runtime/controlled-egress,yone-packet/controlled-nonblocking"
+FEATURE_TMP_ROOT=${TMPDIR:-/tmp}
+FEATURE_TMP_ROOT=${FEATURE_TMP_ROOT%/}
+FEATURE_TARGET_ROOT=${YONE_FEATURE_TARGET_ROOT:-"$FEATURE_TMP_ROOT/yone-verify-feature-targets"}
+# Same-host 04+05+06 integration is a dedicated test target, not a filter over
+# unrelated suites. The default is the repository's controlled joint suite;
+# YONE_FEATURE_JOINT_TARGET lets a clean snapshot select another explicit target.
+JOINT_TARGET=${YONE_FEATURE_JOINT_TARGET:-controlled_host_joint}
 
 FAILED=0
 UNVERIFIED=0
@@ -143,6 +154,252 @@ have_toolchain() {
   rustup run "$1" rustc --version >/dev/null 2>&1
 }
 
+# Print the dedicated test target this cargo invocation selects, if any.
+dedicated_test_target() {
+  previous=""
+  for argument in "$@"; do
+    if [ "$previous" = "--test" ]; then
+      printf '%s\n' "$argument"
+      return 0
+    fi
+    previous=$argument
+  done
+  return 1
+}
+
+# A dedicated test target is only evidence when that target itself ran in this
+# invocation and the tests its own source declares really executed. The command
+# exit code alone cannot tell an empty target, a placeholder, a fully filtered or
+# fully ignored run, a missing summary, a substituted target or stale output from
+# a real run, so the log is inspected before the layer may be recorded as PASS.
+check_dedicated_target_log() {
+  python3 -B - "$ROOT" "$1" "$2" "$3" "$RUN_MARKER" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+layer = sys.argv[2]
+log_path = Path(sys.argv[3])
+target = sys.argv[4]
+marker_path = Path(sys.argv[5])
+
+problems = []
+
+try:
+    log = log_path.read_text(encoding="utf-8", errors="replace")
+except OSError as error:
+    print(f"the layer log cannot be read: {error}")
+    raise SystemExit(1)
+
+header = f"verify-all: dedicated target {target} for layer {layer} (this invocation)"
+if header not in log:
+    problems.append("the log was not produced by this invocation")
+
+try:
+    if log_path.stat().st_mtime < marker_path.stat().st_mtime:
+        problems.append("the log is older than this run and may be stale output")
+except OSError:
+    problems.append("the log or this run's marker is missing")
+
+if not re.search(r"Running\s+tests/" + re.escape(target) + r"\.rs\b", log):
+    problems.append(f"the dedicated target {target} never ran in this log")
+
+test_attribute = re.compile(r"^\s*#\[(?:tokio::)?test\b")
+function_line = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)"
+)
+
+
+def declared_tests(text):
+    lines = text.splitlines()
+    names = []
+    for index, line in enumerate(lines):
+        match = function_line.match(line)
+        if not match:
+            continue
+        seen = False
+        cursor = index - 1
+        while cursor >= 0:
+            previous = lines[cursor].strip()
+            if previous == "" or previous.startswith("//"):
+                cursor -= 1
+                continue
+            if previous.startswith("#["):
+                if test_attribute.match(lines[cursor]):
+                    seen = True
+                cursor -= 1
+                continue
+            break
+        if seen:
+            names.append(match.group(1))
+    return names
+
+
+if target != "controlled_host_joint":
+    problems.append(
+        f"the feature-joint layer must run controlled_host_joint, not the substituted target {target}"
+    )
+
+declared = set()
+sources = sorted(root.glob(f"crates/*/tests/{target}.rs"))
+expected_source = root / "crates" / "yone-runtime" / "tests" / "controlled_host_joint.rs"
+required_unix = {
+    "memory_zero_uplink_round_trip_host_never_writes",
+    "unix_native_zero_uplink_round_trip_host_never_writes",
+    "memory_bidirectional_real_loopback_round_trip",
+    "unix_native_bidirectional_real_loopback_round_trip",
+    "sustained_one_way_downlink_pressure_still_carries_uplink_reverse_progress",
+    "stuck_approval_dispositions_never_reach_peer_and_reattach_new_generation_works",
+}
+required = required_unix if sys.platform.startswith("linux") or sys.platform == "darwin" else {
+    "memory_zero_uplink_round_trip_host_never_writes",
+    "memory_bidirectional_real_loopback_round_trip",
+    "sustained_one_way_downlink_pressure_still_carries_uplink_reverse_progress",
+    "stuck_approval_dispositions_never_reach_peer_and_reattach_new_generation_works",
+}
+if not sources:
+    problems.append(f"no source file declares the dedicated target {target}")
+elif sources != [expected_source]:
+    problems.append(
+        f"the dedicated target {target} must come from {expected_source.name} in yone-runtime only"
+    )
+else:
+    for source in sources:
+        text = source.read_text(encoding="utf-8", errors="replace")
+        declared.update(declared_tests(text))
+        if not re.search(r'#\[cfg\(feature = "controlled-egress"\)\]\s*\n\s*mod enabled\b', text):
+            problems.append(
+                "the dedicated target does not gate its enabled module on the controlled-egress feature"
+            )
+        for marker in ("with_controlled_network", "spawn_controlled_loop"):
+            if marker not in text:
+                problems.append(
+                    f"{source.name} does not wire the controlled same-host path ({marker})"
+                )
+    if not declared:
+        problems.append(f"the dedicated target {target} declares no test")
+    missing_from_source = sorted(required - declared)
+    if missing_from_source:
+        problems.append(
+            "the dedicated target source is missing required tests: " + ", ".join(missing_from_source)
+        )
+
+result_line = re.compile(
+    r"^test result:\s*(\w+)\.\s*(\d+) passed;\s*(\d+) failed;\s*(\d+) ignored;"
+    r"\s*(\d+) measured;\s*(\d+) filtered out;",
+    re.MULTILINE,
+)
+results = result_line.findall(log)
+if not results:
+    problems.append("the log carries no test result summary")
+total_passed = 0
+for _status, passed, failed, ignored, _measured, filtered in results:
+    total_passed += int(passed)
+    if int(ignored) != 0:
+        problems.append(f"{ignored} test(s) were ignored instead of executed")
+    if int(filtered) != 0:
+        problems.append(f"{filtered} test(s) were filtered out instead of executed")
+    if int(failed) != 0:
+        problems.append(f"{failed} test(s) failed")
+if results and total_passed == 0:
+    problems.append("no test passed in this run")
+
+executed = re.findall(r"^test\s+(\S+)\s+\.\.\.\s+(\S+)\s*$", log, re.MULTILINE)
+if not executed:
+    problems.append("the log shows no executed test")
+executed_names = set()
+for name, status in executed:
+    executed_names.add(name.split("::")[-1])
+    if status != "ok":
+        problems.append(f"test {name} did not finish ok ({status})")
+    if name.split("::")[-1] not in declared:
+        problems.append(f"test {name} is not declared by the dedicated target source")
+missing_required = sorted(required - executed_names)
+if missing_required:
+    problems.append(
+        "dedicated target did not execute the required controlled tests: "
+        + ", ".join(missing_required)
+    )
+unexpected = sorted(executed_names - required)
+if unexpected:
+    problems.append(
+        "dedicated target executed tests outside the controlled required set: "
+        + ", ".join(unexpected)
+    )
+if executed and total_passed != len(executed):
+    problems.append(
+        f"the summary reports {total_passed} passed but {len(executed)} test line(s) ran"
+    )
+if results and total_passed != len(required):
+    problems.append(
+        f"the summary reports {total_passed} passed but {len(required)} required controlled tests must run"
+    )
+
+if problems:
+    print("; ".join(dict.fromkeys(problems)))
+    raise SystemExit(1)
+print("ok")
+PY
+}
+# Run one controlled-feature cargo command with the pinned toolchain in that
+# toolchain's dedicated feature target directory. Missing pinned toolchains
+# are UNVERIFIED, never silently skipped and never treated as passing.
+run_feature_cargo() {
+  toolchain=$1
+  name=$2
+  shift 2
+  selected "$name" || return 0
+  if ! have_toolchain "$toolchain"; then
+    unverified "$name" "toolchain $toolchain is not installed"
+    return 0
+  fi
+  mkdir -p "$FEATURE_TARGET_ROOT"
+  dedicated=""
+  dedicated=$(dedicated_test_target "$@") || dedicated=""
+  if [ -z "$dedicated" ]; then
+    run_step "$name" env CARGO_TARGET_DIR="$FEATURE_TARGET_ROOT/$toolchain" \
+      cargo "+$toolchain" "$@" --locked --offline --manifest-path "$ROOT/Cargo.toml"
+    return 0
+  fi
+  # A layer that names a dedicated test target must prove that this target ran
+  # in this invocation and that its own declared tests really executed; a clean
+  # exit code alone is not evidence.
+  RAN_LAYERS=$((RAN_LAYERS + 1))
+  log="$LOG_DIR/$name.log"
+  status=0
+  {
+    printf 'verify-all: dedicated target %s for layer %s (this invocation)\n' \
+      "$dedicated" "$name"
+    env CARGO_TARGET_DIR="$FEATURE_TARGET_ROOT/$toolchain" \
+      cargo "+$toolchain" "$@" --locked --offline --manifest-path "$ROOT/Cargo.toml" \
+      || status=$?
+  } > "$log" 2>&1
+  if [ "$status" -ne 0 ]; then
+    record "$name" "FAIL" "exit=$status $log"
+    FAILED=1
+    return 0
+  fi
+  if reason=$(check_dedicated_target_log "$name" "$log" "$dedicated"); then
+    record "$name" "PASS" "$log"
+  else
+    record "$name" "FAIL" "dedicated target evidence rejected: $reason; $log"
+    FAILED=1
+  fi
+}
+
+run_feature_c_host() {
+  toolchain=$1
+  name="feature-c-host-$toolchain"
+  selected "$name" || return 0
+  if ! have_toolchain "$toolchain"; then
+    unverified "$name" "toolchain $toolchain is not installed"
+    return 0
+  fi
+  run_step "$name" sh "$ROOT/crates/yone-ffi/tests/c_host/run_host_control.sh" \
+    "$FEATURE_TARGET_ROOT/$toolchain"
+}
+
 echo "verify-all: log directory $LOG_DIR"
 echo "verify-all: dev toolchain $DEV_TOOLCHAIN, msrv toolchain $MSRV_TOOLCHAIN"
 
@@ -162,6 +419,39 @@ if have_toolchain "$MSRV_TOOLCHAIN"; then
     cargo test --workspace --locked --offline --no-fail-fast --manifest-path "$ROOT/Cargo.toml"
 else
   unverified "rust-tests-$MSRV_TOOLCHAIN" "toolchain $MSRV_TOOLCHAIN is not installed"
+fi
+
+# R2 controlled experiment layers. The workspace run compiles and runs every
+# ordinary test plus the controlled-feature tests together under both pinned
+# toolchains. Package-isolation runs then prove each feature-bearing package
+# directly, without workspace feature unification, and never replace the
+# default strict layers above.
+for toolchain in "$DEV_TOOLCHAIN" "$MSRV_TOOLCHAIN"; do
+  run_feature_cargo "$toolchain" "feature-workspace-$toolchain" test \
+    --workspace --features "$CONTROLLED_FEATURES" --no-fail-fast
+  run_feature_cargo "$toolchain" "feature-joint-$toolchain" test \
+    --workspace --features "$CONTROLLED_FEATURES" --test "$JOINT_TARGET" --no-fail-fast
+  run_feature_cargo "$toolchain" "feature-isolation-runtime-$toolchain" test \
+    -p yone-runtime --features controlled-egress --no-fail-fast
+  run_feature_cargo "$toolchain" "feature-isolation-transport-$toolchain" test \
+    -p yone-transport --features controlled-egress --no-fail-fast
+  run_feature_cargo "$toolchain" "feature-isolation-dns-$toolchain" test \
+    -p yone-dns --features controlled-egress --no-fail-fast
+  run_feature_cargo "$toolchain" "feature-isolation-packet-$toolchain" test \
+    -p yone-packet --features controlled-nonblocking --no-fail-fast
+done
+
+if [ "$(uname -s)" = "Darwin" ]; then
+  for toolchain in "$DEV_TOOLCHAIN" "$MSRV_TOOLCHAIN"; do
+    run_feature_cargo "$toolchain" "feature-c-archive-$toolchain" build \
+      --workspace --lib --features "$CONTROLLED_FEATURES"
+    run_feature_c_host "$toolchain"
+  done
+else
+  for toolchain in "$DEV_TOOLCHAIN" "$MSRV_TOOLCHAIN"; do
+    unverified "feature-c-host-$toolchain" \
+      "the C host runner provides only the macOS link command on $(uname -s)"
+  done
 fi
 
 run_step python-discovery python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py'
@@ -285,7 +575,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
   run_step ffi-static-archive cargo build --locked --offline -p yone-ffi --lib \
     --manifest-path "$ROOT/Cargo.toml"
   C_HOST="$ROOT/crates/yone-ffi/tests/c_host"
-  for entry in run.sh run_real_flow.sh run_s5_named.sh run_s5_named_properties.sh run_full_v2_contract.sh; do
+  for entry in run.sh run_real_flow.sh run_s5_named.sh run_s5_named_properties.sh run_full_v2_contract.sh run_host_control.sh; do
     run_step "c-host-$entry" sh "$C_HOST/$entry" "$TARGET_DIR"
   done
 else

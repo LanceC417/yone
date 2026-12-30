@@ -490,7 +490,7 @@ fn percent_decode_once(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn exposes_uri_credentials(name: &str) -> bool {
+pub(crate) fn exposes_uri_credentials(name: &str) -> bool {
     // Names can be percent-encoded share labels whose credential-bearing URI
     // sits at any offset and mixes encoded and literal syntax. Inspect the
     // original and bounded decoded views; if a credential-shaped URI appears,
@@ -518,7 +518,7 @@ fn exposes_uri_credentials(name: &str) -> bool {
 
 fn safe_display_name(raw: &str, kind: &str, ordinal: usize) -> (String, bool) {
     if exposes_uri_credentials(raw) {
-        (format!("[redacted-{kind}-{ordinal}]"), true)
+        (format!("[redacted {kind} {ordinal}]"), true)
     } else {
         (raw.to_owned(), false)
     }
@@ -718,10 +718,40 @@ fn collect_host_fields(condition: &RuleCondition, fields: &mut BTreeSet<&'static
 enum ResidualCondition {
     False,
     True,
-    Atom(String),
+    /// Opaque identifier assigned inside one rule's bounded atom table.
+    Atom(usize),
     Not(Box<ResidualCondition>),
     And(Vec<ResidualCondition>),
     Or(Vec<ResidualCondition>),
+}
+
+/// Per-rule table of opaque request-dependent atoms. Structural equality of
+/// the real bounded `RuleCondition` values assigns identities; no formatted
+/// representation (which may intentionally hide regex source) is consulted,
+/// and the identifiers never leave this review computation.
+struct ResidualAtoms<'a> {
+    conditions: Vec<&'a RuleCondition>,
+}
+
+impl<'a> ResidualAtoms<'a> {
+    fn new() -> Self {
+        Self {
+            conditions: Vec::new(),
+        }
+    }
+
+    fn id_for(&mut self, condition: &'a RuleCondition) -> usize {
+        if let Some(index) = self
+            .conditions
+            .iter()
+            .position(|existing| *existing == condition)
+        {
+            index
+        } else {
+            self.conditions.push(condition);
+            self.conditions.len() - 1
+        }
+    }
 }
 
 impl ResidualCondition {
@@ -780,7 +810,11 @@ impl ResidualCondition {
 /// condition. The remaining atoms are request-dependent facts. Comparing the
 /// normalized residuals tells us whether the two inbound candidates can
 /// observe different truth values without enumerating their inputs.
-fn residual_under_inbound(condition: &RuleCondition, inbound: &str) -> ResidualCondition {
+fn residual_under_inbound<'a>(
+    condition: &'a RuleCondition,
+    inbound: &str,
+    atoms: &mut ResidualAtoms<'a>,
+) -> ResidualCondition {
     match condition {
         RuleCondition::Match => ResidualCondition::True,
         RuleCondition::Network(Network::Tcp) => ResidualCondition::True,
@@ -798,17 +832,22 @@ fn residual_under_inbound(condition: &RuleCondition, inbound: &str) -> ResidualC
         RuleCondition::And(items) => ResidualCondition::and(
             items
                 .iter()
-                .map(|item| residual_under_inbound(item, inbound)),
+                .map(|item| residual_under_inbound(item, inbound, atoms)),
         ),
         RuleCondition::Or(items) => ResidualCondition::or(
             items
                 .iter()
-                .map(|item| residual_under_inbound(item, inbound)),
+                .map(|item| residual_under_inbound(item, inbound, atoms)),
         ),
-        RuleCondition::Not(inner) => residual_under_inbound(inner, inbound).negate(),
-        // Request facts are opaque, stable atoms. They stay symbolic so two
-        // branches can be compared after all known facts have been folded.
-        other => ResidualCondition::Atom(format!("{other:?}")),
+        RuleCondition::Not(inner) => residual_under_inbound(inner, inbound, atoms).negate(),
+        // Request facts are opaque, stable atoms shared by both inbound
+        // candidates of this rule. Structural comparison of real conditions
+        // keeps distinct regex patterns distinct even though their redacted
+        // Debug text intentionally looks identical.
+        other => {
+            let atom = atoms.id_for(other);
+            ResidualCondition::Atom(atom)
+        }
     }
 }
 
@@ -816,9 +855,10 @@ fn analyze_full_rule_contexts(config: &Config, report: &mut ReviewReport) {
     for rule in config.profile_rules() {
         let mut fields = BTreeSet::new();
         collect_host_fields(rule.condition(), &mut fields);
-        if residual_under_inbound(rule.condition(), "http")
-            != residual_under_inbound(rule.condition(), "socks5")
-        {
+        let mut atoms = ResidualAtoms::new();
+        let http = residual_under_inbound(rule.condition(), "http", &mut atoms);
+        let socks5 = residual_under_inbound(rule.condition(), "socks5", &mut atoms);
+        if http != socks5 {
             fields.insert("inbound");
         }
         for field in fields {

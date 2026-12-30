@@ -399,13 +399,25 @@ impl FullEngine {
                 format!("candidate runtime configuration rejected: {}", error.code),
             )
         })?;
-        let resolver = super::dns::build_dns_runtime(&candidate, self.inner.dns_transport.clone())
-            .map_err(|error| {
-                RuntimeError::new(
-                    "IMPORT_CANDIDATE_UNSUPPORTED",
-                    format!("candidate DNS configuration rejected: {}", error.code),
-                )
-            })?;
+        let previous_generation = control.published.generation;
+        let generation = previous_generation.checked_add(1).ok_or_else(|| {
+            RuntimeError::new(
+                "IMPORT_GENERATION_EXHAUSTED",
+                "configuration generation cannot advance; previous snapshot retained",
+            )
+        })?;
+        let egress = self.allocate_egress_policy(generation)?;
+        let resolver = super::dns::build_dns_runtime_with_policy(
+            &candidate,
+            self.inner.dns_transport.clone(),
+            egress.clone(),
+        )
+        .map_err(|error| {
+            RuntimeError::new(
+                "IMPORT_CANDIDATE_UNSUPPORTED",
+                format!("candidate DNS configuration rejected: {}", error.code),
+            )
+        })?;
         for node in &report.nodes {
             let proxy = candidate.proxy_node(&node.name).ok_or_else(|| {
                 RuntimeError::new(
@@ -445,14 +457,6 @@ impl FullEngine {
             })?;
         }
 
-        let previous_generation = control.published.generation;
-        let generation = previous_generation.checked_add(1).ok_or_else(|| {
-            RuntimeError::new(
-                "IMPORT_GENERATION_EXHAUSTED",
-                "configuration generation cannot advance; previous snapshot retained",
-            )
-        })?;
-
         let receipt = ImportApplyReceipt {
             previous_generation,
             generation,
@@ -487,22 +491,36 @@ impl FullEngine {
                     "automatic group scheduler is no longer active",
                 )
             })?;
-        health_tx.send(next_health.clone()).map_err(|_| {
-            RuntimeError::new(
+        if health_tx.is_closed() {
+            return Err(RuntimeError::new(
                 "IMPORT_NOT_RUNNING",
                 "automatic group scheduler is no longer active",
-            )
-        })?;
+            ));
+        }
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
+        health_tx
+            .send((next_health.clone(), egress.clone(), Some(ready_rx)))
+            .map_err(|_| {
+                RuntimeError::new(
+                    "IMPORT_NOT_RUNNING",
+                    "automatic group scheduler is no longer active",
+                )
+            })?;
+        self.activate_egress_policy(&egress, false)?;
+        let _ = ready_tx.send(());
         if let Some(old_health) = control.published.health.take() {
             old_health.cancel();
         }
+        let selection_revision = control.published.selection_revision;
         control.published = Published {
             config: Arc::new(candidate),
             selections,
             generation,
+            selection_revision,
             resolver,
             health: Some(next_health),
             load_balance: Some(next_load_balance),
+            egress,
         };
         Ok(receipt)
     }

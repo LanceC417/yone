@@ -11,6 +11,8 @@ description = "Async TCP data plane and lifecycle for Yone."
 # feature is requested by yone-testkit, a dev-only crate, so a production
 # artifact (cargo build -p yone-ffi --lib) never contains it.
 test-support = []
+# Default-off controlled egress integration for approved in-process hosts.
+controlled-egress = ["yone-dns/controlled-egress", "yone-transport/controlled-egress", "yone-packet/controlled-nonblocking"]
 
 [dependencies]
 base64 = "0.23.1"
@@ -27,3 +29,4 @@ tokio.workspace = true
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 sha2 = "0.11.3"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
+yone-packet = { path = "../yone-packet" }

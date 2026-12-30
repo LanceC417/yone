@@ -2,7 +2,7 @@
 
 # ADR-0095：宿主所有的逐包设备边界与 IPv4 用户态网络栈选型
 
-- 状态：提议（整体未接受）——所有者已确认下方分阶段 D1–D10 方向；本 ADR 不授权生产 runtime、FFI、CLI、TUN 集成或新的生产依赖。
+- 状态：提议（整体未接受）——所有者已确认下方分阶段 D1–D10 方向；本 ADR 不授权生产 runtime、FFI、CLI、TUN 集成或新的生产依赖。2026-12-29 所有者仅批准 05/06 号卡的默认关闭受控 Rust 实现（含安全标准库 Unix 数据报等价测试通道）；生产启用、系统 VPN/TUN、新 ABI、unsafe 代码与新的外部依赖仍未获批准。
 - 日期：2026-12-28
 - 受影响契约：拟议可选实验 crate `yone-packet` 版本 1（`PacketDevice`、`PacketControl`、raw IPv4 `MemoryLink`、`DeviceGrant`、`PacketSession` 与 `GenerationGate`）；拟议未来平台逐包适配器与未来网络栈依赖。本卡不改变任何现有 `yone-core`、`yone-runtime`、`yone-cli` 或 `yone-ffi` 行为、控制路由、配置键、依赖或 C ABI 符号。
 - 相关决定：[ADR-0001](0001-documentation-language-and-boundaries.md)、[ADR-0004](0004-local-source-coverage-baseline.md)、[ADR-0027](0027-tls-upstream-auth-trust-boundary.md)、[ADR-0028](0028-dns-responsibility-and-target-preservation.md)、[ADR-0029](0029-explicit-manual-select-groups-candidate.md)、[ADR-0031](0031-offline-import-preview.md)、[ADR-0032](0032-runtime-dns-integration.md)、[ADR-0033](0033-explicit-offline-import-application.md)、[ADR-0034](0034-flat-automatic-health-groups.md)、[ADR-0036](0036-url-test-latency-hysteresis.md)、[ADR-0037](0037-explicit-plus-dot-dns-suffix-policies.md)、[ADR-0038](0038-trailing-star-dns-literal-prefix-policies.md)、[ADR-0046](0046-embedder-dns-cache-control.md)、[ADR-0053](0053-on-demand-automatic-group-probe.md)、[ADR-0055](0055-authenticated-on-demand-probe-control.md)、[ADR-0066](0066-bounded-lazy-health-probing-on-demand-only.md)。

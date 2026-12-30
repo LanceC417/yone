@@ -361,7 +361,7 @@ fn review_command_redacts_embedded_credential_labels_and_reports_inbound_gaps() 
     assert!(value["data"]["nodes"][0]["name"]
         .as_str()
         .unwrap()
-        .starts_with("[redacted-node-"));
+        .starts_with("[redacted node "));
     assert_eq!(value["data"]["nodes"][0]["name_redacted"], true);
 
     // Rejected configuration errors must not echo the dangerous standing name.
@@ -461,11 +461,11 @@ fn review_command_redacts_r3_mixed_escapes_and_nested_inbound_contexts() {
         assert!(report["nodes"][0]["name"]
             .as_str()
             .unwrap()
-            .starts_with("[redacted-node-"));
+            .starts_with("[redacted node "));
         assert!(report["diff"]["nodes_added"][0]
             .as_str()
             .unwrap()
-            .starts_with("[redacted-node-"));
+            .starts_with("[redacted node "));
     }
 
     for (tag, condition, expected_gap) in [

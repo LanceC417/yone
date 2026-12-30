@@ -6,7 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 description = "Bounded DNS wire codec, caching stub resolver, encrypted transports, and fake-IP allocator."
 
+[features]
+controlled-egress = ["dep:yone-transport", "yone-transport/controlled-egress"]
+
 [dependencies]
+yone-transport = { path = "../yone-transport", optional = true }
 async-trait = "0.1.92"
 bytes = "1.12.2"
 getrandom = "0.4.4"

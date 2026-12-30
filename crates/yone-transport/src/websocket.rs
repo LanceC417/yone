@@ -510,10 +510,10 @@ impl WebSocketConnector {
         &self.config
     }
 
-    /// Connect, optionally perform strict TLS, perform the WebSocket handshake
-    /// and return a boxed stream.
-    pub async fn connect(&self) -> Result<BoxStream> {
-        let tcp = TcpStream::connect((self.host.as_str(), self.port)).await?;
+    async fn establish<S>(&self, tcp: S) -> Result<BoxStream>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    {
         match &self.tls {
             Some(tls) => {
                 let tls_stream = tls.connect(tcp).await?;
@@ -523,6 +523,46 @@ impl WebSocketConnector {
             None => {
                 let ws = WebSocketStream::handshake(tcp, &self.config).await?;
                 Ok(box_stream(ws))
+            }
+        }
+    }
+
+    /// Connect, optionally perform strict TLS, perform the WebSocket handshake
+    /// and return a boxed stream. Ordinary entry point: always OS TCP dial.
+    pub async fn connect(&self) -> Result<BoxStream> {
+        let tcp = TcpStream::connect((self.host.as_str(), self.port)).await?;
+        self.establish(tcp).await
+    }
+
+    /// Explicit-policy WebSocket connect.
+    #[cfg(feature = "controlled-egress")]
+    pub async fn connect_with_policy(
+        &self,
+        policy: &crate::egress::EgressPolicy,
+    ) -> Result<BoxStream> {
+        self.connect_with_policy_purpose(policy, None).await
+    }
+
+    /// Explicit-policy WebSocket connect with optional purpose override.
+    #[cfg(feature = "controlled-egress")]
+    pub async fn connect_with_policy_purpose(
+        &self,
+        policy: &crate::egress::EgressPolicy,
+        purpose: Option<crate::controlled_egress::EgressPurpose>,
+    ) -> Result<BoxStream> {
+        match policy {
+            crate::egress::EgressPolicy::Ordinary => self.connect().await,
+            crate::egress::EgressPolicy::Controlled(context) => {
+                let purpose = purpose.unwrap_or(if self.tls.is_some() {
+                    crate::controlled_egress::EgressPurpose::NamedTls
+                } else {
+                    crate::controlled_egress::EgressPurpose::WebSocket
+                });
+                let tcp = crate::controlled_egress::connect_tcp_host_with_context(
+                    context, &self.host, self.port, purpose,
+                )
+                .await?;
+                self.establish(tcp).await
             }
         }
     }

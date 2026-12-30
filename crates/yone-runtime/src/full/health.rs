@@ -21,9 +21,9 @@ use yone_core::{
     HealthTlsServerName, HealthUserAgent, NodeHealth, ProxyNode,
     MAX_HEALTH_CHUNKED_BODY_WIRE_BYTES,
 };
-use yone_transport::{BoxStream, TlsClientBuilder, TrustAnchors};
+use yone_transport::{BoxStream, EgressPolicy, TlsClientBuilder, TrustAnchors};
 
-use super::upstream::{open_named, preflight_named, NoopMeter};
+use super::upstream::{open_named_probe, preflight_named, NoopMeter};
 use crate::RuntimeError;
 
 const MAX_HEALTH_URL: usize = 2048;
@@ -1540,13 +1540,24 @@ async fn expected_chunked_body_bytes_match<S: AsyncRead + Unpin>(
     }
 }
 
-async fn probe_once(spec: &AutoGroupSpec, node: &ProxyNode, trust: &TrustAnchors) -> ProbeOutcome {
+async fn probe_once(
+    spec: &AutoGroupSpec,
+    node: &ProxyNode,
+    trust: &TrustAnchors,
+    policy: &EgressPolicy,
+) -> ProbeOutcome {
     let started = Instant::now();
     let attempt = async {
-        let tunnel =
-            open_named::<NoopMeter>(node, &spec.url.host, spec.url.port, trust, &mut NoopMeter)
-                .await
-                .map_err(|error| error.code())?;
+        let tunnel = open_named_probe::<NoopMeter>(
+            node,
+            &spec.url.host,
+            spec.url.port,
+            trust,
+            &mut NoopMeter,
+            policy,
+        )
+        .await
+        .map_err(|error| error.code())?;
         if spec.url.https {
             let tls_identity = spec
                 .tls_server_name
@@ -1594,6 +1605,7 @@ async fn run_group(
     runtime: Arc<HealthRuntime>,
     spec: AutoGroupSpec,
     trust: TrustAnchors,
+    policy: EgressPolicy,
     mut cancel: watch::Receiver<bool>,
     mut on_demand: mpsc::Receiver<ProbeWaiter>,
 ) {
@@ -1642,9 +1654,10 @@ async fn run_group(
             let node = node.clone();
             let spec = spec.clone();
             let trust = trust.clone();
+            let policy = policy.clone();
             probes.spawn(async move {
                 let name = node.name().to_owned();
-                let outcome = probe_once(&spec, &node, &trust).await;
+                let outcome = probe_once(&spec, &node, &trust, &policy).await;
                 (name, outcome)
             });
         }
@@ -1692,7 +1705,7 @@ async fn run_group(
     }
 }
 
-async fn run_generation(runtime: Arc<HealthRuntime>, trust: TrustAnchors) {
+async fn run_generation(runtime: Arc<HealthRuntime>, trust: TrustAnchors, policy: EgressPolicy) {
     let mut groups = JoinSet::new();
     for spec in &runtime.specs {
         let Some(on_demand) = runtime.take_probe_receiver(&spec.name) else {
@@ -1702,6 +1715,7 @@ async fn run_generation(runtime: Arc<HealthRuntime>, trust: TrustAnchors) {
             runtime.clone(),
             spec.clone(),
             trust.clone(),
+            policy.clone(),
             runtime.cancel_rx.clone(),
             on_demand,
         ));
@@ -1719,9 +1733,13 @@ struct GenerationTask {
 /// One scheduler per run. Reload candidates are delivered over a channel so
 /// synchronous reload never needs an ambient Tokio runtime handle.
 pub(crate) struct HealthScheduler {
-    initial: Option<Arc<HealthRuntime>>,
+    initial: Option<(Arc<HealthRuntime>, EgressPolicy)>,
     trust: TrustAnchors,
-    commands: mpsc::UnboundedReceiver<Arc<HealthRuntime>>,
+    commands: mpsc::UnboundedReceiver<(
+        Arc<HealthRuntime>,
+        EgressPolicy,
+        Option<tokio::sync::oneshot::Receiver<()>>,
+    )>,
     shutdown: watch::Receiver<bool>,
     current: Option<GenerationTask>,
     retired: JoinSet<()>,
@@ -1730,12 +1748,17 @@ pub(crate) struct HealthScheduler {
 impl HealthScheduler {
     pub(crate) fn new(
         initial: Arc<HealthRuntime>,
+        policy: EgressPolicy,
         trust: TrustAnchors,
-        commands: mpsc::UnboundedReceiver<Arc<HealthRuntime>>,
+        commands: mpsc::UnboundedReceiver<(
+            Arc<HealthRuntime>,
+            EgressPolicy,
+            Option<tokio::sync::oneshot::Receiver<()>>,
+        )>,
         shutdown: watch::Receiver<bool>,
     ) -> Self {
         Self {
-            initial: Some(initial),
+            initial: Some((initial, policy)),
             trust,
             commands,
             shutdown,
@@ -1744,11 +1767,11 @@ impl HealthScheduler {
         }
     }
 
-    fn spawn(&mut self, runtime: Arc<HealthRuntime>) {
+    fn spawn(&mut self, runtime: Arc<HealthRuntime>, policy: EgressPolicy) {
         if runtime.is_cancelled() {
             return;
         }
-        let handle = tokio::spawn(run_generation(runtime.clone(), self.trust.clone()));
+        let handle = tokio::spawn(run_generation(runtime.clone(), self.trust.clone(), policy));
         self.current = Some(GenerationTask { runtime, handle });
     }
 
@@ -1764,8 +1787,8 @@ impl HealthScheduler {
     }
 
     pub(crate) async fn run(mut self) {
-        if let Some(initial) = self.initial.take() {
-            self.spawn(initial);
+        if let Some((initial, policy)) = self.initial.take() {
+            self.spawn(initial, policy);
         }
         loop {
             tokio::select! {
@@ -1778,9 +1801,18 @@ impl HealthScheduler {
                 }
                 command = self.commands.recv() => {
                     match command {
-                        Some(runtime) => {
+                        Some((runtime, policy, ready)) => {
+                            // Reload publishes a two-phase command: wait until the
+                            // engine has activated this epoch before spawning probes,
+                            // so a failed publication never starts a candidate and a
+                            // failed send never invalidates the active epoch.
+                            if let Some(ready) = ready {
+                                if ready.await.is_err() {
+                                    continue;
+                                }
+                            }
                             self.retire_current();
-                            self.spawn(runtime);
+                            self.spawn(runtime, policy);
                         }
                         None => break,
                     }

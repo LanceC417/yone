@@ -27,6 +27,9 @@
 
 pub mod address;
 pub mod connector;
+#[cfg(feature = "controlled-egress")]
+pub mod controlled_egress;
+pub mod egress;
 pub mod error;
 pub mod shadowsocks;
 pub mod stream;
@@ -37,6 +40,12 @@ pub mod websocket;
 
 pub use address::TargetAddr;
 pub use connector::{OutboundProtocol, TransportConfig, TransportConnector};
+#[cfg(feature = "controlled-egress")]
+pub use controlled_egress::{
+    ControlledEgressContext, ControlledNetwork, ControlledRequest, ControlledStats,
+    ControlledTcpStream, ControlledUdpSocket, EgressPurpose, ProtectionError,
+};
+pub use egress::EgressPolicy;
 pub use error::{
     AddressError, ConfigError, Result, ShadowsocksError, TlsError, TransportError, TrojanError,
     VlessError, WebSocketError,

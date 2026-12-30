@@ -1090,7 +1090,7 @@ fn dangerous_names_are_redacted_but_normal_names_survive() {
     )
     .unwrap();
     assert!(incoming.nodes[0].name_redacted);
-    assert_eq!(incoming.nodes[0].name, "[redacted-node-0]");
+    assert_eq!(incoming.nodes[0].name, "[redacted node 0]");
     for rendered in [
         serde_json::to_string(&incoming).unwrap(),
         format!("{incoming:?}"),
@@ -1104,7 +1104,7 @@ fn dangerous_names_are_redacted_but_normal_names_survive() {
     let group = review_config(&dangerous_group, Some(&base), &trust).unwrap();
     let diff = group.diff.as_ref().unwrap();
     assert!(diff.changed && diff.change_categories.contains(&"groups"));
-    assert_eq!(diff.groups_added, ["[redacted-group-0]"]);
+    assert_eq!(diff.groups_added, ["[redacted group 0]"]);
     for rendered in [
         serde_json::to_string(&group).unwrap(),
         format!("{group:?}"),
@@ -1115,7 +1115,7 @@ fn dangerous_names_are_redacted_but_normal_names_survive() {
     }
     let reverse = review_config(&base, Some(&dangerous_group), &trust).unwrap();
     let reverse_diff = reverse.diff.unwrap();
-    assert_eq!(reverse_diff.groups_removed, ["[redacted-group-0]"]);
+    assert_eq!(reverse_diff.groups_removed, ["[redacted group 0]"]);
 }
 
 #[test]
@@ -1233,10 +1233,10 @@ fn dangerous_names_are_redacted_at_any_offset_and_with_mixed_escapes() {
         assert!(report.would_apply && report.executable, "{tag}");
         assert!(report.nodes[0].name_redacted, "{tag}");
         let redacted_name = report.nodes[0].name.clone();
-        assert!(redacted_name.starts_with("[redacted-node-"), "{tag}");
+        assert!(redacted_name.starts_with("[redacted node "), "{tag}");
         let diff = report.diff.as_ref().unwrap();
         assert_eq!(diff.nodes_added.len(), 1, "{tag}");
-        assert!(diff.nodes_added[0].starts_with("[redacted-node-"), "{tag}");
+        assert!(diff.nodes_added[0].starts_with("[redacted node "), "{tag}");
         for rendered in [
             serde_json::to_string(&report).unwrap(),
             format!("{report:?}"),
@@ -1528,14 +1528,14 @@ fn mixed_escape_and_over_budget_names_are_conservatively_redacted() {
             assert_eq!(report.nodes.len(), 1, "{tag}/{scope}");
             assert!(report.nodes[0].name_redacted, "{tag}/{scope}");
             assert!(
-                report.nodes[0].name.starts_with("[redacted-node-"),
+                report.nodes[0].name.starts_with("[redacted node "),
                 "{tag}/{scope}"
             );
             if baseline.is_some() {
                 let diff = report.diff.as_ref().unwrap();
                 assert_eq!(diff.nodes_added.len(), 1, "{tag}/{scope}");
                 assert!(
-                    diff.nodes_added[0].starts_with("[redacted-node-"),
+                    diff.nodes_added[0].starts_with("[redacted node "),
                     "{tag}/{scope}"
                 );
             }
@@ -1581,9 +1581,9 @@ fn mixed_escape_and_over_budget_names_are_conservatively_redacted() {
     let removed = review_config(&removed_candidate, Some(&dangerous_base), &trust).unwrap();
     let removed_diff = removed.diff.as_ref().unwrap();
     assert_eq!(removed_diff.nodes_removed.len(), 1);
-    assert!(removed_diff.nodes_removed[0].starts_with("[redacted-node-"));
+    assert!(removed_diff.nodes_removed[0].starts_with("[redacted node "));
     assert_eq!(removed_diff.groups_removed.len(), 1);
-    assert!(removed_diff.groups_removed[0].starts_with("[redacted-group-"));
+    assert!(removed_diff.groups_removed[0].starts_with("[redacted group "));
     let collision = review_import(
         format!(
             "http://127.0.0.1:18082#{}\n",
@@ -1661,6 +1661,26 @@ fn bounded_inbound_residual_simplification_distinguishes_nested_in_type_paths() 
             false,
         ),
         ("tcp", "OR,((IN-TYPE,HTTP),(NETWORK,TCP))", false),
+        (
+            "regex-different-equal-length",
+            "OR,((AND,((IN-TYPE,HTTP),(DOMAIN-REGEX,^alpha))),(AND,((IN-TYPE,SOCKS5),(DOMAIN-REGEX,^bravo))))",
+            true,
+        ),
+        (
+            "regex-reverse",
+            "OR,((AND,((IN-TYPE,HTTP),(DOMAIN-REGEX,^bravo))),(AND,((IN-TYPE,SOCKS5),(DOMAIN-REGEX,^alpha))))",
+            true,
+        ),
+        (
+            "regex-identical",
+            "OR,((AND,((IN-TYPE,HTTP),(DOMAIN-REGEX,^alpha))),(AND,((IN-TYPE,SOCKS5),(DOMAIN-REGEX,^alpha))))",
+            false,
+        ),
+        (
+            "regex-different-length",
+            "OR,((AND,((IN-TYPE,HTTP),(DOMAIN-REGEX,^alpha))),(AND,((IN-TYPE,SOCKS5),(DOMAIN-REGEX,^other1))))",
+            true,
+        ),
         ("negated-tcp", "NOT,((NETWORK,TCP))", false),
         (
             "de-morgan",

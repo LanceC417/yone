@@ -106,20 +106,83 @@ fn strict_tls(
     builder.build().map_err(tls_fail)
 }
 
-async fn dial_tcp_tls(
-    server: &str,
-    port: u16,
-    tls: Option<TlsClient>,
-) -> Result<BoxStream, UpstreamError> {
-    let tcp = tokio::net::TcpStream::connect((server, port))
-        .await
-        .map_err(|_| UpstreamError::Failed("UPSTREAM_TCP_CONNECT_FAILED"))?;
+fn map_connect_io(error: std::io::Error) -> UpstreamError {
+    let message = error.to_string();
+    if message.contains("UNRESOLVED_HOST") {
+        UpstreamError::Failed("UNPROTECTED_IMPLICIT_DNS")
+    } else if message.contains("CONTROLLED_EGRESS_") {
+        UpstreamError::Failed("UPSTREAM_PROTECTION_DENIED")
+    } else {
+        UpstreamError::Failed("UPSTREAM_TCP_CONNECT_FAILED")
+    }
+}
+
+fn map_transport_connect(error: yone_transport::TransportError) -> UpstreamError {
+    let message = error.to_string();
+    if message.contains("UNRESOLVED_HOST") {
+        UpstreamError::Failed("UNPROTECTED_IMPLICIT_DNS")
+    } else if message.contains("CONTROLLED_EGRESS_") {
+        UpstreamError::Failed("UPSTREAM_PROTECTION_DENIED")
+    } else if let yone_transport::TransportError::Io(io) = &error {
+        map_connect_io(std::io::Error::new(io.kind(), io.to_string()))
+    } else {
+        UpstreamError::Failed(error.code())
+    }
+}
+
+async fn finish_tcp_tls<S>(tcp: S, tls: Option<TlsClient>) -> Result<BoxStream, UpstreamError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
     match tls {
         Some(client) => {
             let stream = client.connect(tcp).await.map_err(tls_fail)?;
             Ok(Box::new(stream))
         }
         None => Ok(Box::new(tcp)),
+    }
+}
+
+async fn dial_tcp_tls(
+    server: &str,
+    port: u16,
+    tls: Option<TlsClient>,
+    policy: &yone_transport::EgressPolicy,
+    health_probe: bool,
+) -> Result<BoxStream, UpstreamError> {
+    #[cfg(feature = "controlled-egress")]
+    let purpose = if health_probe {
+        yone_transport::controlled_egress::EgressPurpose::HealthProbe
+    } else if tls.is_some() {
+        yone_transport::controlled_egress::EgressPurpose::NamedTls
+    } else {
+        yone_transport::controlled_egress::EgressPurpose::NamedTcp
+    };
+    #[cfg(not(feature = "controlled-egress"))]
+    let _ = (policy, health_probe);
+    #[cfg(feature = "controlled-egress")]
+    match policy.controlled_context() {
+        None => {
+            let tcp = tokio::net::TcpStream::connect((server, port))
+                .await
+                .map_err(|_| UpstreamError::Failed("UPSTREAM_TCP_CONNECT_FAILED"))?;
+            finish_tcp_tls(tcp, tls).await
+        }
+        Some(context) => {
+            let tcp = yone_transport::controlled_egress::connect_tcp_host_with_context(
+                context, server, port, purpose,
+            )
+            .await
+            .map_err(map_connect_io)?;
+            finish_tcp_tls(tcp, tls).await
+        }
+    }
+    #[cfg(not(feature = "controlled-egress"))]
+    {
+        let tcp = tokio::net::TcpStream::connect((server, port))
+            .await
+            .map_err(|_| UpstreamError::Failed("UPSTREAM_TCP_CONNECT_FAILED"))?;
+        finish_tcp_tls(tcp, tls).await
     }
 }
 
@@ -331,6 +394,7 @@ async fn read_connect_response<M: UpstreamMeter>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn open_http<M: UpstreamMeter>(
     server: &str,
     port: u16,
@@ -338,8 +402,10 @@ async fn open_http<M: UpstreamMeter>(
     auth: Option<String>,
     target: &TargetAddr,
     guard: &mut M,
+    policy: &yone_transport::EgressPolicy,
+    health_probe: bool,
 ) -> Result<NamedTunnel, UpstreamError> {
-    let mut stream = dial_tcp_tls(server, port, tls).await?;
+    let mut stream = dial_tcp_tls(server, port, tls, policy, health_probe).await?;
     let authority = target_authority(target);
     let mut request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n").into_bytes();
     if let Some(auth) = auth {
@@ -393,6 +459,7 @@ fn encode_socks_target(target: &TargetAddr) -> Result<Vec<u8>, UpstreamError> {
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn open_socks5<M: UpstreamMeter>(
     server: &str,
     port: u16,
@@ -400,9 +467,11 @@ async fn open_socks5<M: UpstreamMeter>(
     creds: Option<(&str, &str)>,
     target: &TargetAddr,
     guard: &mut M,
+    policy: &yone_transport::EgressPolicy,
+    health_probe: bool,
 ) -> Result<NamedTunnel, UpstreamError> {
     let encoded_target = encode_socks_target(target)?;
-    let mut stream = dial_tcp_tls(server, port, tls).await?;
+    let mut stream = dial_tcp_tls(server, port, tls, policy, health_probe).await?;
     let method = if creds.is_some() { 2 } else { 0 };
     write_handshake(&mut stream, &[5, 1, method], guard).await?;
     let mut selected = [0u8; 2];
@@ -636,6 +705,32 @@ pub(crate) async fn open_named<M: UpstreamMeter>(
     target_port: u16,
     trust: &TrustAnchors,
     guard: &mut M,
+    policy: &yone_transport::EgressPolicy,
+) -> Result<NamedTunnel, UpstreamError> {
+    open_named_with_origin(node, target_host, target_port, trust, guard, policy, false).await
+}
+
+/// Health probes use the same protected named path but report the distinct
+/// approval purpose `HealthProbe` to the instance host.
+pub(crate) async fn open_named_probe<M: UpstreamMeter>(
+    node: &ProxyNode,
+    target_host: &str,
+    target_port: u16,
+    trust: &TrustAnchors,
+    guard: &mut M,
+    policy: &yone_transport::EgressPolicy,
+) -> Result<NamedTunnel, UpstreamError> {
+    open_named_with_origin(node, target_host, target_port, trust, guard, policy, true).await
+}
+
+async fn open_named_with_origin<M: UpstreamMeter>(
+    node: &ProxyNode,
+    target_host: &str,
+    target_port: u16,
+    trust: &TrustAnchors,
+    guard: &mut M,
+    policy: &yone_transport::EgressPolicy,
+    health_probe: bool,
 ) -> Result<NamedTunnel, UpstreamError> {
     preflight_named(node, trust)?;
     let target = TargetAddr::from_host(target_host, target_port)
@@ -659,7 +754,17 @@ pub(crate) async fn open_named<M: UpstreamMeter>(
                 }
                 None
             };
-            open_http(server, port, tls, auth, &target, guard).await
+            open_http(
+                server,
+                port,
+                tls,
+                auth,
+                &target,
+                guard,
+                policy,
+                health_probe,
+            )
+            .await
         }
         ProtocolProfile::Socks5(options) => {
             let creds = credential_pair(
@@ -674,13 +779,40 @@ pub(crate) async fn open_named<M: UpstreamMeter>(
                 }
                 None
             };
-            open_socks5(server, port, tls, creds, &target, guard).await
+            open_socks5(
+                server,
+                port,
+                tls,
+                creds,
+                &target,
+                guard,
+                policy,
+                health_probe,
+            )
+            .await
         }
         protocol @ (ProtocolProfile::Ss(_)
         | ProtocolProfile::Trojan(_)
         | ProtocolProfile::Vless(_)) => {
             let transport = build_transport(node, protocol, &target, trust)?;
-            let stream = transport.connect().await.map_err(tls_fail)?;
+            #[cfg(feature = "controlled-egress")]
+            let connected = if health_probe {
+                transport
+                    .connect_with_policy_purpose(
+                        policy,
+                        Some(yone_transport::controlled_egress::EgressPurpose::HealthProbe),
+                        &[],
+                    )
+                    .await
+            } else {
+                transport.connect_with_policy(policy).await
+            };
+            #[cfg(not(feature = "controlled-egress"))]
+            let connected = {
+                let _ = (policy, health_probe);
+                transport.connect().await
+            };
+            let stream = connected.map_err(map_transport_connect)?;
             Ok(NamedTunnel {
                 stream,
                 prefetched: Vec::new(),

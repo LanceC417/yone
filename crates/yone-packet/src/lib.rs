@@ -15,6 +15,9 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+#[cfg(feature = "controlled-nonblocking")]
+pub mod controlled;
+
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::{Arc, Condvar, Mutex};
@@ -693,7 +696,7 @@ impl Drop for MemoryEndpoint {
     }
 }
 
-fn validate_ipv4_packet(packet: &[u8], mtu: Mtu) -> Result<(), PacketError> {
+pub(crate) fn validate_ipv4_packet(packet: &[u8], mtu: Mtu) -> Result<(), PacketError> {
     if packet.len() > mtu.bytes() {
         return Err(PacketError::PacketTooLarge);
     }

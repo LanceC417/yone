@@ -710,6 +710,42 @@ impl ShadowsocksConnector {
         let stream = ShadowsocksStream::new(tcp, self.config.clone(), target.clone());
         Ok(box_stream(stream))
     }
+
+    /// Explicit-policy Shadowsocks connect: Ordinary keeps the OS dial path;
+    /// Controlled dials only under the pinned epoch.
+    #[cfg(feature = "controlled-egress")]
+    pub async fn connect_with_policy(
+        &self,
+        target: &TargetAddr,
+        policy: &crate::egress::EgressPolicy,
+    ) -> Result<BoxStream> {
+        self.connect_with_policy_purpose(target, policy, None).await
+    }
+
+    /// Explicit-policy Shadowsocks connect with optional purpose override.
+    #[cfg(feature = "controlled-egress")]
+    pub async fn connect_with_policy_purpose(
+        &self,
+        target: &TargetAddr,
+        policy: &crate::egress::EgressPolicy,
+        purpose: Option<crate::controlled_egress::EgressPurpose>,
+    ) -> Result<BoxStream> {
+        match policy {
+            crate::egress::EgressPolicy::Ordinary => self.connect(target).await,
+            crate::egress::EgressPolicy::Controlled(context) => {
+                let purpose = purpose.unwrap_or(crate::controlled_egress::EgressPurpose::NamedTcp);
+                let tcp = crate::controlled_egress::connect_tcp_host_with_context(
+                    context,
+                    &self.server_host,
+                    self.server_port,
+                    purpose,
+                )
+                .await?;
+                let stream = ShadowsocksStream::new(tcp, self.config.clone(), target.clone());
+                Ok(box_stream(stream))
+            }
+        }
+    }
 }
 
 #[cfg(test)]

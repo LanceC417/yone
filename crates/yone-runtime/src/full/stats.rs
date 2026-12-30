@@ -6,6 +6,7 @@
 //! recorded. Every update and every snapshot is committed under one mutex, so
 //! accepted == active + terminal outcomes is a stable invariant of a snapshot,
 //! not an accident of atomic ordering.
+use super::connections::ConnectionBinding;
 use crate::StatsSnapshot;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -157,10 +158,11 @@ pub(crate) struct SessionGuard {
     group: Option<String>,
     handshake_up: u64,
     handshake_down: u64,
+    connection: Option<ConnectionBinding>,
 }
 
 impl SessionGuard {
-    pub(crate) fn new(stats: Arc<FullStats>) -> Self {
+    pub(crate) fn new(stats: Arc<FullStats>, connection: Option<ConnectionBinding>) -> Self {
         stats.accept();
         Self {
             stats,
@@ -170,7 +172,18 @@ impl SessionGuard {
             group: None,
             handshake_up: 0,
             handshake_down: 0,
+            connection,
         }
+    }
+
+    pub(crate) fn set_stage(&mut self, stage: &'static str) {
+        if let Some(connection) = &self.connection {
+            connection.registry.stage(connection.id, stage);
+        }
+    }
+
+    pub(crate) fn meter(&self) -> Option<ConnectionBinding> {
+        self.connection.clone()
     }
 
     pub(crate) fn set_group(&mut self, group: &str) {
@@ -184,10 +197,16 @@ impl SessionGuard {
 
     pub(crate) fn handshake_up(&mut self, bytes: usize) {
         self.handshake_up = self.handshake_up.saturating_add(bytes as u64);
+        if let Some(connection) = &self.connection {
+            connection.add_handshake_up(bytes);
+        }
     }
 
     pub(crate) fn handshake_down(&mut self, bytes: usize) {
         self.handshake_down = self.handshake_down.saturating_add(bytes as u64);
+        if let Some(connection) = &self.connection {
+            connection.add_handshake_down(bytes);
+        }
     }
 
     /// Finalize normally. The commit happens in Drop so no early return can
@@ -199,6 +218,25 @@ impl SessionGuard {
 
 impl Drop for SessionGuard {
     fn drop(&mut self) {
+        let connection_outcome: (&'static str, Option<String>) = match self.end {
+            Some(SessionEnd::Direct { .. }) | Some(SessionEnd::Proxied { .. }) => {
+                ("completed", None)
+            }
+            Some(SessionEnd::Rejected { .. }) => ("rejected", Some("REJECTED".to_owned())),
+            Some(SessionEnd::Unsupported) => (
+                "unsupported",
+                Some("UNSUPPORTED_PROFILE_FEATURE".to_owned()),
+            ),
+            Some(SessionEnd::Failed) => ("failed", Some("SESSION_FAILED".to_owned())),
+            Some(SessionEnd::NamedFailed) => ("failed", Some("UPSTREAM_FAILED".to_owned())),
+            None if std::thread::panicking() => ("failed", Some("SESSION_FAILED".to_owned())),
+            None => ("cancelled", None),
+        };
+        if let Some(connection) = &self.connection {
+            connection
+                .registry
+                .finish(connection.id, connection_outcome.0, connection_outcome.1);
+        }
         let mut state = self.stats.lock();
         state.handshake_bytes_up = state.handshake_bytes_up.saturating_add(self.handshake_up);
         state.handshake_bytes_down = state

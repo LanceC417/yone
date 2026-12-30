@@ -11,6 +11,8 @@ mod full;
 mod host;
 mod observer;
 mod outbound;
+#[cfg(test)]
+mod protection_experiment;
 
 /// Test-only instrumentation for the engine-owned tracked collection.
 ///
@@ -24,13 +26,15 @@ pub use budget::{ResourceSnapshot, TrackedSnapshot, DEFAULT_SESSION_LIMIT};
 pub use env::{Elapsed, RuntimeEnv, TokioEnv};
 pub use full::{
     compatibility_matrix, migrate_legacy_config, migrate_legacy_config_with_trust_anchors,
-    review_config, review_import, review_input, CompatibilityMatrix, FullDnsCacheSnapshot,
-    FullEngine, FullGroupHealthSnapshot, FullGroupStats, FullHealthSnapshot,
-    FullNodeHealthSnapshot, FullNodeStats, FullProtocolStats, FullStatsSnapshot, FullStatus,
-    GroupSelectionReceipt, ImportApplyReceipt, ImportCollisionPolicy, MatrixFeature, MatrixLimit,
-    MatrixProtocol, ReviewCounts, ReviewDiff, ReviewDisposition, ReviewFeature, ReviewFinding,
-    ReviewNode, ReviewReport, COMPATIBILITY_MATRIX_SCHEMA, IMPORT_REVIEW_SCHEMA,
-    MAX_ON_DEMAND_PROBES_PER_GROUP,
+    review_config, review_import, review_input, CompatibilityMatrix, ConnectionPage,
+    ConnectionSnapshot, FullDnsCacheSnapshot, FullEngine, FullGroupHealthSnapshot, FullGroupStats,
+    FullHealthSnapshot, FullNodeHealthSnapshot, FullNodeStats, FullProtocolStats,
+    FullStatsSnapshot, FullStatus, GroupSelectionReceipt, HostGroupSnapshot, HostGroupsPage,
+    HostResources, HostSnapshot, ImportApplyReceipt, ImportCollisionPolicy, MatrixFeature,
+    MatrixLimit, MatrixProtocol, ReviewCounts, ReviewDiff, ReviewDisposition, ReviewFeature,
+    ReviewFinding, ReviewNode, ReviewReport, COMPATIBILITY_MATRIX_SCHEMA, DEFAULT_CONNECTION_PAGE,
+    DEFAULT_HOST_PAGE, HOST_SNAPSHOT_SCHEMA, IMPORT_REVIEW_SCHEMA, MAX_CONNECTION_PAGE,
+    MAX_HOST_PAGE, MAX_ON_DEMAND_PROBES_PER_GROUP, TERMINAL_CONNECTION_HISTORY,
 };
 pub use host::{RuntimeEngine, RuntimeStatus};
 pub use observer::{
@@ -40,6 +44,17 @@ pub use observer::{
 };
 /// Offline subscription import options accepted by [`FullEngine::apply_import`].
 pub use yone_import::{ImportOptions, ItemErrorPolicy};
+#[cfg(feature = "controlled-egress")]
+pub use yone_transport::controlled_egress::{
+    connect_tcp_addr as controlled_connect_tcp_addr,
+    connect_tcp_host as controlled_connect_tcp_host,
+    connect_udp_addr as controlled_connect_udp_addr,
+    connect_udp_host as controlled_connect_udp_host, scope as controlled_scope, ControlledNetwork,
+    ControlledRequest, ControlledStats, EgressPurpose as ControlledEgressPurpose,
+    ProtectionError as ControlledProtectionError,
+    DEFAULT_CONFIRM_TIMEOUT as CONTROLLED_DEFAULT_CONFIRM_TIMEOUT,
+    DEFAULT_MAX_PENDING as CONTROLLED_DEFAULT_MAX_PENDING,
+};
 /// Caller-selected trust source for strict [`FullEngine::with_trust_anchors`].
 pub use yone_transport::TrustAnchors;
 

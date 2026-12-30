@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use common::counting_waker;
+use common::{counting_waker, notifying_counting_waker};
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use yone_runtime::{RuntimeEnv, TokioEnv};
 use yone_testkit::TestEnv;
@@ -212,19 +212,20 @@ impl AbortStream for TestEnv {
 
 async fn reset_is_explicit_not_eof_or_success<E: AbortStream>(env: E) {
     let (mut client, server) = connected(&env).await;
-    let (waker, hits) = counting_waker();
+    let (waker, hits, wake_notify) = notifying_counting_waker();
     let (_accepted, pending_tail) = fill_until_pending(&mut client, &waker);
     assert_eq!(hits.load(Ordering::SeqCst), 0);
 
     env.abort_stream(server);
     // Observe the existing waiter before trying another write: Tokio's single
-    // write-waiter slot can be replaced by the retry's task waker.
-    for _ in 0..1_000 {
-        if hits.load(Ordering::SeqCst) > 0 {
-            break;
-        }
-        env.yield_now().await;
-    }
+    // write-waiter slot can be replaced by the retry's task waker. Wait for the
+    // actual wake notification under the bounded deadline rather than polling a
+    // fixed yield count that depends on scheduler timing.
+    let notified = wake_notify.notified();
+    tokio::pin!(notified);
+    env.timeout(BOUNDED_WAIT, notified)
+        .await
+        .expect("aborting the peer must wake the writer registration promptly");
     assert!(
         hits.load(Ordering::SeqCst) > 0,
         "aborting the peer must wake the backpressured writer registration (hits={})",

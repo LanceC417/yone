@@ -13,7 +13,8 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpStream, UdpSocket};
+use tokio::net::TcpStream;
+use tokio::net::UdpSocket;
 use tokio_rustls::TlsConnector;
 use url::{Host, Url};
 
@@ -25,6 +26,13 @@ use crate::wire::MAX_WIRE_MESSAGE_BYTES;
 pub const MAX_DOH_RESPONSE_BYTES: usize = MAX_WIRE_MESSAGE_BYTES;
 const DOH_HEADER_LIMIT: u32 = 16 * 1024;
 const DOH_MAX_HEADERS: usize = 32;
+
+#[derive(Clone, Copy)]
+enum DnsPurpose {
+    Tcp,
+    Tls,
+    Https,
+}
 
 /// Per-exchange context supplied to every transport. Custom transports can
 /// implement respect-rules routing using their own interface/rule database and
@@ -61,12 +69,46 @@ pub trait DnsTransport: Send + Sync {
     ) -> Result<Vec<u8>, TransportError>;
 }
 
+/// Object-safe stream alias so ordinary and controlled sockets share the DNS
+/// framing/TLS code without changing the ordinary concrete path.
+trait DnsIo: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> DnsIo for T {}
+type BoxIo = Box<dyn DnsIo>;
+
+enum DnsDatagram {
+    Plain(UdpSocket),
+    #[cfg(feature = "controlled-egress")]
+    Controlled(yone_transport::controlled_egress::ControlledUdpSocket),
+}
+
+impl DnsDatagram {
+    async fn send(&self, bytes: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(socket) => socket.send(bytes).await,
+            #[cfg(feature = "controlled-egress")]
+            Self::Controlled(socket) => socket.send(bytes).await,
+        }
+    }
+    async fn recv(&self, bytes: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(socket) => socket.recv(bytes).await,
+            #[cfg(feature = "controlled-egress")]
+            Self::Controlled(socket) => socket.recv(bytes).await,
+        }
+    }
+}
+
 /// Built-in transport: UDP/TCP/TLS/HTTPS with strict rustls verification.
 #[derive(Clone)]
 pub struct NetworkTransport {
     tls_dns: Arc<ClientConfig>,
     tls_https: Arc<ClientConfig>,
     bootstrap: std::collections::HashMap<String, Vec<SocketAddr>>,
+    /// Explicit per-instance policy. Compiling the controlled feature never
+    /// changes an ordinary transport: only an explicit Controlled policy may
+    /// dial through the approved epoch, and ordinary always keeps OS dialing.
+    #[cfg(feature = "controlled-egress")]
+    policy: yone_transport::EgressPolicy,
 }
 
 impl std::fmt::Debug for NetworkTransport {
@@ -100,7 +142,92 @@ impl NetworkTransport {
             tls_dns: Arc::new(tls_dns),
             tls_https: Arc::new(tls_https),
             bootstrap: config.bootstrap.clone(),
+            #[cfg(feature = "controlled-egress")]
+            policy: yone_transport::EgressPolicy::ordinary(),
         })
+    }
+
+    /// Build a transport with an explicit ordinary or controlled policy. The
+    /// policy is fixed for the lifetime of this transport/resolver instance.
+    #[cfg(feature = "controlled-egress")]
+    pub fn with_policy(
+        config: &DnsConfig,
+        policy: yone_transport::EgressPolicy,
+    ) -> Result<Self, DnsError> {
+        let mut transport = Self::new(config)?;
+        transport.policy = policy;
+        Ok(transport)
+    }
+
+    #[cfg(feature = "controlled-egress")]
+    async fn connect_udp(&self, addr: SocketAddr) -> Result<DnsDatagram, TransportError> {
+        if let Some(context) = self.policy.controlled_context() {
+            let socket = yone_transport::controlled_egress::connect_udp_addr_with_context(
+                context,
+                addr,
+                yone_transport::controlled_egress::EgressPurpose::DnsUdp,
+            )
+            .await
+            .map_err(|_| TransportError::Network)?;
+            return Ok(DnsDatagram::Controlled(socket));
+        }
+        let bind: SocketAddr = if addr.is_ipv4() {
+            SocketAddr::from(([0, 0, 0, 0], 0))
+        } else {
+            SocketAddr::from(([0u16; 8], 0))
+        };
+        let socket = UdpSocket::bind(bind)
+            .await
+            .map_err(|_| TransportError::Network)?;
+        socket
+            .connect(addr)
+            .await
+            .map_err(|_| TransportError::Network)?;
+        Ok(DnsDatagram::Plain(socket))
+    }
+
+    #[cfg(not(feature = "controlled-egress"))]
+    async fn connect_udp(&self, addr: SocketAddr) -> Result<DnsDatagram, TransportError> {
+        let bind: SocketAddr = if addr.is_ipv4() {
+            SocketAddr::from(([0, 0, 0, 0], 0))
+        } else {
+            SocketAddr::from(([0u16; 8], 0))
+        };
+        let socket = UdpSocket::bind(bind)
+            .await
+            .map_err(|_| TransportError::Network)?;
+        socket
+            .connect(addr)
+            .await
+            .map_err(|_| TransportError::Network)?;
+        Ok(DnsDatagram::Plain(socket))
+    }
+
+    async fn connect_tcp(
+        &self,
+        addr: SocketAddr,
+        purpose: DnsPurpose,
+    ) -> Result<BoxIo, TransportError> {
+        #[cfg(feature = "controlled-egress")]
+        if let Some(context) = self.policy.controlled_context() {
+            let purpose = match purpose {
+                DnsPurpose::Tcp => yone_transport::controlled_egress::EgressPurpose::DnsTcp,
+                DnsPurpose::Tls => yone_transport::controlled_egress::EgressPurpose::DnsTls,
+                DnsPurpose::Https => yone_transport::controlled_egress::EgressPurpose::DnsHttps,
+            };
+            let stream = yone_transport::controlled_egress::connect_tcp_addr_with_context(
+                context, addr, purpose,
+            )
+            .await
+            .map_err(|_| TransportError::Network)?;
+            return Ok(Box::new(stream));
+        }
+        #[cfg(not(feature = "controlled-egress"))]
+        let _ = purpose;
+        let stream = TcpStream::connect(addr)
+            .await
+            .map_err(|_| TransportError::Network)?;
+        Ok(Box::new(stream))
     }
 
     fn bootstrap_addresses(
@@ -176,7 +303,9 @@ impl NetworkTransport {
             }
             NameServer::Tcp(addr) => self.tcp_exchange(*addr, query).await,
             NameServer::Tls { addr, server_name } => {
-                let stream = self.tls_connect(*addr, server_name, &self.tls_dns).await?;
+                let (stream, _) = self
+                    .tls_connect(*addr, server_name, &self.tls_dns, false)
+                    .await?;
                 framed_exchange(stream, query).await
             }
             NameServer::Https { url } => self.doh_exchange(url, query).await,
@@ -188,18 +317,7 @@ impl NetworkTransport {
         addr: SocketAddr,
         query: &[u8],
     ) -> Result<Vec<u8>, TransportError> {
-        let bind: SocketAddr = if addr.is_ipv4() {
-            SocketAddr::from(([0, 0, 0, 0], 0))
-        } else {
-            SocketAddr::from(([0u16; 8], 0))
-        };
-        let socket = UdpSocket::bind(bind)
-            .await
-            .map_err(|_| TransportError::Network)?;
-        socket
-            .connect(addr)
-            .await
-            .map_err(|_| TransportError::Network)?;
+        let socket = self.connect_udp(addr).await?;
         socket
             .send(query)
             .await
@@ -218,9 +336,7 @@ impl NetworkTransport {
         addr: SocketAddr,
         query: &[u8],
     ) -> Result<Vec<u8>, TransportError> {
-        let stream = TcpStream::connect(addr)
-            .await
-            .map_err(|_| TransportError::Network)?;
+        let stream = self.connect_tcp(addr, DnsPurpose::Tcp).await?;
         framed_exchange(stream, query).await
     }
 
@@ -229,16 +345,22 @@ impl NetworkTransport {
         addr: SocketAddr,
         server_name: &str,
         config: &Arc<ClientConfig>,
-    ) -> Result<tokio_rustls::client::TlsStream<TcpStream>, TransportError> {
-        let tcp = TcpStream::connect(addr)
-            .await
-            .map_err(|_| TransportError::Network)?;
+        doh: bool,
+    ) -> Result<(BoxIo, bool), TransportError> {
+        let purpose = if doh {
+            DnsPurpose::Https
+        } else {
+            DnsPurpose::Tls
+        };
+        let tcp = self.connect_tcp(addr, purpose).await?;
         let name = ServerName::try_from(server_name.to_owned()).map_err(|_| TransportError::Tls)?;
         let connector = TlsConnector::from(Arc::clone(config));
-        connector
+        let stream = connector
             .connect(name, tcp)
             .await
-            .map_err(|_| TransportError::Tls)
+            .map_err(|_| TransportError::Tls)?;
+        let uses_h2 = stream.get_ref().1.alpn_protocol() == Some(b"h2");
+        Ok((Box::new(stream), uses_h2))
     }
 
     async fn doh_exchange(&self, url: &Url, query: &[u8]) -> Result<Vec<u8>, TransportError> {
@@ -247,18 +369,18 @@ impl NetworkTransport {
         let mut stream = None;
         for address in addresses {
             match self
-                .tls_connect(address, &server_name.to_str(), &self.tls_https)
+                .tls_connect(address, &server_name.to_str(), &self.tls_https, true)
                 .await
             {
-                Ok(candidate) => {
-                    stream = Some(candidate);
+                Ok((candidate, h2)) => {
+                    stream = Some((candidate, h2));
                     break;
                 }
                 Err(TransportError::Tls) => last_error = TransportError::Tls,
                 Err(error) => last_error = error,
             }
         }
-        let stream = stream.ok_or(last_error)?;
+        let (stream, uses_h2) = stream.ok_or(last_error)?;
         let path = {
             let raw = url.path();
             if raw.is_empty() {
@@ -286,7 +408,6 @@ impl NetworkTransport {
             },
             None => return Err(TransportError::EndpointUnresolved),
         };
-        let uses_h2 = stream.get_ref().1.alpn_protocol() == Some(b"h2");
         let body = Full::new(Bytes::copy_from_slice(query));
         let request = Request::builder()
             .method(Method::POST)

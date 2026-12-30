@@ -275,6 +275,17 @@ pub(crate) fn build_dns_runtime(
     config: &Config,
     transport: Option<Arc<dyn DnsTransport>>,
 ) -> Result<Option<Arc<DnsResolver>>, RuntimeError> {
+    build_dns_runtime_with_policy(config, transport, yone_transport::EgressPolicy::ordinary())
+}
+
+/// Construct the resolver under the instance's explicit egress policy.
+/// Compiling the controlled feature never changes the ordinary path: only a
+/// policy carrying a pinned controlled epoch dials through approved sockets.
+pub(crate) fn build_dns_runtime_with_policy(
+    config: &Config,
+    transport: Option<Arc<dyn DnsTransport>>,
+    policy: yone_transport::EgressPolicy,
+) -> Result<Option<Arc<DnsResolver>>, RuntimeError> {
     let dns = config.dns();
     if !dns.enable {
         return Ok(None);
@@ -396,7 +407,19 @@ pub(crate) fn build_dns_runtime(
         .map_err(|_| invalid_dns("full-v2 DNS configuration could not be built"))?;
     let resolver = match transport {
         Some(transport) => DnsResolver::with_transport(mapped, transport),
-        None => DnsResolver::new(mapped),
+        None => {
+            #[cfg(feature = "controlled-egress")]
+            {
+                let network = yone_dns::NetworkTransport::with_policy(&mapped, policy.clone())
+                    .map_err(|_| invalid_dns("full-v2 DNS resolver could not be initialized"))?;
+                DnsResolver::with_transport(mapped, Arc::new(network))
+            }
+            #[cfg(not(feature = "controlled-egress"))]
+            {
+                let _ = &policy;
+                DnsResolver::new(mapped)
+            }
+        }
     }
     .map_err(|_| invalid_dns("full-v2 DNS resolver could not be initialized"))?;
     Ok(Some(Arc::new(resolver)))

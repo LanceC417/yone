@@ -52,6 +52,13 @@ C ABI 在分派前校验请求信封与方法参数。因此，被拒绝的形�
 | `RUNTIME_LIMIT` | `runtime.create` 因标识符空间耗尽而无法分配另一个运行时标识符。不会创建句柄。 |
 | `RUNTIME_NOT_FOUND` | 请求的运行时 id 未知、已被销毁，或属于被并发 destroy 退役的句柄。已经关联到退役句柄的生命周期调用也会返回此错误。消息包含该数字 id。 |
 | `RUNTIME_UNAVAILABLE` | 内嵌宿主运行时的 I/O 线程无法初始化。消息以 `unable to start Yone I/O threads:` 开头。 |
+| `INVALID_PAGINATION` | `runtime.snapshot` 或 `runtime.connections` 的页大小不在 `1..=64`。固定消息 `page limit must be between 1 and 64`；偏移可为任意非负整数，超出总数时返回空页与空 `next_offset`。 |
+| `INVALID_CURSOR` | 续页游标畸形或类型错误、与裸偏移混用，或无游标却提供非零裸偏移。须使用返回的 `next_cursor`/组 `members_next_cursor`。 |
+| `STALE_CURSOR` | 格式正确的游标不再匹配所属运行时实例、配置代际、选择修订、健康/轮询视图或连接视图。 |
+| `CONNECTION_ID_EXHAUSTED` | 进程内单调连接标识空间耗尽；绝不复用或回绕标识。 |
+| `CONNECTION_NOT_FOUND` | `runtime.close_connection` 的 `connection_id` 在本运行时实例中不存在，包括另一实例的 ID。固定消息 `no connection with this identifier exists in this runtime`。 |
+| `CONNECTION_NOT_ACTIVE` | `runtime.close_connection` 的 `connection_id` 已进入本实例保留的终态记录，不能再取消。固定消息 `connection is no longer active`。 |
+| `UNSUPPORTED_PROFILE_FEATURE` | `runtime.snapshot`、`runtime.connections` 与 `runtime.close_connection` 仅支持显式 full-v2；旧版句柄返回相应的 `runtime.<method> requires yone-profile: full-v2` 消息。 |
 | `INTERNAL_ERROR` | C 边界围住了 Rust panic，或最终响应无法编码。panic 响应使用固定消息 `a Rust panic was contained at the FFI boundary`；编码失败使用 `response encoding failed`。围住 panic 不代表成功，不应盲目重试；见 [C ABI 参考](ffi.md) 中的生命周期包含说明。 |
 
 ## 离线导入复查发现码（未发布）

@@ -4,9 +4,10 @@
 //! decide_context -> resolve_context_plan -> validated manual group selection.
 //! Unsupported plan kinds or protocols terminate before any upstream dial and
 //! never degrade to DIRECT. Secrets never appear in replies, errors or stats.
+use super::connections::ConnectionBinding;
 use super::context::{ensure_context_resolved, first_context_gap};
 use super::health::HealthRuntime;
-use super::stats::{FullStats, SessionEnd, SessionGuard};
+use super::stats::{SessionEnd, SessionGuard};
 use super::upstream::{open_named, UpstreamError};
 use super::LoadBalanceState;
 use crate::{
@@ -26,7 +27,7 @@ use yone_core::{
     ProfileRoutePlan, ProxyNode, RouteContext, MAX_INBOUND_CREDENTIAL_BYTES, MAX_RESOLVED_IPS,
 };
 use yone_dns::DnsResolver;
-use yone_transport::TrustAnchors;
+use yone_transport::{box_stream, BoxStream, EgressPolicy, TrustAnchors};
 
 const ESTABLISHED_REPLY: &[u8] =
     b"HTTP/1.1 200 Connection Established\r\nProxy-Agent: Yone\r\n\r\n";
@@ -172,6 +173,8 @@ struct SessionRoute<'a> {
     runtime: RuntimePlan<'a>,
     trust: &'a TrustAnchors,
     resolver: Option<&'a DnsResolver>,
+    /// Explicit egress policy pinned to the accepted publication epoch.
+    egress: &'a EgressPolicy,
     local_port: Option<u16>,
     local_ip: Option<IpAddr>,
     /// One absolute deadline covers protocol setup, route/DNS work, dial and
@@ -485,20 +488,6 @@ async fn timed_read_exact<S: AsyncRead + Unpin + ?Sized>(
     }
 }
 
-async fn write_all_timed<S: AsyncWrite + Unpin + ?Sized>(
-    stream: &mut S,
-    bytes: &[u8],
-    deadline: tokio::time::Instant,
-) -> Result<(), ()> {
-    tokio::time::timeout_at(deadline, stream.write_all(bytes))
-        .await
-        .ok()
-        .and_then(|r| r.ok())
-        .ok_or(())
-}
-
-/// Write a protocol-control reply while counting exactly the bytes accepted
-/// by the socket. A partial write followed by an error is still observable.
 async fn write_tracked<S: AsyncWrite + Unpin + ?Sized>(
     stream: &mut S,
     bytes: &[u8],
@@ -521,6 +510,60 @@ async fn write_tracked<S: AsyncWrite + Unpin + ?Sized>(
         }
     }
     Ok(())
+}
+
+/// Write all bytes while accounting each successful partial write as business
+/// traffic on the live connection record. A partial write followed by an error
+/// keeps the bytes that actually crossed the socket without counting failed
+/// attempts or retrying into legacy success totals.
+async fn write_counted<S: AsyncWrite + Unpin + ?Sized>(
+    stream: &mut S,
+    bytes: &[u8],
+    binding: Option<&ConnectionBinding>,
+    up: bool,
+) -> Result<usize, ()> {
+    let mut offset = 0usize;
+    while offset < bytes.len() {
+        let written = match stream.write(&bytes[offset..]).await {
+            Ok(0) | Err(_) => return Err(()),
+            Ok(written) => written,
+        };
+        offset = offset.saturating_add(written);
+        if let Some(binding) = binding {
+            if up {
+                binding.add_business_up(written);
+            } else {
+                binding.add_business_down(written);
+            }
+        }
+    }
+    Ok(offset)
+}
+
+async fn write_counted_timed<S: AsyncWrite + Unpin + ?Sized>(
+    stream: &mut S,
+    bytes: &[u8],
+    deadline: tokio::time::Instant,
+    binding: Option<&ConnectionBinding>,
+    up: bool,
+) -> Result<usize, ()> {
+    let mut offset = 0usize;
+    while offset < bytes.len() {
+        let written = match tokio::time::timeout_at(deadline, stream.write(&bytes[offset..])).await
+        {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return Err(()),
+            Ok(Ok(written)) => written,
+        };
+        offset = offset.saturating_add(written);
+        if let Some(binding) = binding {
+            if up {
+                binding.add_business_up(written);
+            } else {
+                binding.add_business_down(written);
+            }
+        }
+    }
+    Ok(offset)
 }
 
 async fn send_socks<S: AsyncWrite + Unpin + ?Sized>(
@@ -760,36 +803,89 @@ fn http_proxy_authorized(request: &crate::HttpRequest, credentials: &[InboundCre
     http_proxy_identity(request, credentials).is_ok()
 }
 
+async fn connect_direct_addr(
+    policy: &EgressPolicy,
+    target: SocketAddr,
+    deadline: tokio::time::Instant,
+) -> Result<BoxStream, ()> {
+    #[cfg(feature = "controlled-egress")]
+    if let Some(context) = policy.controlled_context() {
+        return match tokio::time::timeout_at(
+            deadline,
+            yone_transport::controlled_egress::connect_tcp_addr_with_context(
+                context,
+                target,
+                yone_transport::controlled_egress::EgressPurpose::DirectTcp,
+            ),
+        )
+        .await
+        {
+            Ok(Ok(stream)) => Ok(box_stream(stream)),
+            _ => Err(()),
+        };
+    }
+    let _ = policy;
+    match tokio::time::timeout_at(deadline, TcpStream::connect(target)).await {
+        Ok(Ok(stream)) => Ok(box_stream(stream)),
+        _ => Err(()),
+    }
+}
+
+async fn connect_direct_host(
+    policy: &EgressPolicy,
+    host: &str,
+    port: u16,
+    deadline: tokio::time::Instant,
+) -> Result<BoxStream, ()> {
+    #[cfg(feature = "controlled-egress")]
+    if let Some(context) = policy.controlled_context() {
+        return match tokio::time::timeout_at(
+            deadline,
+            yone_transport::controlled_egress::connect_tcp_host_with_context(
+                context,
+                host,
+                port,
+                yone_transport::controlled_egress::EgressPurpose::DirectTcp,
+            ),
+        )
+        .await
+        {
+            Ok(Ok(stream)) => Ok(box_stream(stream)),
+            _ => Err(()),
+        };
+    }
+    let _ = policy;
+    match tokio::time::timeout_at(deadline, TcpStream::connect((host, port))).await {
+        Ok(Ok(stream)) => Ok(box_stream(stream)),
+        _ => Err(()),
+    }
+}
+
 async fn dial_direct(
     host: &str,
     port: u16,
     resolved: Option<&[SocketAddr]>,
+    policy: &EgressPolicy,
     deadline: tokio::time::Instant,
-) -> Result<TcpStream, ()> {
+) -> Result<BoxStream, ()> {
+    let dial_deadline = deadline.min(tokio::time::Instant::now() + DIAL_TIMEOUT);
     if let Some(addresses) = resolved {
         // Runtime DNS supplied these numeric destinations. Try only those
         // addresses (with the client's requested port) within one total dial
         // budget; no hostname lookup or fallback connection on failure.
-        let dial_deadline = deadline.min(tokio::time::Instant::now() + DIAL_TIMEOUT);
         for address in addresses {
             let remaining = dial_deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
                 break;
             }
             let target = SocketAddr::new(address.ip(), port);
-            if let Ok(Ok(stream)) =
-                tokio::time::timeout_at(dial_deadline, TcpStream::connect(target)).await
-            {
+            if let Ok(stream) = connect_direct_addr(policy, target, dial_deadline).await {
                 return Ok(stream);
             }
         }
         return Err(());
     }
-    let dial_deadline = deadline.min(tokio::time::Instant::now() + DIAL_TIMEOUT);
-    match tokio::time::timeout_at(dial_deadline, TcpStream::connect((host, port))).await {
-        Ok(Ok(stream)) => Ok(stream),
-        _ => Err(()),
-    }
+    connect_direct_host(policy, host, port, dial_deadline).await
 }
 
 async fn dial_named(
@@ -797,11 +893,18 @@ async fn dial_named(
     host: &str,
     port: u16,
     trust: &TrustAnchors,
+    policy: &EgressPolicy,
     guard: &mut SessionGuard,
     deadline: tokio::time::Instant,
 ) -> Result<super::upstream::NamedTunnel, UpstreamError> {
+    guard.set_stage("dialing");
     let dial_deadline = deadline.min(tokio::time::Instant::now() + DIAL_TIMEOUT);
-    match tokio::time::timeout_at(dial_deadline, open_named(node, host, port, trust, guard)).await {
+    match tokio::time::timeout_at(
+        dial_deadline,
+        open_named(node, host, port, trust, guard, policy),
+    )
+    .await
+    {
         Ok(result) => result,
         Err(_) => Err(UpstreamError::Failed("UPSTREAM_DIAL_TIMEOUT")),
     }
@@ -815,19 +918,28 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
     client_prefetched: &[u8],
     upstream_prefetched: &[u8],
     deadline: tokio::time::Instant,
+    binding: Option<ConnectionBinding>,
 ) -> Result<(u64, u64), ()> {
     let mut up = 0u64;
     let mut down = 0u64;
     let (mut cr, mut cw) = client.split();
     let (mut ur, mut uw) = tokio::io::split(upstream);
     if !client_prefetched.is_empty() {
-        write_all_timed(&mut uw, client_prefetched, deadline).await?;
-        up = up.saturating_add(client_prefetched.len() as u64);
+        up = write_counted_timed(&mut uw, client_prefetched, deadline, binding.as_ref(), true)
+            .await? as u64;
     }
     if !upstream_prefetched.is_empty() {
-        write_all_timed(&mut cw, upstream_prefetched, deadline).await?;
-        down = down.saturating_add(upstream_prefetched.len() as u64);
+        down = write_counted_timed(
+            &mut cw,
+            upstream_prefetched,
+            deadline,
+            binding.as_ref(),
+            false,
+        )
+        .await? as u64;
     }
+    let binding_down = binding.clone();
+    let binding_up = binding;
     let c2u = async {
         let mut buffer = [0u8; 16 * 1024];
         let mut total = 0u64;
@@ -840,8 +952,9 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
                 Ok(n) => n,
                 Err(_) => break Err(()),
             };
-            cw.write_all(&buffer[..n]).await.map_err(|_| ())?;
-            total = total.saturating_add(n as u64);
+            let written =
+                write_counted(&mut cw, &buffer[..n], binding_down.as_ref(), false).await?;
+            total = total.saturating_add(written as u64);
         }
     };
     let u2c = async {
@@ -856,11 +969,10 @@ async fn relay<S: AsyncRead + AsyncWrite + Unpin>(
                 Ok(n) => n,
                 Err(_) => break Err(()),
             };
-            uw.write_all(&buffer[..n]).await.map_err(|_| ())?;
-            total = total.saturating_add(n as u64);
+            let written = write_counted(&mut uw, &buffer[..n], binding_up.as_ref(), true).await?;
+            total = total.saturating_add(written as u64);
         }
     };
-    // Naming follows the upstream direction: c2u is upstream->client.
     let (to_client, to_upstream) = tokio::try_join!(c2u, u2c).map_err(|_| ())?;
     Ok((
         up.saturating_add(to_upstream),
@@ -875,11 +987,13 @@ async fn relay_http_response<S: AsyncRead + Unpin>(
     upstream: &mut S,
     client: &mut TcpStream,
     prefetched: &[u8],
+    binding: Option<ConnectionBinding>,
 ) -> Result<u64, ()> {
     let mut down = 0u64;
     if !prefetched.is_empty() {
-        client.write_all(prefetched).await.map_err(|_| ())?;
-        down = down.saturating_add(prefetched.len() as u64);
+        down = down.saturating_add(
+            write_counted(client, prefetched, binding.as_ref(), false).await? as u64,
+        );
     }
     let mut buffer = [0u8; 16 * 1024];
     loop {
@@ -887,14 +1001,12 @@ async fn relay_http_response<S: AsyncRead + Unpin>(
         if n == 0 {
             break;
         }
-        client.write_all(&buffer[..n]).await.map_err(|_| ())?;
-        down = down.saturating_add(n as u64);
+        down = down.saturating_add(
+            write_counted(client, &buffer[..n], binding.as_ref(), false).await? as u64,
+        );
     }
     client.flush().await.map_err(|_| ())?;
     client.shutdown().await.map_err(|_| ())?;
-    // A shutdown socket with unread client bytes can reset before the peer
-    // reads the response. Discard only already-ready input, never await and
-    // never forward those bytes upstream.
     crate::discard_ready_client_bytes(client)
         .await
         .map_err(|_| ())?;
@@ -909,9 +1021,10 @@ pub(crate) async fn handle_session(
     selections: BTreeMap<String, String>,
     health: Option<Arc<HealthRuntime>>,
     load_balance: Option<Arc<LoadBalanceState>>,
-    stats: Arc<FullStats>,
     trust: TrustAnchors,
     resolver: Option<Arc<DnsResolver>>,
+    egress: EgressPolicy,
+    guard: &mut SessionGuard,
 ) {
     let runtime = RuntimePlan {
         health: health.as_deref(),
@@ -921,7 +1034,7 @@ pub(crate) async fn handle_session(
     let local_addr = client.local_addr().ok();
     let local_port = local_addr.map(|address| address.port());
     let local_ip = local_addr.map(|address| address.ip());
-    let mut guard = SessionGuard::new(stats);
+    guard.set_stage("handshake");
     let mut first = [0u8; 1];
     if timed_read_exact(&mut client, &mut first, deadline)
         .await
@@ -938,14 +1051,15 @@ pub(crate) async fn handle_session(
         runtime,
         trust: &trust,
         resolver,
+        egress: &egress,
         local_port,
         local_ip,
         deadline,
     };
     let end = if first[0] == 0x05 {
-        handle_socks5(&mut client, peer, route, &mut guard).await
+        handle_socks5(&mut client, peer, route, guard).await
     } else {
-        handle_http(&mut client, peer, first[0], route, &mut guard).await
+        handle_http(&mut client, peer, first[0], route, guard).await
     };
     guard.finish(end);
 }
@@ -962,6 +1076,7 @@ async fn handle_socks5(
         runtime,
         trust,
         resolver,
+        egress,
         local_port,
         local_ip,
         deadline,
@@ -1138,20 +1253,25 @@ async fn handle_socks5(
             SessionEnd::Rejected { drop }
         }
         ResolvedRoute::Direct { resolved } => {
-            let Ok(upstream) = dial_direct(&host, port, resolved.as_deref(), deadline).await else {
+            guard.set_stage("dialing");
+            let Ok(upstream) =
+                dial_direct(&host, port, resolved.as_deref(), egress, deadline).await
+            else {
                 let _ = send_socks(client, 5, guard, deadline).await;
                 return SessionEnd::Failed;
             };
             if !send_socks(client, 0, guard, deadline).await {
                 return SessionEnd::Failed;
             }
-            match relay(client, upstream, &[], &[], deadline).await {
+            guard.set_stage("relaying");
+            match relay(client, upstream, &[], &[], deadline, guard.meter()).await {
                 Ok((up, down)) => SessionEnd::Direct { up, down },
                 Err(()) => SessionEnd::Failed,
             }
         }
         ResolvedRoute::Named(node) => {
-            let tunnel = match dial_named(&node, &host, port, trust, guard, deadline).await {
+            let tunnel = match dial_named(&node, &host, port, trust, egress, guard, deadline).await
+            {
                 Ok(tunnel) => tunnel,
                 Err(error) => {
                     let _ = send_socks(client, 1, guard, deadline).await;
@@ -1165,7 +1285,17 @@ async fn handle_socks5(
             if !send_socks(client, 0, guard, deadline).await {
                 return SessionEnd::NamedFailed;
             }
-            match relay(client, tunnel.stream, &[], &tunnel.prefetched, deadline).await {
+            guard.set_stage("relaying");
+            match relay(
+                client,
+                tunnel.stream,
+                &[],
+                &tunnel.prefetched,
+                deadline,
+                guard.meter(),
+            )
+            .await
+            {
                 Ok((up, down)) => SessionEnd::Proxied { up, down },
                 Err(()) => SessionEnd::NamedFailed,
             }
@@ -1187,6 +1317,7 @@ async fn handle_http(
         runtime,
         trust,
         resolver,
+        egress,
         local_port,
         local_ip,
         deadline,
@@ -1313,7 +1444,9 @@ async fn handle_http(
                 SessionEnd::Rejected { drop }
             }
             ResolvedRoute::Direct { resolved } => {
-                let Ok(upstream) = dial_direct(&host, port, resolved.as_deref(), deadline).await
+                guard.set_stage("dialing");
+                let Ok(upstream) =
+                    dial_direct(&host, port, resolved.as_deref(), egress, deadline).await
                 else {
                     let _ = send_http_error(
                         client,
@@ -1332,43 +1465,47 @@ async fn handle_http(
                 {
                     return SessionEnd::Failed;
                 }
-                match relay(client, upstream, &leftover, &[], deadline).await {
+                guard.set_stage("relaying");
+                match relay(client, upstream, &leftover, &[], deadline, guard.meter()).await {
                     Ok((up, down)) => SessionEnd::Direct { up, down },
                     Err(()) => SessionEnd::Failed,
                 }
             }
             ResolvedRoute::Named(node) => {
-                let tunnel = match dial_named(&node, &host, port, trust, guard, deadline).await {
-                    Ok(tunnel) => tunnel,
-                    Err(error) => {
-                        let _ = send_http_error(
-                            client,
-                            502,
-                            "Bad Gateway",
-                            "named upstream connection failed",
-                            guard,
-                            deadline,
-                        )
-                        .await;
-                        return if error.unsupported() {
-                            SessionEnd::Unsupported
-                        } else {
-                            SessionEnd::NamedFailed
-                        };
-                    }
-                };
+                let tunnel =
+                    match dial_named(&node, &host, port, trust, egress, guard, deadline).await {
+                        Ok(tunnel) => tunnel,
+                        Err(error) => {
+                            let _ = send_http_error(
+                                client,
+                                502,
+                                "Bad Gateway",
+                                "named upstream connection failed",
+                                guard,
+                                deadline,
+                            )
+                            .await;
+                            return if error.unsupported() {
+                                SessionEnd::Unsupported
+                            } else {
+                                SessionEnd::NamedFailed
+                            };
+                        }
+                    };
                 if write_tracked(client, ESTABLISHED_REPLY, guard, true, deadline)
                     .await
                     .is_err()
                 {
                     return SessionEnd::NamedFailed;
                 }
+                guard.set_stage("relaying");
                 match relay(
                     client,
                     tunnel.stream,
                     &leftover,
                     &tunnel.prefetched,
                     deadline,
+                    guard.meter(),
                 )
                 .await
                 {
@@ -1605,8 +1742,9 @@ async fn handle_http(
         forward.extend_from_slice(&request_body);
         match route {
             ResolvedRoute::Direct { resolved } => {
+                guard.set_stage("dialing");
                 let Ok(mut upstream) =
-                    dial_direct(&host, port, resolved.as_deref(), deadline).await
+                    dial_direct(&host, port, resolved.as_deref(), egress, deadline).await
                 else {
                     let _ = send_http_error(
                         client,
@@ -1619,9 +1757,15 @@ async fn handle_http(
                     .await;
                     return SessionEnd::Failed;
                 };
-                if write_all_timed(&mut upstream, &forward, deadline)
-                    .await
-                    .is_err()
+                if write_counted_timed(
+                    &mut upstream,
+                    &forward,
+                    deadline,
+                    guard.meter().as_ref(),
+                    true,
+                )
+                .await
+                .is_err()
                 {
                     return SessionEnd::Failed;
                 }
@@ -1631,7 +1775,8 @@ async fn handle_http(
                 if upstream.shutdown().await.is_err() {
                     return SessionEnd::Failed;
                 }
-                match relay_http_response(&mut upstream, client, &[]).await {
+                guard.set_stage("relaying");
+                match relay_http_response(&mut upstream, client, &[], guard.meter()).await {
                     Ok(down) => SessionEnd::Direct {
                         up: forward.len() as u64,
                         down,
@@ -1640,33 +1785,47 @@ async fn handle_http(
                 }
             }
             ResolvedRoute::Named(node) => {
-                let mut tunnel = match dial_named(&node, &host, port, trust, guard, deadline).await
-                {
-                    Ok(tunnel) => tunnel,
-                    Err(error) => {
-                        let _ = send_http_error(
-                            client,
-                            502,
-                            "Bad Gateway",
-                            "named upstream connection failed",
-                            guard,
-                            deadline,
-                        )
-                        .await;
-                        return if error.unsupported() {
-                            SessionEnd::Unsupported
-                        } else {
-                            SessionEnd::NamedFailed
-                        };
-                    }
-                };
-                if write_all_timed(&mut tunnel.stream, &forward, deadline)
-                    .await
-                    .is_err()
+                let mut tunnel =
+                    match dial_named(&node, &host, port, trust, egress, guard, deadline).await {
+                        Ok(tunnel) => tunnel,
+                        Err(error) => {
+                            let _ = send_http_error(
+                                client,
+                                502,
+                                "Bad Gateway",
+                                "named upstream connection failed",
+                                guard,
+                                deadline,
+                            )
+                            .await;
+                            return if error.unsupported() {
+                                SessionEnd::Unsupported
+                            } else {
+                                SessionEnd::NamedFailed
+                            };
+                        }
+                    };
+                if write_counted_timed(
+                    &mut tunnel.stream,
+                    &forward,
+                    deadline,
+                    guard.meter().as_ref(),
+                    true,
+                )
+                .await
+                .is_err()
                 {
                     return SessionEnd::NamedFailed;
                 }
-                match relay_http_response(&mut tunnel.stream, client, &tunnel.prefetched).await {
+                guard.set_stage("relaying");
+                match relay_http_response(
+                    &mut tunnel.stream,
+                    client,
+                    &tunnel.prefetched,
+                    guard.meter(),
+                )
+                .await
+                {
                     Ok(down) => SessionEnd::Proxied {
                         up: forward.len() as u64,
                         down,

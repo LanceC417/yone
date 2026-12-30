@@ -243,12 +243,27 @@
     },
     "yone-runtime": {
       "command": "cargo test --offline --locked -p yone-runtime --lib --tests --no-fail-fast",
-      "tests_passed": 320,
+      "tests_passed": 343,
       "tests_failed": 0,
       "harnesses": [
         {
           "harness": "unittests",
-          "tests_passed": 68,
+          "tests_passed": 80,
+          "tests_failed": 0
+        },
+        {
+          "harness": "tests/controlled_egress_matrix.rs",
+          "tests_passed": 1,
+          "tests_failed": 0
+        },
+        {
+          "harness": "tests/controlled_egress_runtime.rs",
+          "tests_passed": 1,
+          "tests_failed": 0
+        },
+        {
+          "harness": "tests/controlled_host_joint.rs",
+          "tests_passed": 1,
           "tests_failed": 0
         },
         {
@@ -288,7 +303,7 @@
         },
         {
           "harness": "tests/full_secure_transports.rs",
-          "tests_passed": 10,
+          "tests_passed": 9,
           "tests_failed": 0
         },
         {
@@ -308,7 +323,12 @@
         },
         {
           "harness": "tests/full_transports.rs",
-          "tests_passed": 8,
+          "tests_passed": 7,
+          "tests_failed": 0
+        },
+        {
+          "harness": "tests/host_control_snapshot.rs",
+          "tests_passed": 9,
           "tests_failed": 0
         },
         {
@@ -329,6 +349,11 @@
         {
           "harness": "tests/mixed.rs",
           "tests_passed": 4,
+          "tests_failed": 0
+        },
+        {
+          "harness": "tests/ordinary_egress_runtime.rs",
+          "tests_passed": 1,
           "tests_failed": 0
         },
         {
@@ -409,7 +434,7 @@
       ],
       "source_binding": {
         "algorithm": "yone.mutation-source.v1",
-        "sha256": "66640e9f8447cd2235fbfd97c9b1ab901c7321e81decf9133351feb128a9fac9",
+        "sha256": "f3bde5ed063284b4f0a231a7c79b0279d65983b003c12ade6efe11cce30c25b2",
         "files": [
           {
             "path": "crates/yone-runtime/examples/interop_host.rs",
@@ -432,14 +457,19 @@
             "bytes": 9056
           },
           {
+            "path": "crates/yone-runtime/src/full/connections.rs",
+            "sha256": "87ad448602ac9b86e2d2f2d5d66161a1fffdb22a338fb18247c7bf07f75351bd",
+            "bytes": 21262
+          },
+          {
             "path": "crates/yone-runtime/src/full/context.rs",
             "sha256": "0c4e13816ee787ecaeb90a4ba5b71c5cf5f324ded96229fd22dbb42a41d391aa",
             "bytes": 11282
           },
           {
             "path": "crates/yone-runtime/src/full/dns.rs",
-            "sha256": "f75ffb1e1b874171c6d7e4c9a4ce39a46e11fd5aef900466311b093a66eea80a",
-            "bytes": 42168
+            "sha256": "8f7d0dc573263fc1101909f8ff9d028b06c80303145dfdc130d13ac7f05294de",
+            "bytes": 43185
           },
           {
             "path": "crates/yone-runtime/src/full/dns_control.rs",
@@ -448,18 +478,18 @@
           },
           {
             "path": "crates/yone-runtime/src/full/health.rs",
-            "sha256": "76828df1d719318d53a572e83f30a7af578b0b252ffa87cb0b79dd5cb01130e3",
-            "bytes": 194151
+            "sha256": "56b269de04e13c125f8a459426251210367e964aaee82683bb7956d907c6706b",
+            "bytes": 195296
           },
           {
             "path": "crates/yone-runtime/src/full/import_apply.rs",
-            "sha256": "860c3ce8dedfef27d0162d11f787572e1d0cb92c2e63f4eb9dad9b002ecfb835",
-            "bytes": 21139
+            "sha256": "1f7d84e3ad01441b0e6c3fafc82a3fbf725a7f0f4284529d762d2956c9d9072c",
+            "bytes": 21824
           },
           {
             "path": "crates/yone-runtime/src/full/import_review.rs",
-            "sha256": "01b31aecba798cf44889e49b6361e02ad4d34e9afe2ce95107868418aaf5c58a",
-            "bytes": 110914
+            "sha256": "94c851f27d611fff018f92e28e92d61446a62b93b6e9e93ad251c8f0ab9bf12b",
+            "bytes": 112183
           },
           {
             "path": "crates/yone-runtime/src/full/migrate.rs",
@@ -468,33 +498,33 @@
           },
           {
             "path": "crates/yone-runtime/src/full/mod.rs",
-            "sha256": "18c52350f660655739e88b16fcaf12575055d7497011d76b1c6bfc6fbc3dfd15",
-            "bytes": 56948
+            "sha256": "9dca71d181dfe3e7fb04c1a6d29d60e79c86c7f2a704a1abcaa5cae96b1fcbc2",
+            "bytes": 108759
           },
           {
             "path": "crates/yone-runtime/src/full/session.rs",
-            "sha256": "4f5d4c6c4400db9002f81ea17d40a4b374ab2093f4cbb65b4938fc713cd80520",
-            "bytes": 68398
+            "sha256": "a27c97150ba5eff697637e5165ed8c7dbf415da573292425bc46d990a899b96b",
+            "bytes": 72953
           },
           {
             "path": "crates/yone-runtime/src/full/stats.rs",
-            "sha256": "f288952a68581bcdb8b3d565eb73d6c1ad5e4f6704271095938e3008a9c27ea4",
-            "bytes": 11492
+            "sha256": "b2de714c3e13fb7618c750df8bb0a4e26f6e27f7205e8b2f5a320693a3725c3f",
+            "bytes": 13147
           },
           {
             "path": "crates/yone-runtime/src/full/upstream.rs",
-            "sha256": "5874780d5813d2cc06558255bca865100c58ec6dd4cbd0c515776acbdb294a7c",
-            "bytes": 25659
+            "sha256": "d38ff9afb65d1d0a28652853f4111c8e4b3fe1a93f0dbac5ced4460a3c235c35",
+            "bytes": 30160
           },
           {
             "path": "crates/yone-runtime/src/host.rs",
-            "sha256": "fd47f651792399da3fab954be8d5c3379dfb8b80811021362a7919b641387490",
-            "bytes": 22241
+            "sha256": "7e719332b8a2472f4fe57bbd73ab6d58a1ce3734327ac4f55e904a426c7b52a3",
+            "bytes": 25187
           },
           {
             "path": "crates/yone-runtime/src/lib.rs",
-            "sha256": "2cf76bee7422f0d8afcffafd6eea74b6447e2305d53ba41f3e82b4166528817d",
-            "bytes": 82840
+            "sha256": "54a62b4c8e293168d6f1f27a2cb1e1d6657cafa7a3563bbcabc938048817d546",
+            "bytes": 83721
           },
           {
             "path": "crates/yone-runtime/src/observer.rs",
@@ -507,6 +537,11 @@
             "bytes": 45381
           },
           {
+            "path": "crates/yone-runtime/src/protection_experiment.rs",
+            "sha256": "ebc6e2023677bcd3343bf10d805e72262473f1310e666daa26b6f7f4fc2d597b",
+            "bytes": 20242
+          },
+          {
             "path": "crates/yone-runtime/src/snapshot_tests.rs",
             "sha256": "0ca585e65f7e3feef256dbb8531736fb34fe0f6c7501b40db6a6390cd724b057",
             "bytes": 12071
@@ -515,6 +550,21 @@
             "path": "crates/yone-runtime/src/test_support.rs",
             "sha256": "ab1c8b999b2a524d5d869317be6d45216d41f999dc6ef4cbb9a3bb6d823500e3",
             "bytes": 5466
+          },
+          {
+            "path": "crates/yone-runtime/tests/controlled_egress_matrix.rs",
+            "sha256": "90fd98ab32e9e05d0d55a1641049f00c64e3e9d08bcfddc4ea26708ad9624b51",
+            "bytes": 77016
+          },
+          {
+            "path": "crates/yone-runtime/tests/controlled_egress_runtime.rs",
+            "sha256": "023ffd0491385e4c310ecbdc658bb94cf55991ef179a3b4088a6ae0d3234a5a3",
+            "bytes": 36300
+          },
+          {
+            "path": "crates/yone-runtime/tests/controlled_host_joint.rs",
+            "sha256": "6b34a6f48777b79aaeef0bf18da1c5007e09c13c68c93cf8d5e4d3ce610fd16d",
+            "bytes": 73440
           },
           {
             "path": "crates/yone-runtime/tests/full_auto_groups.rs",
@@ -528,8 +578,8 @@
           },
           {
             "path": "crates/yone-runtime/tests/full_engine.rs",
-            "sha256": "ab00266ed27a6c5a9a059e88e89f445e12f88cbece5b14a17851df0433e9e7e8",
-            "bytes": 76616
+            "sha256": "5492d9b98fa708144653cf46655da50f62b62d9d6bb872a37985be43010cb6fa",
+            "bytes": 71322
           },
           {
             "path": "crates/yone-runtime/tests/full_explain_facade.rs",
@@ -553,8 +603,8 @@
           },
           {
             "path": "crates/yone-runtime/tests/full_secure_transports.rs",
-            "sha256": "fcfad7bded16b6028b80c3770cdd63cfd7d9f62a952e38a8683a3a0ed0b86e3e",
-            "bytes": 79346
+            "sha256": "713774fce5017f85756412f1a496bc3ffff7df7fe3848083bf4996f77ea2c53a",
+            "bytes": 41713
           },
           {
             "path": "crates/yone-runtime/tests/full_tls_trust.rs",
@@ -573,8 +623,13 @@
           },
           {
             "path": "crates/yone-runtime/tests/full_transports.rs",
-            "sha256": "7e2228bf71daf215ff08559ac2c8961b30f8bbfb9e5c6ddc41871b43c716a17c",
-            "bytes": 59806
+            "sha256": "6c12a4df1aa4f38e12bb7d611c9c51da9a5ffc62bcee51237cd975a4d566b8e8",
+            "bytes": 27463
+          },
+          {
+            "path": "crates/yone-runtime/tests/host_control_snapshot.rs",
+            "sha256": "5c1aeb7e40e76f964a0a988071f318049ea8613a837a5410c20572b941cf8948",
+            "bytes": 44948
           },
           {
             "path": "crates/yone-runtime/tests/import_apply.rs",
@@ -583,8 +638,8 @@
           },
           {
             "path": "crates/yone-runtime/tests/import_review.rs",
-            "sha256": "70c05c1894497a087f6507f3429d63756856ecc243058c8b3450fe08b2c39881",
-            "bytes": 63353
+            "sha256": "2e8e25db236021e3f78f4964266ec5f96b218b9a500f0b2e93e0afd15d1c15c1",
+            "bytes": 64101
           },
           {
             "path": "crates/yone-runtime/tests/legacy_migration.rs",
@@ -595,6 +650,11 @@
             "path": "crates/yone-runtime/tests/mixed.rs",
             "sha256": "313ebe1ce70f1be57d1f3c9b7d00533e45b468b377c2a4428e8d29118e2e8719",
             "bytes": 13550
+          },
+          {
+            "path": "crates/yone-runtime/tests/ordinary_egress_runtime.rs",
+            "sha256": "c70e40f8b82031836dd1b74df7591df03d84a0a52545cb8c522a260448c706b6",
+            "bytes": 2424
           },
           {
             "path": "crates/yone-runtime/tests/qf08_runtime_gaps.rs",
@@ -672,16 +732,31 @@
             "bytes": 110817
           },
           {
+            "path": "crates/yone-runtime/tests/support/engine_fixtures.rs",
+            "sha256": "63c997acbdcd4d0ea7fd85176ca7a865750a9834779d5652ef992329eebf1df8",
+            "bytes": 16510
+          },
+          {
             "path": "crates/yone-runtime/tests/support/ref_crypto.rs",
             "sha256": "460c259d892075d7eb1324c072c220de7f66b486d5999af137e3385a09f7aeba",
             "bytes": 8906
+          },
+          {
+            "path": "crates/yone-runtime/tests/support/secure_fixtures.rs",
+            "sha256": "7ab727e45b2e4d4633c268753fa374fffad1dea7b399c5e6f0896b3a675ef796",
+            "bytes": 38922
+          },
+          {
+            "path": "crates/yone-runtime/tests/support/transports_fixtures.rs",
+            "sha256": "eab8fc4c0b5f27cd1885780e7dcb28d57058637f60e59df6d038d5ad4f769166",
+            "bytes": 31747
           }
         ]
       }
     },
     "yone-ffi": {
       "command": "cargo test --offline --locked -p yone-ffi --lib --tests --no-fail-fast",
-      "tests_passed": 59,
+      "tests_passed": 68,
       "tests_failed": 0,
       "harnesses": [
         {
@@ -702,6 +777,16 @@
         {
           "harness": "tests/full_on_demand_probe.rs",
           "tests_passed": 4,
+          "tests_failed": 0
+        },
+        {
+          "harness": "tests/host_control.rs",
+          "tests_passed": 4,
+          "tests_failed": 0
+        },
+        {
+          "harness": "tests/host_display_label_identity.rs",
+          "tests_passed": 5,
           "tests_failed": 0
         },
         {
@@ -747,12 +832,12 @@
       ],
       "source_binding": {
         "algorithm": "yone.mutation-source.v1",
-        "sha256": "8d84e5cac40030a3ad3dd425830240f8525d9d0aa84de39e8bd4dc43ebef2ecb",
+        "sha256": "5fd9ec98f435162673afdd2cecd737a2a650d9765666a1da44887bcc5816eddb",
         "files": [
           {
             "path": "crates/yone-ffi/src/lib.rs",
-            "sha256": "d3e7fcc964f7ec32613549bfc89270956f1023623d02bfd18c9f0b19e07fadf1",
-            "bytes": 91307
+            "sha256": "103067a6fca49748524b7f2cac1b9c06fc86685a6949d6ce44c8fbe2ffb6d1b3",
+            "bytes": 97108
           },
           {
             "path": "crates/yone-ffi/tests/ffi_contract.rs",
@@ -770,9 +855,19 @@
             "bytes": 26520
           },
           {
+            "path": "crates/yone-ffi/tests/host_control.rs",
+            "sha256": "a140bc3dd7e5838d32ff78859eff7ac62e927c003c18497d11537d74d07651e0",
+            "bytes": 26945
+          },
+          {
+            "path": "crates/yone-ffi/tests/host_display_label_identity.rs",
+            "sha256": "34a55fe21f09735f219928a693cb280bda73f6145a048c80b098fc7262b0ec58",
+            "bytes": 21214
+          },
+          {
             "path": "crates/yone-ffi/tests/host_full_v2.rs",
-            "sha256": "eb44b34deb61fc6bf9674526678fef1060b87c5d642587cd4cf348deed331c77",
-            "bytes": 49328
+            "sha256": "99f6158b3c84441efd85955310fef8134be4e9a52af3e6977743488d16935853",
+            "bytes": 49568
           },
           {
             "path": "crates/yone-ffi/tests/qf07_concurrency.rs",

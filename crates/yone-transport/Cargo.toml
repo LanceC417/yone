@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Reusable async outbound transports for Yone: strict TLS, WebSocket/WSS, Shadowsocks AEAD, Trojan and VLESS."
 
+[features]
+controlled-egress = []
+
 [dependencies]
 base64 = "0.23.1"
 hkdf = "0.13.0"

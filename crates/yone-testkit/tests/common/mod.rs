@@ -6,15 +6,22 @@ use std::task::{Wake, Waker};
 
 struct CountingWake {
     hits: Arc<AtomicUsize>,
+    notify: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl Wake for CountingWake {
     fn wake(self: Arc<Self>) {
         self.hits.fetch_add(1, Ordering::SeqCst);
+        if let Some(notify) = &self.notify {
+            notify.notify_one();
+        }
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
         self.hits.fetch_add(1, Ordering::SeqCst);
+        if let Some(notify) = &self.notify {
+            notify.notify_one();
+        }
     }
 }
 
@@ -22,8 +29,21 @@ pub fn counting_waker() -> (Waker, Arc<AtomicUsize>) {
     let hits = Arc::new(AtomicUsize::new(0));
     let waker = Waker::from(Arc::new(CountingWake {
         hits: Arc::clone(&hits),
+        notify: None,
     }));
     (waker, hits)
+}
+
+/// Like [`counting_waker`], but also signals a `Notify` on every wake so a test
+/// can wait for the real wake-up instead of guessing a yield count.
+pub fn notifying_counting_waker() -> (Waker, Arc<AtomicUsize>, Arc<tokio::sync::Notify>) {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let notify = Arc::new(tokio::sync::Notify::new());
+    let waker = Waker::from(Arc::new(CountingWake {
+        hits: Arc::clone(&hits),
+        notify: Some(Arc::clone(&notify)),
+    }));
+    (waker, hits, notify)
 }
 
 struct RecordWake {
